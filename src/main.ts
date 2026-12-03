@@ -13549,16 +13549,8 @@ function renderCharacterBrowserCards() {
     const valueCopy = card.kind === 'attack' ? 'ATTACK VALUE' : card.kind === 'defend' ? 'BLOCK VALUE' : card.kind === 'combat' ? '' : card.kind === 'status' ? 'CARD VALUE' : 'PERK VALUE';
     const extraInfo = card.extraInfo ? cardTextHtml(card.extraInfo) : '';
     const perkFooter = [effectText ? cardTextHtml(effectText) : '', extraInfo].filter(Boolean).join('<br>');
-<<<<<<< Updated upstream
-    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
-    return `<article class="character-perk-card ${cardVisualClass(card)}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
-||||||| Stash base
-    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
-    return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
-=======
     const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
-    return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
->>>>>>> Stashed changes
+    return `<article class="character-perk-card ${cardVisualClass(card)}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
   }).join('');
   byId('perkBrowserTrack').scrollLeft = 0;
   updatePerkBrowserControls();

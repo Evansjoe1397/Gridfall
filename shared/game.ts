@@ -3731,19 +3731,13 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
     state.log.unshift(`${target.name}'s Shadow Cloak negated ${resolvedAmount} Perk Damage.`);
     return 0;
   }
-<<<<<<< Updated upstream
-  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
+  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount, 'perk');
   if (resolvedAmount > 0 && tombCombatHit && state.objects.some((object) => object.id === pending!.defenderTombId && object.kind === 'tomb')) {
     destroyObject(state, pending!.defenderTombId!, sourceId, effect ? 'Attack Card effect Damage' : 'combat Damage');
     resolvedAmount -= 1;
     recordCombatDamageBlocked(state, target, 1);
     state.log.unshift(`${target.name}'s Tomb absorbed 1 Damage and broke; ${resolvedAmount} Damage rolled over to Hit Points.`);
   }
-||||||| Stash base
-  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
-=======
-  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount, 'perk');
->>>>>>> Stashed changes
   const lichProtected = target.character === 'wreckna' && !target.traitBlocked && state.objects.some((object) => object.phylacteryOwnerId === target.id && object.phylacteryType);
   const dealt = Math.min(Math.max(0, target.hp - (lichProtected ? 1 : 0)), resolvedAmount);
   const creditedDamage = lichProtected ? resolvedAmount : dealt;
@@ -10674,14 +10668,8 @@ function spendMovementRandomly(state: GameState, player: PlayerState, effectName
 }
 
 function resolveBurningDash(state: GameState, player: PlayerState): GameState {
-<<<<<<< Updated upstream
-  const burningCards = player.hand.filter((card) => isBurningCard(card));
-||||||| Stash base
-  const burningCards = player.hand.filter((card) => card.cardId === 'burning');
-=======
   removeManaShield(state, player, 'Dash');
-  const burningCards = player.hand.filter((card) => card.cardId === 'burning');
->>>>>>> Stashed changes
+  const burningCards = player.hand.filter((card) => isBurningCard(card));
   player.rageGainLocked = false;
   const damage = resolveBurningDamage(state, player, burningCards);
   const burningIds = burningCards.map((card) => card.instanceId);
