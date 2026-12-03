@@ -2820,7 +2820,7 @@ chainConsumeLevelOne.players.P1.manaMode = 'consume';
 const chainConsumeLevelOneCard = chainConsumeLevelOne.players.P1.hand.find((card) => card.cardId === 'chain-lightning')!;
 const startChainConsumeLevelOne = applyCommand(chainConsumeLevelOne, { type: 'play-perk', playerId: 'P1', cardInstanceId: chainConsumeLevelOneCard.instanceId, destination: 'direct' });
 assert.equal(startChainConsumeLevelOne.ok, true);
-if (startChainConsumeLevelOne.ok) assert.equal(startChainConsumeLevelOne.state.chainLightning?.bounces, 4, 'Chain Lightning Consume adds 3 bounces at Level 1.');
+if (startChainConsumeLevelOne.ok) assert.equal(startChainConsumeLevelOne.state.chainLightning?.bounces, 2, 'Chain Lightning Consume adds one bounce at Level 1.');
 const chainConsumeLevelThree = createHotseatTestState(true);
 chainConsumeLevelThree.players.P1.manaMode = 'consume';
 const chainConsumeLevelThreeCard = chainConsumeLevelThree.players.P1.hand.find((card) => card.cardId === 'chain-lightning')!;
@@ -2828,7 +2828,7 @@ chainConsumeLevelThree.players.P1.hand = chainConsumeLevelThree.players.P1.hand.
 chainConsumeLevelThree.players.P1.spellEcho[2] = chainConsumeLevelThreeCard;
 const startChainConsumeLevelThree = applyCommand(chainConsumeLevelThree, { type: 'use-echo-perk', playerId: 'P1', position: 3 });
 assert.equal(startChainConsumeLevelThree.ok, true);
-if (startChainConsumeLevelThree.ok) assert.equal(startChainConsumeLevelThree.state.chainLightning?.bounces, 5, 'Chain Lightning Consume adds 3 bounces to the two Level 3 bounces.');
+if (startChainConsumeLevelThree.ok) assert.equal(startChainConsumeLevelThree.state.chainLightning?.bounces, 4, 'Chain Lightning Consume adds one bounce to the three Level 3 bounces.');
 const magicHandTest = createHotseatTestState(true);
 magicHandTest.players.P1.position = { x: 1, y: 0 };
 magicHandTest.objects.push({ id: 'magic-box', name: 'Wooden Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: { x: 2, y: 0 } });
@@ -5198,10 +5198,8 @@ if (attackCountaSpell.ok) {
       const secondAck = applyCommand(countaResult, { type: 'ack-combat', playerId: 'P2' });
       assert.ok(secondAck.ok); countaResult = secondAck.state;
     }
-    const paidCountaSpell = applyCommand(countaResult, { type: 'countaspell-rage', playerId: 'P2', amount: 2 });
-    assert.ok(paidCountaSpell.ok); countaResult = paidCountaSpell.state;
     const headaches = countaResult.players.P1.discard.filter((card) => card.cardId === 'headache');
-    assert.equal(headaches.length, 2, 'CountaSpell adds one Headache per Rage Stack the defender chooses to spend.');
+    assert.equal(headaches.length, 2, 'CountaSpell adds one Headache per Rage Stack the defender automatically spends.');
     assert.equal(countaResult.players.P2.rageStacks, 0);
     assert.equal(headaches.every((card) => card.revealedToOpponent), true, 'Generated Status Cards are public information.');
   }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, cardDefinition, createHotseatTestState, storedManaShieldDefenseBonus, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardDefinition, createHotseatTestState, dealDamage, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 import { ManaShieldVisual } from '../src/manaShieldVisuals.ts';
 import * as THREE from 'three';
 
@@ -19,7 +19,7 @@ function setup(stack = false, mana = 3, reserve = 0): GameState {
   state.players.P1.hand = [{ instanceId: 'attack', cardId: 'attack-3' }];
   state.players.P2.hand = [{ instanceId: 'defense', cardId: 'mana-shield' }];
   state.players.P2.manaPoints = mana;
-  state.players.P2.manaShieldUnusedBlock = reserve;
+  state.players.P2.manaShieldAbsorption = reserve;
   return state;
 }
 function reveal(state: GameState, attack = 1, pass = false, attackId: CardTypeId = 'attack-3'): GameState {
@@ -42,76 +42,90 @@ function finish(state: GameState): GameState {
   state = step(state, { type: 'ack-combat', playerId: 'P1' });
   return step(state, { type: 'ack-combat', playerId: 'P2' });
 }
-assert.equal(cardDefinition({ instanceId: '', cardId: 'mana-shield' }).effectText,
-  'Defend Value is equal to the amount of Stored Mana points. Remove 1 Mana Point if any Damage was blocked in this combat. Unused defend block will improve the Defend Value of the card in next combat.');
-for (const stack of [false, true]) for (const mana of [0, 1, 2, 3]) for (const attack of [0, 1, 2, 3, 5, 8]) for (const reserve of [0, 2, 5]) {
-  let state = reveal(setup(stack, mana, reserve), attack);
-  const total = mana + reserve;
-  assert.equal(state.combatReveal?.defendTotal, total);
-  assert.equal(state.players.P2.manaPoints, mana, 'No Mana generation; spending waits for acknowledgement.');
-  assert.equal(state.players.P2.manaShieldUnusedBlock, 0, 'The prior reserve is consumed on this Defend Card.');
-  assert.equal(state.pendingAttack?.manaShieldUnusedBlock, reserve, 'Applied bonus is cached across combat choices.');
-  if (reserve) assert.ok(state.combatReveal?.defendModifiers?.some((modifier) => modifier.source === 'Mana Shield · unused block' && modifier.value === reserve));
-  state = finish(state);
-  assert.equal(state.players.P2.manaPoints, mana - Number(mana > 0 && Math.min(attack, total) > 0));
-  assert.equal(state.players.P2.manaShieldUnusedBlock, Math.max(0, total - attack), 'Carryover uses final DEF minus final ATT.');
-  assert.ok(!state.players.P2.hand.some((card) => card.instanceId === 'defense'), 'Mana Shield no longer returns to Hand.');
-  assert.ok(state.players.P2.discard.some((card) => card.instanceId === 'defense'));
-}
+assert.equal(cardDefinition({ instanceId: '', cardId: 'mana-shield' }).value, 2);
 for (const stack of [false, true]) {
-  let chained = finish(reveal(setup(stack, 3), 1));
-  assert.equal(chained.players.P2.manaShieldUnusedBlock, 2);
-  chained.players.P1.hand.push({ instanceId: 'attack', cardId: 'attack-3' });
-  chained.players.P2.hand.push({ instanceId: 'defense', cardId: 'defend-1' });
-  const nextCombat = reveal(chained, 2);
-  assert.equal(nextCombat.combatReveal?.defendTotal, 3, 'The actual previous combat supplies the next Defend bonus.');
-  chained = finish(nextCombat);
-  assert.equal(chained.players.P2.manaShieldUnusedBlock, 0);
+  for (const mana of [0, 1, 2, 3]) for (const attack of [0, 1, 2, 3, 5, 8]) for (const reserve of [0, 2, 5]) {
+    const state = reveal(setup(stack, mana, reserve), attack);
+    const incoming = Math.max(0, attack - 2);
+    const capacity = reserve + mana;
+    assert.equal(state.combatReveal?.defendTotal, 2);
+    assert.equal(state.players.P2.manaPoints, 0, 'All Mana is converted before combat.');
+    assert.equal(state.pendingAttack?.manaShieldCreated ?? false, mana > 0);
+    assert.equal(state.combatReveal?.combatDamage, Math.max(0, incoming - capacity));
+    assert.equal(state.players.P2.manaShieldAbsorption, Math.max(0, capacity - incoming));
+    const settled = finish(state);
+    assert.equal(settled.players.P2.manaShieldAbsorption, state.players.P2.manaShieldAbsorption);
+    assert.ok(settled.players.P2.discard.some((card) => card.instanceId === 'defense'));
+  }
 
-  const turnPassed = step(setup(stack, 2, 4), { type: 'end-turn', playerId: 'P1' });
-  assert.equal(turnPassed.players.P2.manaShieldUnusedBlock, 4, 'The reserve survives turn boundaries.');
-  let state = setup(stack, 3);
-  state.players.P2.character = 'merylin';
-  state.players.P2.merylinSummonActive = true; state.players.P2.merylinSummonedDefenseBonus = 3;
-  state.players.P2.hand.push({ instanceId: 'exhaust', cardId: 'exhaust' });
-  const modified = reveal(state, 2);
-  assert.equal(modified.combatReveal?.defendTotal, 5, 'Stored Mana +3, Summoned Guard +3, held Exhaust -1.');
-  state = finish(modified);
-  assert.equal(state.players.P2.manaShieldUnusedBlock, 3);
-
-  state = setup(stack, 2, 4); state.players.P2.hand[0].cardId = 'defend-1';
-  assert.equal(storedManaShieldDefenseBonus(state, state.players.P2), 4);
-  const defended = reveal(state, 3);
-  assert.equal(defended.combatReveal?.defendTotal, 5);
-  state = finish(defended);
-  assert.equal(state.players.P2.manaShieldUnusedBlock, 0);
-  assert.equal(state.players.P2.manaPoints, 2, 'An ordinary Defend Card spends no Mana.');
+  let state = finish(reveal(setup(stack, 3), 3));
+  assert.equal(state.players.P2.manaShieldAbsorption, 2);
+  state.players.P1.hand.push({ instanceId: 'attack', cardId: 'attack-3' });
+  state = reveal(state, 1, true);
+  assert.equal(state.combatReveal?.combatDamage, 0, 'The shield absorbs damage when the defender passes.');
+  state = finish(state);
+  assert.equal(state.players.P2.manaShieldAbsorption, 1);
+  state = step(state, { type: 'end-turn', playerId: 'P1' });
+  assert.equal(state.players.P2.manaShieldAbsorption, 1, 'The shield survives a turn boundary.');
 
   state = setup(stack, 2, 4);
-  assert.equal(applyCommand(state, { type: 'defend', playerId: 'P2', cardInstanceId: 'missing' }).ok, false);
-  state = finish(reveal(state, 1, true));
-  assert.equal(state.players.P2.manaShieldUnusedBlock, 4, 'Taking the hit preserves unused block.');
+  state.players.P2.hand[0].cardId = 'defend-1';
+  const defended = reveal(state, 3);
+  assert.equal(defended.combatReveal?.defendTotal, 1);
+  assert.equal(defended.players.P2.manaShieldAbsorption, 2, 'Ordinary defense uses the shield only for remaining damage.');
+  assert.equal(defended.players.P2.manaPoints, 2);
 
-  state = setup(stack, 1); state.players.P1.manaShieldUnusedBlock = 7;
-  state = finish(reveal(state));
-  assert.equal(state.players.P1.manaShieldUnusedBlock, 7, 'Attacking preserves unused block.');
-
-  state = setup(stack, 3, 2); state.players.P1.character = 'john-christ';
-  const cancelled = reveal(state, 1, false, 'blessed-might');
-  assert.equal(cancelled.combatReveal?.defendTotal, 5, 'Stored Mana and the external defense bonus survive post-combat effect cancellation.');
-  state = finish(cancelled);
-  assert.equal(state.players.P2.manaPoints, 3);
-  assert.equal(state.players.P2.manaShieldUnusedBlock, 0, 'Cancelled Mana Shield creates no new reserve.');
+  for (const attackId of ['blessed-might', 'feint'] as const) {
+    state = setup(stack, 3, 1);
+    state.players.P1.character = 'john-christ';
+    const cancelled = reveal(state, 4, false, attackId);
+    assert.equal(cancelled.combatReveal?.defendTotal, 2);
+    assert.equal(cancelled.combatReveal?.combatDamage, 1, 'An existing shield still absorbs a point.');
+    assert.equal(cancelled.players.P2.manaPoints, 3, 'Cancellation preserves all stored Mana.');
+    assert.equal(cancelled.players.P2.manaShieldAbsorption, 0);
+    assert.equal(cancelled.pendingAttack?.manaShieldCreated, undefined);
+  }
 }
-let preview = setup(true, 2, 4);
-preview.players.P2.hand.push({ instanceId: 'banner', cardId: 'banner' });
-preview = step(preview, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
-preview.pendingAttack!.attackValue = 8;
-preview = step(preview, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' });
-assert.equal(preview.phase, 'choosing-combat-stack');
-assert.equal(preview.combatReveal?.defendTotal, 6, 'Private combat preview includes the stored bonus before consumption.');
-assert.equal(preview.players.P2.manaShieldUnusedBlock, 4);
-assert.ok(preview.combatReveal?.defendModifiers?.some((modifier) => modifier.source === 'Mana Shield · unused block' && modifier.value === 4));
+
+for (const [cardId, targetCommand] of [['arcane-missle', 'arcane-missle-target'], ['fireball', 'fireball-target']] as const) {
+  let state = setup(false, 0, 1);
+  state.players.P1.character = 'magician';
+  state.players.P1.hand = [{ instanceId: 'perk', cardId }];
+  state = step(state, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'perk', destination: 'direct' });
+  state = step(state, { type: targetCommand, playerId: 'P1', targetId: 'P2' });
+  assert.equal(state.players.P2.manaShieldAbsorption, 0);
+  assert.equal(state.players.P2.hp, cardId === 'fireball' ? 29 : 30);
+}
+for (const mode of ['generate', 'consume'] as const) {
+  let state = setup(false, 3);
+  state.players.P1.character = 'magician';
+  state.players.P1.manaMode = mode;
+  state.players.P1.manaPoints = 2;
+  state = reveal(state, 3, false, 'mana-barrage');
+  if (state.phase === 'choosing-mana-barrage') {
+    state = step(state, { type: 'mana-barrage-decision', playerId: 'P1', use: true });
+  }
+  assert.equal(state.combatReveal?.combatDamage, 0);
+  state = finish(state);
+  assert.equal(state.players.P2.manaShieldAbsorption, mode === 'generate' ? 1 : 2);
+  assert.equal(state.players.P2.hp, mode === 'generate' ? 30 : 28, 'Only the during-combat Mana Barrage bonus can be absorbed.');
+}
+const hazard = setup(false, 0, 2);
+assert.equal(dealDamage(hazard, hazard.players.P2, 1), 1);
+assert.equal(hazard.players.P2.manaShieldAbsorption, 2, 'Other damage does not deplete the shield.');
+
+for (const manaMode of ['generate', 'consume'] as const) {
+  let state = setup(false, 0, 2);
+  state.activePlayerId = 'P2';
+  state.players.P2.manaMode = manaMode;
+  state.players.P2.hand = [{ instanceId: 'shizzle', cardId: 'shizzle' }];
+  const targeting = step(state, { type: 'play-perk', playerId: 'P2', cardInstanceId: 'shizzle', destination: 'direct' });
+  assert.equal(targeting.players.P2.manaShieldAbsorption, 2);
+  const cancelled = step(targeting, { type: 'cancel-targeting', playerId: 'P2' });
+  assert.equal(cancelled.players.P2.manaShieldAbsorption, 2, 'Cancelling targeting preserves the shield.');
+  state = step(targeting, { type: manaMode === 'consume' ? 'move' : 'shizzle-destination', playerId: 'P2', to: { x: 4, y: 2 } });
+  assert.equal(state.players.P2.manaShieldAbsorption, 0);
+}
 // The bubble has no timeout while stored, follows movement, and frees GPU resources.
 const scene = new THREE.Scene();
 const effect = new ManaShieldVisual(scene, new THREE.Vector3(), 0);
@@ -132,4 +146,4 @@ assert.equal(reusableShield.root.children[0], shell);
 assert.equal(reusableShield.root.visible, true);
 assert.equal(reusableShield.update(600_000), true, 'A reused shield must clear its previous burst');
 reusableShield.dispose();
-console.log('Mana Shield checks passed: 144 combat cases, final-value surplus, one-Mana cost, no generation/return, next-Defend consumption, persistence, cancellation, and sustained bubble lifecycle.');
+console.log('Mana Shield checks passed: combat and Perk absorption, turn persistence, cancellation, Shizzle, and bubble lifecycle.');

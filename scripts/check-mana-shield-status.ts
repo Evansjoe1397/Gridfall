@@ -23,31 +23,30 @@ const render = runInNewContext(code + '\n({ playerStatusIcons, renderFighter });
   playerAbilityIcon: () => '', escapeHtml: (value: string) => value,
 }) as { playerStatusIcons: (player: typeof gameState.players.P1) => string; renderFighter: (id: 'P1' | 'P2', elementId: string, side: string) => void };
 
-// MS fix.jsonl: events 324/332/390, Mana Shield DEF 3 against ATT 2 => +1 reserve.
+// HUD and overhead status share the remaining absorption counter.
 const logan = gameState.players.P1;
-logan.hp = 14; logan.manaPoints = 2; logan.manaShieldUnusedBlock = 1;
+logan.hp = 14; logan.manaPoints = 2; logan.manaShieldAbsorption = 1;
 const icons = render.playerStatusIcons(logan);
 assert.match(icons, /mana-shield-reserve-status/);
 assert.match(icons, /data-icon="mana-shield-reserve"/);
-assert.match(icons, /<b>\+1<\/b>/);
-assert.match(icons, /\+1 DEF on your next Defend Card/);
-assert.match(icons, /total DEF minus the attacker.s total ATT/);
-assert.match(icons, /consumed when you play a Defend Card/);
+assert.match(icons, /<b>1<\/b>/);
+assert.match(icons, /Absorbs up to 1 more combat or Perk Damage/);
+assert.match(icons, /Using Shizzle removes the shield/);
 render.renderFighter('P1', 'p1Stats', 'left');
 assert.match(element.innerHTML, /hud-status-strip[^]*mana-shield-reserve-status/);
 
 logan.hand.push({ instanceId: 'headache', cardId: 'headache' });
-logan.manaShieldUnusedBlock = 4;
-assert.match(render.playerStatusIcons(logan), /<b>\+4<\/b>/);
+logan.manaShieldAbsorption = 4;
+assert.match(render.playerStatusIcons(logan), /<b>4<\/b>/);
 assert.match(render.playerStatusIcons(logan), /headache-status/);
-logan.manaShieldUnusedBlock = 0;
+logan.manaShieldAbsorption = 0;
 render.renderFighter('P1', 'p1Stats', 'left');
 assert.doesNotMatch(element.innerHTML, /mana-shield-reserve-status/);
 assert.match(element.innerHTML, /headache-status/);
-logan.manaShieldUnusedBlock = 1; logan.hp = 0;
+logan.manaShieldAbsorption = 1; logan.hp = 0;
 assert.doesNotMatch(render.playerStatusIcons(logan), /mana-shield-reserve-status/);
 const other = gameState.players.P2;
-other.manaShieldUnusedBlock = 2;
+other.manaShieldAbsorption = 2;
 render.renderFighter('P2', 'p2Stats', 'right');
-assert.match(element.innerHTML, /mana-shield-reserve-status[^]*<b>\+2<\/b>/);
-console.log('Mana Shield status checks passed: recorded +1 reserve, actual status/HUD output, tooltip, updates, other icons, consumption, defeat and either seat.');
+assert.match(element.innerHTML, /mana-shield-reserve-status[^]*<b>2<\/b>/);
+console.log('Mana Shield status checks passed: remaining absorption, actual status/HUD output, tooltip, updates, other icons, consumption, defeat and either seat.');

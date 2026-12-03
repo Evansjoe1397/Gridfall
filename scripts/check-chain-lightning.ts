@@ -24,6 +24,13 @@ for (const reverse of [false, true]) {
   assert.equal(result.damage, 3, 'Hit the enemy initially and return twice.');
   assert.equal(result.state.spellProjectiles.length, 6, 'Use all five bounces.');
   assert.equal(new Set(result.state.spellProjectiles.filter((p) => p.targetId !== 'P2').map((p) => p.targetId)).size, 3);
+  const impacts = result.state.objectPushAnimations.flatMap((event) => {
+    if (event.damage) return [{ projectileId: event.damage.triggerAnimationId, targetId: event.damage.playerId }];
+    if (event.destroy) return [{ projectileId: event.triggerAnimationId, targetId: event.objectId }];
+    return [];
+  });
+  assert.deepEqual(impacts, result.state.spellProjectiles.map((projectile) => ({ projectileId: projectile.id, targetId: projectile.targetId })),
+    'Damage and destruction each play on the corresponding lightning strike.');
 }
 const pillar = { ...box('pillar', 3, 3), kind: 'wall-pillar' as const };
 const blocked = resolve([pillar, box('behind-wall', 4, 3)]);
@@ -66,3 +73,35 @@ assert.equal(applyCommand(invalid, { type: 'chain-lightning-target', playerId: '
 invalid.objects = [{ ...box('blocking-column', 2, 2), kind: 'wall-pillar' }, box('hidden-object', 2, 3)];
 assert.equal(chainLightningCanTarget(invalid, 'P1', 'hidden-object', 'object'), false, 'Initial Objects require line of sight.');
 console.log('Chain Lightning initial Object and Column checks passed.');
+
+for (const [level, manaMode, bounces, bounceRange] of [
+  [1, 'generate', 1, 1],
+  [2, 'generate', 2, 1],
+  [3, 'generate', 3, 1],
+  [1, 'consume', 2, 2],
+  [2, 'consume', 3, 2],
+  [3, 'consume', 4, 2],
+] as const) {
+  const state = createHotseatTestState(true, 'magician', 2, 'dummy');
+  const caster = state.players.P1;
+  state.phase = 'active';
+  state.elevations = {};
+  state.objects = [box('range-two-box', 4, 3)];
+  caster.position = { x: 2, y: 1 };
+  state.players.P2.position = { x: 2, y: 3 };
+  caster.manaMode = manaMode;
+  caster.spellEcho = [null, null, null];
+  caster.spellEcho[level - 1] = { instanceId: 'chain-lightning-test', cardId: 'chain-lightning' };
+
+  const cast = applyCommand(state, { type: 'use-echo-perk', playerId: 'P1', position: level });
+  if (!cast.ok) throw new Error(cast.error);
+  const label = `Level ${level} (${manaMode})`;
+  assert.equal(cast.state.chainLightning?.bounces, bounces, `${label} bounce budget`);
+  assert.equal(cast.state.chainLightning?.bounceRange, bounceRange, `${label} bounce range`);
+
+  const result = applyCommand(cast.state, { type: 'chain-lightning-target', playerId: 'P1', targetId: 'P2' });
+  if (!result.ok) throw new Error(result.error);
+  assert.deepEqual(result.state.spellProjectiles.map((projectile) => projectile.targetId),
+    manaMode === 'consume' ? ['P2', 'range-two-box', 'P2'] : ['P2'], `${label} resolves each bounce from the previous target`);
+}
+console.log('Chain Lightning level and Consume checks passed.');

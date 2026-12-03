@@ -13,7 +13,6 @@ export const CardTypeIdSchema = z.enum(['attack-2', 'attack-3', 'defend-1', 'jud
 export type CardTypeId = z.infer<typeof CardTypeIdSchema> | 'helmet' | 'boomerang-draw' | 'feint' | 'weak-feint';
 
 export const GameCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('countaspell-rage'), playerId: PlayerIdSchema, amount: z.number().int().min(0) }),
   z.object({ type: z.literal('move'), playerId: PlayerIdSchema, to: CellSchema }),
   z.object({ type: z.literal('press-pipe-button'), playerId: PlayerIdSchema, buttonId: z.string() }),
   z.object({ type: z.literal('ready-series-match'), playerId: PlayerIdSchema }),
@@ -142,7 +141,7 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
 ]);
 export type GameCommand = z.infer<typeof GameCommandSchema>;
 
-export type Card = { id: CardTypeId; name: string; kind: 'attack' | 'defend' | 'perk' | 'status' | 'free-action' | 'combat'; value: number; narrative?: boolean; levelEffects?: readonly string[]; effectText?: string; consumeText?: string; specialEffectText?: string; canDefendInsideTomb?: boolean; canDiscardForHandLimit?: boolean; cannotBeDiscarded?: boolean; canRemoveAsAction?: boolean };
+export type Card = { id: CardTypeId; name: string; kind: 'attack' | 'defend' | 'perk' | 'status' | 'free-action' | 'combat'; value: number; narrative?: boolean; levelEffects?: readonly string[]; effectText?: string; consumeText?: string; specialEffectText?: string; extraInfo?: string; canDefendInsideTomb?: boolean; canDiscardForHandLimit?: boolean; cannotBeDiscarded?: boolean; canRemoveAsAction?: boolean };
 export type CardInstance = { instanceId: string; cardId: CardTypeId; revealedToOpponent?: boolean; revealedToPlayerIds?: PlayerId[]; sourcePlayerId?: PlayerId; environmentalBurning?: boolean; oneTimeCopy?: boolean; oracleValue?: number; soulStrikeForcedUse?: 'attack' | 'defend' };
 export const CARDS: readonly Card[] = [
   { id: 'arch-beam', name: 'Arch Beam', kind: 'attack', value: 0, effectText: 'Before combat: +FP to Attack. Apply Burning to target after combat.' },
@@ -244,8 +243,17 @@ export const CARDS: readonly Card[] = [
   { id: 'monarch-flush', name: 'Monarch Flush', kind: 'free-action', value: 0, effectText: 'Play as a Free Action. All opponents Reveal their Hands. Then Remove this Card from the game.' },
   { id: 'monarch-flush-perk', name: "Monarch's Flush", kind: 'perk', value: 0, effectText: 'Use as a Perk. All opponents Reveal their Hands. Then Remove this Card from the game.' },
   { id: 'preparation', name: 'Preparation', kind: 'perk', value: 1, levelEffects: ['Draw 1 Card', 'Gain 1 additional Mana Point', 'Draw 2 Cards, then discard 1 Card from your Hand'], effectText: 'Consume: Can swap places with a visible Object.' },
-  { id: 'arcane-missle', name: 'Arcane Missile', kind: 'perk', value: 1, levelEffects: ['Deal 1 Damage to an enemy within Range 3 and line of sight', 'Can maneuver around obstacles within Range 3', 'Global Range'], effectText: 'Consume: +2 Damage.' },
-  { id: 'chain-lightning', name: 'Chain Lightning', kind: 'perk', value: 1, levelEffects: ['Target an enemy or Object in Range. Deal 1 Damage to the enemy or destroy the Object, then bounce to an adjacent enemy or destructible Object, favoring longer chains that destroy Objects and hit enemies repeatedly. Columns and Flood Buttons can be targeted but remain intact', 'Bounce Range is 2, with line of sight calculated from the previous target', 'Bounce 2 times'], effectText: 'Each bounce deals 1 Damage to an enemy or destroys an Object. Consume: Bounce +3 times.' },
+  { id: 'arcane-missle', name: 'Arcane Missile', kind: 'perk', value: 1, levelEffects: ['Deal 1 Damage to an enemy within Range 3 and line of sight', 'Can maneuver around obstacles within Range 4', 'Global Range'], effectText: 'Consume: +2 Damage.' },
+  {
+    id: 'chain-lightning', name: 'Chain Lightning', kind: 'perk', value: 1,
+    levelEffects: [
+      'Target an enemy or Object in Range. Deal 1 Damage to the enemy or destroy the Object, then bounce once to an adjacent enemy or destructible Object.',
+      '+1 Bounce',
+      '+1 Bounce',
+    ],
+    effectText: 'Each bounce deals 1 Damage to an enemy or destroys an Object. Consume: +1 Bounce. Bounce Range is 2, with line of sight calculated from the previous target.',
+    extraInfo: 'Chain Lightning favors longer chains that destroy Objects and hit enemies repeatedly. Columns and Flood Buttons can be targeted but remain intact.',
+  },
   { id: 'magic-hand', name: 'Magic Hand', kind: 'perk', value: 1, levelEffects: ['Move an Object up to 3 Squares in a straight line to the chosen Square. Target Range 5', 'Global target Range', 'Can push enemies; global movement distance. Move the target to the chosen Square, transferring unused travel distance to a collided Object or character'], effectText: 'Consume: Gain 1 Action.' },
   { id: 'shizzle', name: 'Shizzle', kind: 'perk', value: 1, levelEffects: ['Dash in a direct line for up to 2 Squares; may pass through all characters and board Objects. Ignore Slide effects; cannot climb from a Trench Slide onto High Ground', 'Deal 1 Damage to each enemy passed through', 'Increase the maximum Dash distance by 1 Square, up to 3'], effectText: 'Consume: Complete the Dash one Square at a time in any direction (3 Squares at Level 3).' },
   { id: 'arcane-bolt', name: 'Arcane Bolt', kind: 'attack', value: 2, effectText: 'Gain +1 ATT until the end of the turn.', consumeText: 'Consume: Gain +2 ATT until the end of the turn instead.' },
@@ -287,7 +295,7 @@ export const CARDS: readonly Card[] = [
   { id: 'da-blokk', name: 'Da Blokk', kind: 'defend', value: 1, effectText: 'Cancel the Attack Card effect. Generate 2 Rage Stacks if Da Orkk receives Damage in this combat.' },
   { id: 'double', name: 'Double!', kind: 'defend', value: 1, effectText: "Double all Rage received during this combat and for the remainder of the attacking Player's turn." },
   { id: 'arcane-shield', name: 'Arcane Shield', kind: 'defend', value: 2, effectText: 'Deal 1 Damage to each adjacent enemy if your Shield is equipped. Otherwise, Recall your Shield.' },
-  { id: 'countaspell', name: 'CountaSpell', kind: 'defend', value: 3, effectText: "After combat: choose to spend 1 Rage per 1 Headache Card to be added to the Attacker's Discard." },
+  { id: 'countaspell', name: 'CountaSpell', kind: 'defend', value: 3, effectText: "After combat: automatically spend up to 3 Rage. For each Rage spent, add 1 Headache Card to the Attacker's Discard." },
   { id: 'mana-baryer', name: 'Mana Baryer', kind: 'defend', value: 2, effectText: 'Defend Value is 5 if Shield is equipped. Otherwise, Recall the Shield whose optimal route crosses the most enemies, breaking ties by choosing the nearest, and deal 2 Damage to any enemy it passes through.' },
   { id: 'replicate', name: 'Replicate', kind: 'perk', value: 1, levelEffects: ['Create a replica on an empty visible Square or a Box within Range 2, then draw 1 Card. Replace existing replicas', '+1 Range. Pull each enemy within Range 2 one Square toward the replica', "+1 Range. After the pull, add a Panic Card to every adjacent enemy's Hand and deal 1 Damage to them"] },
   { id: 'relocate', name: 'Relocate', kind: 'perk', value: 1, levelEffects: ["Swap places with the replica. A twitching line remains between them until the end of the turn. Deal 1 Damage initially and whenever Spectre's movement makes the line newly intersect an enemy Square", 'Remove 1 negative Status Card from your Hand and gain +1 MOV', 'Gain 1 Action'] },
@@ -431,7 +439,7 @@ export type ObjectPushAnimation = { sweetPotato?: { playerId: PlayerId; choice: 
 export type BlessingAnimationSource = 'attack' | 'block' | 'perk';
 export type BlessingAnimation = { id: string; playerId: PlayerId; cardId: CardTypeId; cardInstanceId: string; source: BlessingAnimationSource; playAttackFirst: boolean; revealStoicShell: boolean };
 export type SpellProjectile = { flameWardLevel?: number; afterProjectileId?: string; id: string; casterId: PlayerId; targetId: string; from: Cell; to: Cell; path: Cell[]; count: number; damage: number; style?: 'fireball' | 'firebolt' | 'absorb-flames' | 'pyro-discharge' | 'flame-ward' | 'missile' | 'lightning' | 'boomerang' | 'holy-fire' | 'repent-fire' | 'cleanse-immolate' | 'moonwave' | 'mind-blast' };
-export type GamePhase = 'choosing-countaspell-rage' | 'choosing-ray-of-fire-square' | 'choosing-fyrestarter-dash' | 'choosing-lens-square' | 'choosing-lens-push' | 'choosing-lens-target' | 'confirming-lens-destruction' | 'choosing-pyrodash-direction' | 'active' | 'choosing-spellsinger-discard' | 'choosing-mockingjay-defense' | 'choosing-mockingjay-narrative' | 'choosing-narrative' | 'choosing-narrative-target' | 'choosing-kamelot-removal' | 'choosing-weaver-story' | 'choosing-frostmourne' | 'choosing-spectre-perk-origin' | 'choosing-spirit-guardian-square' | 'choosing-boomerang-target' | 'choosing-focus' | 'choosing-focus-card' | 'choosing-phase-card' | 'choosing-phase-three-card' | 'choosing-phase-destination' | 'choosing-base-placement' | 'choosing-mana-mode' | 'choosing-preparation-teleport' | 'choosing-blink-teleport' | 'choosing-blink-discard' | 'choosing-preparation-discard' | 'choosing-blessed-prayer-discard' | 'choosing-arcane-missle-target' | 'choosing-chain-lightning-target' | 'choosing-magic-hand-target' | 'choosing-magic-hand-direction' | 'choosing-shizzle-destination' | 'shizzle-move' | 'choosing-fireball-target' | 'choosing-portal-target' | 'choosing-snowball-discard' | 'mana-blast-offer' | 'choosing-grimoire-discard' | 'wreckna-wisdom-offer' | 'wreckna-wisdom-discard' | 'choosing-shadow-barter-discard' | 'shadow-barter-tomb-offer' | 'choosing-shadow-barter-tomb-square' | 'choosing-test-phylactery-target' | 'choosing-sacrifice-tomb-square' | 'choosing-lichdom-target' | 'choosing-lichdom-copy' | 'choosing-wreckna-phylactery' | 'choosing-immortality-phylactery' | 'choosing-graveyard-tomb' | 'choosing-sap-defend' | 'defending' | 'choosing-combat-stack' | 'choosing-exhaust' | 'choosing-vicious-mockery' | 'choosing-blessing-light' | 'choosing-blessing-might' | 'choosing-blessing-faith' | 'choosing-mythril-helmet' | 'choosing-mana-barrage' | 'choosing-guard-discard' | 'choosing-dash-discard' | 'choosing-end-discard' | 'choosing-force-disarm-discard' | 'choosing-force-throw-target' | 'choosing-force-throw-direction' | 'choosing-force-pull-target' | 'choosing-arkane-arow-target' | 'choosing-arm-da-wiz-choice' | 'choosing-arm-da-wiz-create-payment' | 'choosing-arm-da-wiz-target' | 'choosing-kyk-target' | 'choosing-kyk-direction' | 'choosing-mind-tricks-discard' | 'choosing-mind-tricks-enemy-discard' | 'flurry-offer' | 'choosing-flurry-enemy-discard' | 'dashing' | 'dance-through' | 'double-jump' | 'choosing-once-upon-return' | 'finished';
+export type GamePhase = 'choosing-ray-of-fire-square' | 'choosing-fyrestarter-dash' | 'choosing-lens-square' | 'choosing-lens-push' | 'choosing-lens-target' | 'confirming-lens-destruction' | 'choosing-pyrodash-direction' | 'active' | 'choosing-spellsinger-discard' | 'choosing-mockingjay-defense' | 'choosing-mockingjay-narrative' | 'choosing-narrative' | 'choosing-narrative-target' | 'choosing-kamelot-removal' | 'choosing-weaver-story' | 'choosing-frostmourne' | 'choosing-spectre-perk-origin' | 'choosing-spirit-guardian-square' | 'choosing-boomerang-target' | 'choosing-focus' | 'choosing-focus-card' | 'choosing-phase-card' | 'choosing-phase-three-card' | 'choosing-phase-destination' | 'choosing-base-placement' | 'choosing-mana-mode' | 'choosing-preparation-teleport' | 'choosing-blink-teleport' | 'choosing-blink-discard' | 'choosing-preparation-discard' | 'choosing-blessed-prayer-discard' | 'choosing-arcane-missle-target' | 'choosing-chain-lightning-target' | 'choosing-magic-hand-target' | 'choosing-magic-hand-direction' | 'choosing-shizzle-destination' | 'shizzle-move' | 'choosing-fireball-target' | 'choosing-portal-target' | 'choosing-snowball-discard' | 'mana-blast-offer' | 'choosing-grimoire-discard' | 'wreckna-wisdom-offer' | 'wreckna-wisdom-discard' | 'choosing-shadow-barter-discard' | 'shadow-barter-tomb-offer' | 'choosing-shadow-barter-tomb-square' | 'choosing-test-phylactery-target' | 'choosing-sacrifice-tomb-square' | 'choosing-lichdom-target' | 'choosing-lichdom-copy' | 'choosing-wreckna-phylactery' | 'choosing-immortality-phylactery' | 'choosing-graveyard-tomb' | 'choosing-sap-defend' | 'defending' | 'choosing-combat-stack' | 'choosing-exhaust' | 'choosing-vicious-mockery' | 'choosing-blessing-light' | 'choosing-blessing-might' | 'choosing-blessing-faith' | 'choosing-mythril-helmet' | 'choosing-mana-barrage' | 'choosing-guard-discard' | 'choosing-dash-discard' | 'choosing-end-discard' | 'choosing-force-disarm-discard' | 'choosing-force-throw-target' | 'choosing-force-throw-direction' | 'choosing-force-pull-target' | 'choosing-arkane-arow-target' | 'choosing-arm-da-wiz-choice' | 'choosing-arm-da-wiz-create-payment' | 'choosing-arm-da-wiz-target' | 'choosing-kyk-target' | 'choosing-kyk-direction' | 'choosing-mind-tricks-discard' | 'choosing-mind-tricks-enemy-discard' | 'flurry-offer' | 'choosing-flurry-enemy-discard' | 'dashing' | 'dance-through' | 'double-jump' | 'choosing-once-upon-return' | 'finished';
 export type CombatReveal = { counterspell?: { empowered: boolean }; attackCardId: CardTypeId; defendCardId: CardTypeId | null; attackBase: number; attackTotal: number; defendBase: number; defendTotal: number; attackModifiers?: CombatModifier[]; defendModifiers?: CombatModifier[]; combatWinnerId?: PlayerId; combatDamage?: number; afterCombatAttackDamage?: number; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; soulStrikeResult?: SoulStrikeResult; expiresAt: number; acknowledged: PlayerId[]; deferredAfterCombatState?: string; exhaust?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; attached: PlayerId[]; defenderMockery: number }; viciousMockery?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; applied: PlayerId[]; appliedValues: Partial<Record<PlayerId, number>> }; manaBarrage?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingLight?: { defenseCommand: Extract<GameCommand, { type: 'defend' }>; playerId: PlayerId }; blessingMight?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingFaith?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; mythrilHelmet?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId } };
 export type DamageLogEntry = { eventType: 'damage' | 'healing'; turn: number; targetId: PlayerId; sourceId: PlayerId; sourceKind: 'attack' | 'perk' | 'defense' | 'other'; amount: number; hpAfter: number; collision: boolean };
 export type PerkTargetingUndo = { deck: CardInstance[]; hand: CardInstance[]; discard: CardInstance[]; spellEcho: [CardInstance | null, CardInstance | null, CardInstance | null]; actionsRemaining: number; perkUsed: boolean; manaPoints: number; dakkothRangeBonus?: number; spellsingerExtraPerkUses?: number };
@@ -4726,7 +4734,6 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
   if (command.type === 'force-throw-target') return selectForceThrowTarget(state, command.playerId, command.targetKind, command.targetId);
   if (command.type === 'force-throw-direction') return resolveForceThrowDirection(state, command.playerId, command.to);
   if (command.type === 'force-pull-target') return selectForcePullTarget(state, command.playerId, command.targetKind, command.targetId);
-  if (command.type === 'countaspell-rage') return resolveCountaSpellRage(state, command.playerId, command.amount);
   if (command.type === 'arkane-arow-target') return resolveArkaneArowTarget(state, command.playerId, command.to);
   if (command.type === 'arm-da-wiz-choice') return resolveArmDaWizChoice(state, command.playerId, command.choice);
   if (command.type === 'arm-da-wiz-create-payment') return resolveArmDaWizCreatePayment(state, command.playerId, command.payment);
@@ -5577,8 +5584,8 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
     return;
   }
   if (perk.id === 'chain-lightning') {
-    const baseBounces = level >= 3 ? 2 : 1;
-    state.chainLightning = { casterId: player.id, level, bounces: baseBounces + (player.manaMode === 'consume' ? 3 : 0), bounceRange: level >= 2 ? 2 : 1, undo: null };
+    const consume = player.manaMode === 'consume';
+    state.chainLightning = { casterId: player.id, level, bounces: level + (consume ? 1 : 0), bounceRange: consume ? 2 : 1, undo: null };
     state.phase = 'choosing-chain-lightning-target';
     state.log.unshift(`Chain Lightning level ${level}: select an enemy within Range ${effectiveAttackRange(state, player)} and line of sight.`);
     return;
@@ -7830,10 +7837,10 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     } else state.log.unshift('Arcane Shield found no Shield on the Board to recall.');
   }
   if (defenseCardId === 'countaspell' && !defensePostCombatEffectsCancelled && defender.hp > 0 && state.players[pending.attackerId].hp > 0 && defender.rageStacks > 0) {
-    const choice = { playerId: defender.id, attackerId: pending.attackerId, combat: structuredClone(pending) };
-    // Optional combat protection must account for the possible paid retaliation.
-    if (combatCardForecasts.has(state)) spendCountaSpellRage(state, choice, defender.rageStacks);
-    else state.countaSpell = choice;
+    const effect = { playerId: defender.id, attackerId: pending.attackerId, combat: structuredClone(pending) };
+    // Include the deferred effect when checking whether combat protection is useful.
+    if (combatCardForecasts.has(state)) spendCountaSpellRage(state, effect);
+    else state.countaSpell = effect;
   }
   if (defenseCardId === 'mana-baryer' && !shieldEquippedAtDefenseStart && !defensePostCombatEffectsCancelled) {
     const recall = nearestRecallableOrkkShield(state, defender.id, defender.position, 16);
@@ -9001,8 +9008,8 @@ function resolveSacrificeTombSquare(state: GameState, playerId: PlayerId, to: Ce
 
 export function arcaneMisslePath(state: GameState, caster: PlayerState, target: PlayerState, level: number): Cell[] | null {
   if (level >= 3) return [{ ...caster.position }, { ...target.position }];
-  const range = 3;
-  if (level === 1) return distance(caster.position, target.position) <= range && hasLineOfSight(state, caster.position, target.position) ? [{ ...caster.position }, { ...target.position }] : null;
+  if (level === 1) return distance(caster.position, target.position) <= 3 && hasLineOfSight(state, caster.position, target.position) ? [{ ...caster.position }, { ...target.position }] : null;
+  const range = 4;
   const key = (cell: Cell) => `${cell.x},${cell.y}`;
   const blocked = new Set(state.objects.map((object) => key(object.position)));
   Object.values(state.players).filter((entry) => entry.id !== caster.id && entry.id !== target.id).forEach((entry) => blocked.add(key(entry.position)));
@@ -9144,6 +9151,7 @@ function resolveChainLightningTarget(state: GameState, playerId: PlayerId, targe
   const initial = targetKind === 'object' ? state.objects.find((object) => object.id === targetId)! : characterBody(state, targetKind, targetId)!;
   let current: ChainTarget = { kind: targetKind === 'player' ? 'player' : 'object', id: initial.id, position: { ...initial.position } };
   const strike = (from: Cell, target: ChainTarget, hop: number) => {
+    const firstImpactEvent = state.objectPushAnimations.length;
     const targetObject = target.kind === 'object' ? state.objects.find((candidate) => candidate.id === target.id) : null;
     const targetReplica = targetObject?.kind === 'spectre-replica' && targetObject.ownerId ? targetObject : null;
     if (target.kind === 'player') dealDamage(state, state.players[target.id as PlayerId], 1, false, playerId, 'perk');
@@ -9151,7 +9159,12 @@ function resolveChainLightningTarget(state: GameState, playerId: PlayerId, targe
       if (targetReplica) dealDamage(state, state.players[targetReplica.ownerId!], 1, false, playerId, 'perk');
       else destroyObject(state, target.id, playerId, 'Chain Lightning');
     }
-    state.spellProjectiles.push({ id: `${state.turn}-chain-${++instanceSequence}`, casterId: playerId, targetId: target.id, from: { ...from }, to: { ...target.position }, path: [{ ...from }, { ...target.position }], count: 1, damage: target.kind === 'player' || targetReplica ? 1 : 0, style: 'lightning' });
+    const projectileId = `${state.turn}-chain-${++instanceSequence}`;
+    for (const event of state.objectPushAnimations.slice(firstImpactEvent)) {
+      if (event.damage) event.damage.triggerAnimationId = projectileId;
+      if (event.destroy) event.triggerAnimationId = projectileId;
+    }
+    state.spellProjectiles.push({ id: projectileId, casterId: playerId, targetId: target.id, from: { ...from }, to: { ...target.position }, path: [{ ...from }, { ...target.position }], count: 1, damage: target.kind === 'player' || targetReplica ? 1 : 0, style: 'lightning' });
     state.log.unshift(`Chain Lightning strike ${hop + 1} hit ${target.kind === 'player' ? state.players[target.id as PlayerId].name : targetObject?.name ?? 'an Object'}.`);
   };
 
@@ -11557,12 +11570,13 @@ function scorePendingDiscards(state: GameState) {
   }
   discardBaselineByCommand.delete(state);
 }
-function spendCountaSpellRage(state: GameState, choice: NonNullable<GameState['countaSpell']>, amount: number): void {
-  const player = state.players[choice.playerId];
-  const attacker = state.players[choice.attackerId];
+function spendCountaSpellRage(state: GameState, effect: NonNullable<GameState['countaSpell']>): void {
+  const player = state.players[effect.playerId];
+  const attacker = state.players[effect.attackerId];
+  const amount = Math.min(3, player.rageStacks);
   player.rageStacks -= amount;
   const previousAttack = state.pendingAttack;
-  state.pendingAttack = choice.combat;
+  state.pendingAttack = effect.combat;
   let added = 0;
   for (let index = 0; index < amount && attacker.hp > 0; index++) {
     if (!blessingShieldBlocksCombatStatus(state, attacker, 'headache') && addForcedStatusCard(state, attacker, 'headache', 'discard', player.id, 'defense', true)) added++;
@@ -11571,23 +11585,16 @@ function spendCountaSpellRage(state: GameState, choice: NonNullable<GameState['c
   state.log.unshift(`CountaSpell: ${player.name} spent ${amount} Rage and added ${added} Headache Card${added === 1 ? '' : 's'} to ${attacker.name}'s Discard.`);
 }
 
-function beginCountaSpellChoice(state: GameState): void {
-  const choice = state.countaSpell;
-  if (!choice || state.combatReveal) return;
-  if (state.phase === 'finished' || state.players[choice.playerId].hp <= 0 || state.players[choice.attackerId].hp <= 0 || state.players[choice.playerId].rageStacks <= 0) {
-    delete state.countaSpell; return;
+function resolvePendingCountaSpell(state: GameState): void {
+  const effect = state.countaSpell;
+  if (!effect || state.combatReveal) return;
+  if (state.phase === 'finished' || state.players[effect.playerId].hp <= 0 || state.players[effect.attackerId].hp <= 0 || state.players[effect.playerId].rageStacks <= 0) {
+    delete state.countaSpell;
+    return;
   }
-  if (state.phase === 'active' && !state.pyrodash && !hasPendingPerkChoice(state)) state.phase = 'choosing-countaspell-rage';
-}
-
-function resolveCountaSpellRage(state: GameState, playerId: PlayerId, amount: number): CommandResult {
-  const choice = state.countaSpell;
-  if (state.phase !== 'choosing-countaspell-rage' || state.combatReveal || !choice || choice.playerId !== playerId) return fail(state, 'No CountaSpell choice is available to this Player.');
-  if (amount > state.players[playerId].rageStacks) return fail(state, 'You cannot spend more Rage than you have.');
+  if (state.phase !== 'active' || state.pyrodash || hasPendingPerkChoice(state)) return;
   delete state.countaSpell;
-  spendCountaSpellRage(state, choice, amount);
-  state.phase = 'active';
-  return ok(state);
+  spendCountaSpellRage(state, effect);
 }
 
 function ok(state: GameState): CommandResult {
@@ -11595,7 +11602,7 @@ function ok(state: GameState): CommandResult {
   resolvePendingCounterflame(state);
   resolvePendingLensBurning(state);
   extinguishFlameSquares(state);
-  beginCountaSpellChoice(state);
+  resolvePendingCountaSpell(state);
   scorePendingDiscards(state);
   for (const player of Object.values(state.players)) if (player.hp <= 0 && !player.defeatedAnnounced) registerCharacterDefeat(state, player);
   const living = (Object.keys(state.players) as PlayerId[]).filter((id) => state.players[id].hp > 0);

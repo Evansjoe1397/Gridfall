@@ -66,7 +66,7 @@ const planner = createNagrandPlanner({
     return state.objects.some((o) => o.kind === 'orkk-shield' && o.ownerId === id && distance(o.position, p.position) <= 3) && !p.shieldEquipped ? 0.5 : 0;
   },
   candidates: orkkChoices,
-  forecastPhases: ['choosing-countaspell-rage', 'choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
+  forecastPhases: ['choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
 });
 
 export const chooseOrkkCommand = planner.choose;

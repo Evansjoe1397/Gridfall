@@ -109,13 +109,15 @@ for (const simultaneous of [false, true]) {
   shield.players.P2.hand = [{ instanceId: 'defense', cardId: 'mana-shield' }];
   heated(shield, 'P1');
   state = defense(attack(shield));
-  assert.equal(state.players.P2.manaPoints, 3, 'Mana Shield uses existing Stored Mana without generating more.');
+  assert.equal(state.players.P2.manaPoints, 0, 'Mana Shield spends stored Mana before combat.');
   state = choose(state, { P1: 'debate-P1' });
-  assert.equal(state.combatReveal?.defendTotal, 3, 'Stored Mana determines Mana Shield DEF before post-combat cancellation.');
+  assert.equal(state.combatReveal?.defendTotal, 2, 'Mana Shield has printed DEF 2.');
+  const unusedShield = state.players.P2.manaShieldAbsorption;
+  assert.ok(unusedShield && unusedShield > 0);
   state = acknowledge(state);
-  assert.equal(state.players.P2.manaPoints, 3, 'Post-combat Mana depletion is cancelled.');
-  assert.equal(state.players.P2.manaShieldUnusedBlock ?? 0, 0, 'Heated Debate cancels creation of unused block.');
-  assert.equal(state.players.P2.hand.some((card) => card.cardId === 'mana-shield'), false, 'Post-combat Hand return is cancelled.');
+  assert.equal(state.players.P2.manaPoints, 0, 'Heated Debate only cancels post-combat effects.');
+  assert.equal(state.players.P2.manaShieldAbsorption, unusedShield, 'The pre-combat shield survives Heated Debate.');
+  assert.equal(state.players.P2.hand.some((card) => card.cardId === 'mana-shield'), false, 'Mana Shield is discarded after use.');
   assert.equal(state.players.P2.discard.some((card) => card.cardId === 'mana-shield'), true);
   assert.equal(state.phase, 'active', 'Heated Debate no longer triggers Narration.');
 

@@ -39,8 +39,8 @@ for (const card of ['thorns', 'flurry-defensive-strikes'] as const) {
 const mana = setup('mana-shield', 'magician');
 mana.players.P2.manaPoints = 1;
 const shielded = resolve(mana);
-assert.equal(shielded.players.P2.hp, mana.players.P2.hp - 2, 'Stored Mana determines DEF without generation');
-assert.equal(shielded.players.P2.manaPoints, 1, 'Post-combat Mana loss is cancelled');
+assert.equal(shielded.players.P2.hp, mana.players.P2.hp - 1, 'Printed 2 DEF still applies after Mana Shield is cancelled');
+assert.equal(shielded.players.P2.manaPoints, 1, 'Cancelling Mana Shield preserves stored Mana');
 
 const graveyard = setup('graveyard', 'wreckna');
 graveyard.players.P2.hand.push({ instanceId: 'tomb', cardId: 'tomb-block' });

@@ -109,7 +109,6 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   function candidates(state: GameState, id: PlayerId): GameCommand[] {
     const player = state.players[id]; const phase: string = state.phase;
     const make = (type: string, fields: Record<string, unknown> = {}) => command(type, id, fields);
-    if (phase === 'choosing-countaspell-rage') return Array.from({ length: player.rageStacks + 1 }, (_, amount) => make('countaspell-rage', { amount }));
     const specific = profile.candidates?.(state, id);
     if (specific) return specific;
     const ownCards = [...player.hand, ...player.deck, ...player.discard];

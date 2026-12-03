@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningSquare, modifySquare, storedManaShieldDefenseBonus, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
@@ -126,7 +126,7 @@ const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, tr
 const render = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'renderHand') as ts.FunctionDeclaration;
 const formatter = render.body!.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(parsed) === 'handValueHtml'))!;
 state = setup(); state.elevations = { E4: 1 }; state = declare(state);
-const context = { viewer: state.players.P2, hasHeldExhaust: false, gameState: state, cardDefinition, cardBaseValue, defenseCardValueBonus, storedManaShieldDefenseBonus };
+const context = { viewer: state.players.P2, hasHeldExhaust: false, gameState: state, cardDefinition, cardBaseValue, defenseCardValueBonus };
 const format = runInNewContext(ts.transpileModule(formatter.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nhandValueHtml;', context);
 assert.match(format(state.players.P2.hand[0]), />4<\/b>/);
 console.log('Wall of Fire checks passed: unchanged DEF/HUD, strict wins versus ties/losses, existing-source absorption, no fire creation/departure guarantee, movement, cancellation, Range, Trait blocking and Charges.');

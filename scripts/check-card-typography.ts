@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CARDS, cardDefinition } from '../shared/game.ts';
 import { cardNameHtml, cardTextHtml } from '../src/card-typography.ts';
-import { CARD_REFERENCES } from '../src/card-references.ts';
+import { CARD_REFERENCES, cardInfoIconHtml, cardReferenceById } from '../src/card-references.ts';
 
 const italic = (text: string) => `<em class="narrative-card-name">${text}</em>`;
 for (const card of CARDS.filter((card) => card.narrative)) {
@@ -26,6 +26,14 @@ assert.equal(cardTextHtml('<script>Heated Debate</script> & "Once upon a time"')
 assert.equal(cardNameHtml({ name: '<img>', narrative: true }), italic('&lt;img&gt;'));
 // Real rules must resolve complete references, with longer names taking priority.
 const referenceIds = (text: string) => [...cardTextHtml(text).matchAll(/data-card-reference="([^"]+)"/g)].map((match) => match[1]);
+const chainLightning = cardDefinition({ instanceId: '', cardId: 'chain-lightning' });
+const infoIcon = cardInfoIconHtml(chainLightning);
+assert.match(infoIcon, /<svg\b/);
+const infoReference = cardReferenceById(infoIcon.match(/data-card-reference="([^"]+)"/)?.[1]);
+assert.match(infoReference?.description ?? '', /longer chains.*Columns and Flood Buttons/);
+assert.equal(referenceIds(chainLightning.name).length, 0, 'Extra information is opened from its icon.');
+assert.doesNotMatch([...chainLightning.levelEffects ?? [], chainLightning.effectText].join(' '), /longer chains|Flood Buttons/);
+assert.equal(cardInfoIconHtml(qombucha), '', 'Cards without extra information have no icon.');
 assert.deepEqual(referenceIds('After combat, add 1 -MOV stack and activate Lightsaber status.'), ['lightsaber']);
 assert.deepEqual(referenceIds('Add a Headache Status Card. Exhaust, Burning and Panic!'), ['headache', 'exhaust', 'burning', 'panic']);
 for (const card of CARDS.filter((card) => card.id.startsWith('blessing-'))) {

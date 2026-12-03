@@ -49,6 +49,7 @@ import { gameIcon, type GameIconName } from './game-icons.ts';
 import { HOTKEY_BOT_RESTRICTION, HOTKEY_LOADING_RESTRICTION, HOTKEY_SECTIONS } from './hotkeys.ts';
 import { createDeveloperPanel } from './developerPanel.ts';
 import { cardNameHtml, cardTextHtml } from './card-typography.ts';
+import { cardInfoIconHtml } from './card-references.ts';
 import { installCardReferencePopup } from './card-reference-popup.ts';
 import { debugRecorder } from './debug-recorder.ts';
 import { intersectBoardTargets } from './board-picking.ts';
@@ -95,7 +96,7 @@ import {
   updateSpectreShadowFootMist,
 } from './spectreVisuals.ts';
 import { createShadowTrail, updateShadowTrail } from './shadowTrail.ts';
-import { createChainLightning, updateChainLightning } from './chainLightningVisuals.ts';
+import { CHAIN_LIGHTNING_STRIKE_MS, CHAIN_LIGHTNING_TRAVEL_MS, createChainLightning, updateChainLightning } from './chainLightningVisuals.ts';
 import { createMindBlast, updateMindBlast } from './mindBlastVisuals.ts';
 import { addSpiritGuardianVisuals, updateSpiritGuardianVisuals, disposeSpiritGuardianVisuals } from './spiritGuardianVisuals.ts';
 import { createMoonlightWave, updateMoonlightWave, disposeMoonlightWave } from './moonlightVisuals.ts';
@@ -312,7 +313,6 @@ app.innerHTML = `
     <div class="choice-modal hidden" id="onceUponReturnModal" role="dialog" aria-modal="true" aria-labelledby="onceUponReturnTitle"></div>
     <button class="narrative-restore hidden" id="narrativeRestore" type="button">Continue Narrative choice</button>
     <div class="choice-modal hidden" id="kamelotRemovalModal" role="dialog" aria-modal="true" aria-labelledby="kamelotRemovalTitle"></div>
-    <div class="choice-modal hidden" id="countaSpellModal" role="dialog" aria-modal="true" aria-labelledby="countaSpellTitle"></div>
     <div class="choice-modal hidden" id="endTurnReminder" role="dialog" aria-modal="true" aria-labelledby="endTurnReminderTitle"></div>
     <div class="choice-modal combat-reveal-modal hidden" id="combatRevealModal"></div>
     <div class="match-results-modal hidden" id="matchResultsModal" role="dialog" aria-modal="true" aria-labelledby="matchResultsTitle"></div>
@@ -568,8 +568,8 @@ document.querySelector('#openCharacterBrowser')!.addEventListener('click', () =>
   browser?.classList.remove('hidden');
   if (!characterPreviewRenderer) {
     setupCharacterPreview();
-    selectBrowserCharacter(browserCharacter);
   }
+  if (!characterPreviewModel) selectBrowserCharacter(browserCharacter);
   characterPreviewJohnCycleStartedAt = performance.now();
   resetCharacterPreviewMerylinCycle();
   if (characterPreviewModel?.userData.character === 'shinobi') resetObiWanMeditation(characterPreviewModel);
@@ -1977,7 +1977,6 @@ function renderUI() {
   renderSpellsingerDiscardModal();
   renderOnceUponReturnModal();
   renderKamelotRemovalModal();
-  renderCountaSpellModal();
   renderActionQuestPanel();
   renderPhaseRewardModal();
   renderCombatReveal();
@@ -2002,7 +2001,6 @@ function renderUI() {
   if (gameState.phase === 'choosing-mockingjay-defense') prompt.textContent = 'Mockingjay: discard your chosen Defend Card or let Kazka draw after combat';
   if (gameState.phase === 'choosing-mockingjay-narrative') prompt.textContent = 'Mockingjay: discard a Narrative Card to trigger its special effect, or decline';
   if (gameState.phase === 'choosing-narrative-target') prompt.textContent = 'Narrative: click a highlighted enemy on the battlefield, or cancel the effect';
-  if (gameState.phase === 'choosing-countaspell-rage') prompt.textContent = 'CountaSpell: Da Orkk chooses how much Rage to spend for Headache Cards';
   if (gameState.phase === 'choosing-kamelot-removal') prompt.textContent = 'Kamelot Stance: Remove negative Cards from Hand, Deck or Discard, or gain Overpower';
   if (gameState.phase === 'choosing-spellsinger-discard') prompt.textContent = 'Spellsinger Stance: choose a Card from Discard, then gain Summon';
   const spectrePerkOrigin = (gameState as any).spectrePerkOrigin as { perkId: 'shadow-dagger' | 'relocate' | 'devour'; origin: 'spectre' | 'replica'; replicaId: string | null } | undefined;
@@ -2566,21 +2564,6 @@ function renderOnceUponReturnModal() {
   }).join('');
   modal.innerHTML = `<div class="choice-dialog once-upon-return-dialog"><span>KAZKA · ${cardNameHtml(cardDefinition({ instanceId: '', cardId: 'once-upon-a-time' }), true)} · LEVEL ${pending.level}</span><h2 id="onceUponReturnTitle">Choose a Card to return</h2><p>Choose one of the two Cards you just drew. It will be placed on top of your Deck.${pending.level >= 2 ? ' Then choose a Narrative effect.' : ''}</p><div class="once-upon-return-cards">${choices}</div></div>`;
   modal.querySelectorAll<HTMLButtonElement>('[data-once-upon-return]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'once-upon-return', playerId: pending.playerId, cardInstanceId: button.dataset.onceUponReturn! })));
-}
-
-function renderCountaSpellModal() {
-  const modal = byId('countaSpellModal');
-  const choice = gameState.countaSpell;
-  const visible = gameState.phase === 'choosing-countaspell-rage' && Boolean(choice) && !gameState.combatReveal && canLocalAct(choice!.playerId);
-  modal.classList.toggle('hidden', !visible);
-  if (!visible || !choice) { modal.innerHTML = ''; return; }
-  const rage = gameState.players[choice.playerId].rageStacks;
-  modal.innerHTML = `<div class="choice-dialog"><span>COUNTASPELL · AFTER COMBAT</span><h2 id="countaSpellTitle">Spend Rage to add Headache</h2><p>Available Rage: ${rage}. Each Rage spent adds 1 Headache Card to ${escapeHtml(gameState.players[choice.attackerId].name)}'s Discard.</p><label>Rage to spend <input id="countaSpellAmount" type="number" min="0" max="${rage}" step="1" value="0" required></label><button type="button" class="choice-decline" id="countaSpellSpend">Spend selected Rage</button><button type="button" class="choice-decline" id="countaSpellSkip">Spend 0 · keep all Rage</button></div>`;
-  modal.querySelector<HTMLButtonElement>('#countaSpellSpend')!.addEventListener('click', () => {
-    const input = modal.querySelector<HTMLInputElement>('#countaSpellAmount')!;
-    if (input.reportValidity()) dispatch({ type: 'countaspell-rage', playerId: choice.playerId, amount: input.valueAsNumber });
-  });
-  modal.querySelector<HTMLButtonElement>('#countaSpellSkip')!.addEventListener('click', () => dispatch({ type: 'countaspell-rage', playerId: choice.playerId, amount: 0 }));
 }
 
 function renderKamelotRemovalModal() {
@@ -3228,11 +3211,31 @@ function renderManaModal() {
   if ((gameState.phase as string) === 'choosing-sweet-potato' && sweet && canLocalAct(sweet.casterId)) {
     const player = gameState.players[sweet.casterId];
     const statusCount = sweetPotatoStatusCount(player);
+    const deckStatus = statusCount === 0
+      ? 'No negative Status Cards in your Deck'
+      : `${statusCount} negative Status Card${statusCount === 1 ? '' : 's'} in your Deck`;
     modal.classList.remove('hidden');
-    modal.innerHTML = `<div class="choice-panel mana-choice-panel"><span>SWEET POTATO · ACTION</span><strong>Choose an effect</strong><p>Restore 2 Hit Points, or Remove all ${statusCount} negative Status Card${statusCount === 1 ? '' : 's'} currently in ${escapeHtml(player.name)}'s Deck.</p><div><button id="sweetPotatoHeal">Heal 2 Hit Points</button><button id="sweetPotatoCleanse">Remove ${statusCount} Status Card${statusCount === 1 ? '' : 's'}</button></div><button class="minimize-mana-choice" id="sweetPotatoCancel">Cancel · Return Card to Hand</button></div>`;
-    document.querySelector('#sweetPotatoHeal')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'heal' }));
-    document.querySelector('#sweetPotatoCleanse')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'cleanse' }));
-    document.querySelector('#sweetPotatoCancel')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'cancel' }));
+    modal.innerHTML = `
+      <div class="choice-dialog sweet-potato-dialog" role="dialog" aria-modal="true" aria-labelledby="sweetPotatoTitle" aria-describedby="sweetPotatoPrompt">
+        <h2 id="sweetPotatoTitle">Sweet Potato</h2>
+        <p id="sweetPotatoPrompt">Choose an effect</p>
+        <div class="choice-cards">
+          <button type="button" class="sweet-potato-heal" id="sweetPotatoHeal">
+            <strong>Restore 2 HP</strong>
+            <small>Current HP: ${player.hp} / ${player.maxHp}</small>
+          </button>
+          <button type="button" class="sweet-potato-cleanse" id="sweetPotatoCleanse">
+            <strong>Remove all negative statuses</strong>
+            <small>${deckStatus}</small>
+          </button>
+        </div>
+        <footer>
+          <button type="button" id="sweetPotatoCancel">Return Card to Hand</button>
+        </footer>
+      </div>`;
+    modal.querySelector('#sweetPotatoHeal')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'heal' }));
+    modal.querySelector('#sweetPotatoCleanse')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'cleanse' }));
+    modal.querySelector('#sweetPotatoCancel')?.addEventListener('click', () => dispatch({ type: 'sweet-potato-choice', playerId: sweet.casterId, choice: 'cancel' }));
     return;
   }
   const playerId = gameState.pendingManaChoice;
@@ -4064,7 +4067,7 @@ function positionCardPreview(pointer: PointerEvent) {
   if (!preview.classList.contains('cursor-preview')) return;
   const halfWidth = Math.min(120, (window.innerWidth - 32) / 2);
   preview.style.left = `${Math.max(halfWidth + 16, Math.min(window.innerWidth - halfWidth - 16, pointer.clientX))}px`;
-  preview.style.top = `${Math.max(306, pointer.clientY - 14)}px`;
+  preview.style.top = `${Math.max(preview.offsetHeight + 16, pointer.clientY - 14)}px`;
 }
 
 function cardRulesText(card: ReturnType<typeof cardDefinition>): string {
@@ -4092,8 +4095,9 @@ function cardRulesHtml(card: ReturnType<typeof cardDefinition>, includeFallback 
     : '';
   const consume = consumeText ? `<em class="consume-effect">${cardTextHtml(consumeText)}</em>` : '';
   const special = card.specialEffectText ? `<em class="consume-effect narrative-spend-effect">${cardTextHtml(card.specialEffectText)}</em>` : '';
-  if (levels || effect || consume || special) return [cardTextHtml(levels), effect, consume, special].filter(Boolean).join('\n');
-  return includeFallback ? escapeHtml(cardRulesText(card)) : '';
+  const rules = [cardTextHtml(levels), effect, consume, special].filter(Boolean).join('\n')
+    || (includeFallback ? escapeHtml(cardRulesText(card)) : '');
+  return card.extraInfo ? `${cardInfoIconHtml(card)}<span class="card-rules-copy">${rules}</span>` : rules;
 }
 
 const originalInterfaceText = new WeakMap<Text, string>();
@@ -6182,9 +6186,11 @@ function startResolvedFireSpell(previous: GameState, current: GameState) {
 
 function syncSpellProjectiles() {
   const lightningHops = new Map<PlayerId, number>();
+  const queuedAt = performance.now();
   for (const event of gameState.spellProjectiles ?? []) {
     if (processedSpellProjectiles.has(event.id)) continue;
     if (event.style === 'moonwave' && gameState.combatReveal) continue;
+    if (event.style === 'lightning' && (gameState.combatReveal || combatAnimationImpactPending())) continue;
     if ((event.style === 'holy-fire' || event.style === 'cleanse-immolate' || event.style === 'repent-fire')
       && (gameState.combatReveal || combatRevealWasVisible || combatAnimationImpactPending() || johnCastWaits.has(event.casterId))) continue;
     if (event.style === 'mind-blast') {
@@ -6219,7 +6225,10 @@ function syncSpellProjectiles() {
       const mesh = createChainLightning(from, to);
       mesh.visible = false;
       scene.add(mesh);
-      spellProjectileAnimations.push({ animationId: event.id, mesh, points: [from, to], startedAt: performance.now(), duration: 620, delay: hop * 140, casterId: event.casterId, lightning: true });
+      if (gameState.objectPushAnimations.some((impact) => impact.destroy && impact.triggerAnimationId === event.id)) {
+        destructionRouteProgress.set(event.id, 0);
+      }
+      spellProjectileAnimations.push({ animationId: event.id, mesh, points: [from, to], startedAt: queuedAt, duration: CHAIN_LIGHTNING_STRIKE_MS, delay: hop * CHAIN_LIGHTNING_STRIKE_MS, casterId: event.casterId, lightning: true });
       continue;
     }
     if (event.style === 'moonwave') {
@@ -6303,6 +6312,7 @@ function syncSpellProjectiles() {
 
 function updateSpellProjectiles(time: number) {
   let completedAttackEffectThisFrame = false;
+  let lightningDestructionReady = false;
   for (let index = fireboltAnimations.length - 1; index >= 0; index--) {
     const { animationId, visual, followTargetId } = fireboltAnimations[index];
     if (followTargetId && time < visual.impactAt) {
@@ -6329,8 +6339,13 @@ function updateSpellProjectiles(time: number) {
     animation.mesh.visible = elapsed >= 0;
     if (elapsed < 0) continue;
     const progress = Math.min(1, elapsed / animation.duration);
+    const impactProgress = animation.lightning ? Math.min(1, elapsed / CHAIN_LIGHTNING_TRAVEL_MS) : progress;
+    if (animation.lightning && impactProgress === 1 && destructionRouteProgress.get(animation.animationId) === 0) {
+      destructionRouteProgress.set(animation.animationId, 1);
+      lightningDestructionReady = true;
+    }
     const queuedDamage = pendingDamageVisuals.get(animation.animationId) ?? [];
-    const readyDamage = queuedDamage.filter((damage) => (damage.triggerRouteProgress ?? 1) <= progress);
+    const readyDamage = queuedDamage.filter((damage) => (damage.triggerRouteProgress ?? 1) <= impactProgress);
     readyDamage.forEach((damage) => spawnDamageVisual(damage.playerId, damage.amount, damage.collision, damage.fatal, damage.effect));
     const waitingDamage = queuedDamage.filter((damage) => !readyDamage.includes(damage));
     if (waitingDamage.length > 0) pendingDamageVisuals.set(animation.animationId, waitingDamage);
@@ -6444,7 +6459,7 @@ function updateSpellProjectiles(time: number) {
       completedAttackEffectThisFrame = true;
     }
   }
-  if (completedAttackEffectThisFrame && gameState.objectPushAnimations.some((event) => event.arcaneBarrier)) syncBoard();
+  if (lightningDestructionReady || (completedAttackEffectThisFrame && gameState.objectPushAnimations.some((event) => event.arcaneBarrier))) syncBoard();
 }
 
 function updateCharacterMovement(time: number) {
@@ -13448,7 +13463,9 @@ function renderCharacterBrowserCards() {
     const levelCopy = levels.length ? levels.map((description, level) => `<p><b>LV ${level + 1}</b><span>${cardTextHtml(description)}</span></p>`).join('') : '<p class="character-perk-empty">This Perk has a single direct effect.</p>';
     const typeCopy = card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION & ATTACK CARD' : 'ACTION · ATTACK CARD') : card.kind === 'defend' ? 'REACTION · BLOCK CARD' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD' : 'COMBAT CARD') : card.kind === 'status' ? (card.id.startsWith('blessing-') ? 'STATUS · BLESSING CARD' : 'STATUS CARD') : card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN';
     const valueCopy = card.kind === 'attack' ? 'ATTACK VALUE' : card.kind === 'defend' ? 'BLOCK VALUE' : card.kind === 'combat' ? '' : card.kind === 'status' ? 'CARD VALUE' : 'PERK VALUE';
-    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${effectText ? `<p class="character-perk-extra">${cardTextHtml(effectText)}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}`;
+    const extraInfo = card.extraInfo ? cardTextHtml(card.extraInfo) : '';
+    const perkFooter = [effectText ? cardTextHtml(effectText) : '', extraInfo].filter(Boolean).join('<br>');
+    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
     return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
   }).join('');
   byId('perkBrowserTrack').scrollLeft = 0;

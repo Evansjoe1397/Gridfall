@@ -1,4 +1,4 @@
-import { CARDS } from '../shared/game.ts';
+import { CARDS, type Card } from '../shared/game.ts';
 
 export type CardReference = { id: string; name: string; cardId?: string; description?: string };
 
@@ -17,6 +17,23 @@ export const CARD_REFERENCES: readonly CardReference[] = [
   { id: 'blessing', name: 'Blessing', description: 'John Christ’s positive Status Cards grant their individual effects and create Stoic Shell. The Blessings are Blessing: Light, Blessing: Prayer, Blessing: Might, Blessing: Shield, Blessing: Swiftness and Blessing: Faith. Cards containing “Bless” in their name cannot be used in Spirit Form.' },
   { id: 'stoic-shell', name: 'Stoic Shell', description: 'Restore 1 HP at the start of John Christ’s turn. Does not stack. HP Damage removes Stoic Shell.' },
 ];
+
+const cardInfoId = (card: Card) => `card-info-${card.id}`;
+const referencesById = new Map(CARD_REFERENCES.map((reference) => [reference.id, reference]));
+for (const card of CARDS) {
+  if (!card.extraInfo) continue;
+  const id = cardInfoId(card);
+  referencesById.set(id, { id, name: card.name, description: card.extraInfo });
+}
+
+export function cardReferenceById(id: string | undefined): CardReference | undefined {
+  return id === undefined ? undefined : referencesById.get(id);
+}
+
+export function cardInfoIconHtml(card: Card): string {
+  if (!card.extraInfo) return '';
+  return `<span class="card-info-icon" data-card-reference="${cardInfoId(card)}" tabindex="0" role="button" aria-haspopup="true" aria-label="Additional card information"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.5" cy="6.2" r="1" fill="currentColor"/><path d="M8.8 9.1h2l-1.6 4.1c-.3.8 0 1.2.6 1.2.5 0 1-.3 1.4-.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+}
 
 const escapePattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const aliases = new Map(CARD_REFERENCES.map((reference) => [reference.name.toLowerCase(), reference]));

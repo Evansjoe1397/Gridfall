@@ -1,4 +1,4 @@
-import { CARD_REFERENCES } from './card-references.ts';
+import { cardReferenceById } from './card-references.ts';
 import { cardTextHtml } from './card-typography.ts';
 
 /** Delegation covers Cards inserted by every render, including nested references. */
@@ -30,7 +30,7 @@ export function installCardReferencePopup(renderCard: (id: string) => string): v
   const show = (element: HTMLElement) => {
     cancelClose();
     if (entries.some(({ anchor }) => anchor === element)) return;
-    const reference = CARD_REFERENCES.find((entry) => entry.id === element.dataset.cardReference);
+    const reference = cardReferenceById(element.dataset.cardReference);
     if (!reference) return;
     // Deduplicate by content, not by link: self-references and A → B → A
     // cycles must not create more copies of an already visible Card/effect.
@@ -41,6 +41,7 @@ export function installCardReferencePopup(renderCard: (id: string) => string): v
     const rect = (parent?.popup ?? element).getBoundingClientRect();
     const popup = document.createElement('div');
     popup.className = 'card-reference-popup';
+    popup.classList.toggle('card-info-popup', element.classList.contains('card-info-icon'));
     popup.id = `cardReferencePopup-${++nextPopupId}`;
     popup.setAttribute('role', 'region');
     popup.setAttribute('aria-label', reference.name);
