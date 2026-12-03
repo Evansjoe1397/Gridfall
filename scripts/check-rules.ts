@@ -2121,7 +2121,7 @@ if (decayTargeted.ok) {
   assert.equal(decayTargeted.state.players.P1.decayMovementBonus, 1, 'Curse grants Wreckna 1 stolen MOV until Wreckna\'s turn ends.');
   assert.equal(decayTargeted.state.players.P1.movementRemaining, 3, 'Curse applies its stolen MOV after automatically resolving Free Move + Draw.');
   assert.equal(decayTargeted.state.players.P2.hexMovementPenalty, 1, 'Curse applies -1 MOV through the target\'s next turn.');
-  assert.equal(decayTargeted.state.players.P2.discard.some((card) => card.cardId === 'exhaust'), true, 'Curse Level 2 adds Exhaust to the target\'s Discard.');
+  assert.equal(decayTargeted.state.players.P2.discard.some((card) => card.cardId === 'grave-chill'), true, 'Curse Level 2 adds Grave Chill to the target\'s Discard.');
   assert.equal(decayTargeted.state.players.P2.hand.some((card) => card.cardId === 'headache'), false, 'Curse Level 2 no longer adds Headache to the target\'s Hand.');
   assert.equal(decayTargeted.state.players.P2.traitBlocked, true, 'Curse Level 3 blocks the target\'s Trait.');
   const decayCasterTurnEnded = applyGameCommand(decayTargeted.state, { type: 'end-turn', playerId: 'P1' });
@@ -2355,7 +2355,7 @@ if (immortalityDefense.ok) {
   const immortalityChoice = applyGameCommand(immortalityDefense.state, { type: 'immortality-phylactery-choice', playerId: 'P2', objectId: 'immortality-might' });
   assert.equal(immortalityChoice.ok, true);
   if (immortalityChoice.ok) {
-    assert.deepEqual(immortalityChoice.state.players.P2.position, { x: 6, y: 5 }, 'Immortality teleports Wreckna onto the sacrificed Phylactery location.');
+    assert.deepEqual(immortalityChoice.state.players.P2.position, { x: 3, y: 2 }, 'Immortality sacrifices without teleporting Wreckna.');
     assert.equal(immortalityChoice.state.objects.some((object) => object.id === 'immortality-might'), false, 'Immortality destroys the chosen Phylactery.');
     assert.equal(immortalityChoice.state.objects.some((object) => object.id === 'immortality-ritual'), true, 'Immortality leaves unchosen Phylacteries active.');
     assert.equal(immortalityChoice.state.phase, 'active');
@@ -2509,9 +2509,9 @@ const hexDefense = hexAttack.ok ? applyGameCommand(hexAttack.state, { type: 'pas
 assert.equal(hexDefense.ok, true);
 if (hexDefense.ok) {
   assert.equal(hexDefense.state.phase, 'choosing-combat-stack');
-  assert.equal(effectiveMoveRange(hexDefense.state.players.P1), 3, 'Hex increases Wreckna\'s maximum MOV by 1.');
-  assert.equal(hexDefense.state.players.P1.movementRemaining, 1, 'Hex immediately applies the stolen MOV to Wreckna.');
-  assert.equal(effectiveMoveRange(hexDefense.state.players.P2), Math.max(0, hexDefense.state.players.P2.moveRange - 1), 'Hex reduces the target\'s maximum MOV by 1.');
+  assert.equal(effectiveMoveRange(hexDefense.state.players.P1), 2, 'Hex preserves Wreckna\'s maximum MOV.');
+  assert.equal(hexDefense.state.players.P1.movementRemaining, 1, 'Hex immediately restores 1 MOV to Wreckna.');
+  assert.equal(effectiveMoveRange(hexDefense.state.players.P2), hexDefense.state.players.P2.moveRange, 'Hex preserves the target\'s maximum MOV.');
   const hexMight = applyGameCommand(hexDefense.state, { type: 'wreckna-might-choice', playerId: 'P1', use: true });
   assert.equal(hexMight.ok, true, 'Hex movement can immediately pay for Phylactery of Might.');
   if (hexMight.ok) assert.equal(hexMight.state.combatReveal?.attackTotal, 3);
@@ -2591,6 +2591,7 @@ const sacrificeDefense = sacrificeAttack.ok ? applyCommand(sacrificeAttack.state
 assert.equal(sacrificeDefense.ok, true);
 if (sacrificeDefense.ok) {
   assert.equal(sacrificeDefense.state.players.P1.hp, 19, 'Sacrifice immediately forces the attacking enemy to sacrifice 1 HP.');
+  assert.ok(sacrificeDefense.state.players.P1.hand.some((card) => card.cardId === 'grave-chill'), 'Sacrifice adds Grave Chill before creating the Tomb.');
   assert.equal(sacrificeDefense.state.phase, 'choosing-sacrifice-tomb-square', 'Losing with Sacrifice requires Wreckna to choose an empty Square within attacking range.');
   const sacrificeTarget = applyGameCommand(sacrificeDefense.state, { type: 'sacrifice-tomb-square', playerId: 'P2', to: { x: 4, y: 3 } });
   assert.equal(sacrificeTarget.ok, true);
@@ -2613,8 +2614,8 @@ const brainFreezeAttack = applyGameCommand(brainFreezeState, { type: 'attack', p
 const brainFreezeDefense = brainFreezeAttack.ok ? applyGameCommand(brainFreezeAttack.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'brain-defense' }) : brainFreezeAttack;
 assert.equal(brainFreezeDefense.ok, true);
 if (brainFreezeDefense.ok) {
-  assert.equal(brainFreezeDefense.state.players.P1.movementRemaining, 0, 'Brain Freeze steals 1 remaining MOV from the attacker.');
-  assert.equal(brainFreezeDefense.state.players.P2.brainFreezeMovementBonus, 1, 'Brain Freeze grants the stolen MOV to Wreckna.');
+  assert.equal(brainFreezeDefense.state.players.P1.movementRemaining, 1, 'Brain Freeze preserves unspent MOV.');
+  assert.equal(brainFreezeDefense.state.players.P2.brainFreezeMovementBonus ?? 0, 0, 'Brain Freeze grants no movement bonus.');
   assert.equal(brainFreezeDefense.state.players.P1.brainFreezeCombatBlocked, true, 'Brain Freeze blocks the attacker\'s Combat Cards and Combat Effects.');
   assert.equal(brainFreezeDefense.state.players.P1.hand.some((card) => card.instanceId === 'brain-banner'), true, 'Brain Freeze leaves the blocked Combat Card in Hand.');
   assert.equal(applicableCombatCardInstanceIds(brainFreezeDefense.state, 'P1').length, 0, 'The affected attacker has no applicable Combat Cards.');
@@ -2743,7 +2744,8 @@ assert.equal(enfeebleCombat.ok, true);
 if (enfeebleCombat.ok) {
   assert.equal(enfeebleCombat.state.players.P2.hand.filter((card: any) => cardDefinition(card).kind === 'attack').length, 1, 'Enfeeble forces exactly 1 random Attack Card from the target\'s Hand into Discard.');
   assert.equal(enfeebleCombat.state.players.P2.discard.filter((card: any) => ['attack-2', 'attack-3'].includes(card.cardId)).length, 1);
-  assert.equal(enfeebleCombat.state.players.P2.hand.some((card: any) => card.cardId === 'exhaust'), false, 'Enfeeble does not add Exhaust when it successfully discards an Attack Card.');
+  assert.equal(enfeebleCombat.state.players.P2.hand.some((card: any) => card.cardId === 'grave-chill'), false, 'Enfeeble does not add Grave Chill when it successfully discards an Attack Card.');
+  assert.equal(enfeebleCombat.state.players.P2.hand.some((card: any) => card.cardId === 'exhaust'), true, 'Enfeeble adds Exhaust even when an Attack Card is discarded.');
   assert.equal(enfeebleCombat.state.players.P2.discard.some((card: any) => card.cardId === 'exhaust'), false);
 }
 
@@ -2757,7 +2759,8 @@ const enfeebleFallbackAttack = applyCommand(enfeebleFallbackState, { type: 'atta
 const enfeebleFallbackCombat = enfeebleFallbackAttack.ok ? applyCommand(enfeebleFallbackAttack.state, { type: 'pass-defense', playerId: 'P2' }) : enfeebleFallbackAttack;
 assert.equal(enfeebleFallbackCombat.ok, true);
 if (enfeebleFallbackCombat.ok) {
-  assert.equal(enfeebleFallbackCombat.state.players.P2.hand.some((card: any) => card.cardId === 'exhaust'), true, 'Enfeeble adds Exhaust to the target\'s Hand only when no Attack Card can be discarded.');
+  assert.equal(enfeebleFallbackCombat.state.players.P2.hand.some((card: any) => card.cardId === 'grave-chill'), true, 'Enfeeble adds Grave Chill to the target\'s Hand only when no Attack Card can be discarded.');
+  assert.equal(enfeebleFallbackCombat.state.players.P2.hand.some((card: any) => card.cardId === 'exhaust'), true, 'Enfeeble also adds Exhaust in the no-Attack fallback.');
   assert.equal(enfeebleFallbackCombat.state.players.P2.discard.some((card: any) => card.cardId === 'exhaust'), false);
 }
 
@@ -2772,7 +2775,7 @@ const blockedEnfeebleCombat = blockedEnfeebleAttack.ok ? applyCommand(blockedEnf
 assert.equal(blockedEnfeebleCombat.ok, true);
 if (blockedEnfeebleCombat.ok) {
   assert.equal(blockedEnfeebleCombat.state.players.P2.hand.some((card: any) => card.instanceId === 'blocked-enfeeble-target-attack'), true, 'Effect-blocking Defend Cards cancel Enfeeble\'s random discard.');
-  assert.equal(blockedEnfeebleCombat.state.players.P2.discard.some((card: any) => card.cardId === 'exhaust'), false, 'Effect-blocking Defend Cards cancel Enfeeble\'s Exhaust.');
+  assert.equal(blockedEnfeebleCombat.state.players.P2.hand.some((card: any) => card.cardId === 'grave-chill'), false, 'Effect-blocking Defend Cards cancel Enfeeble\'s Grave Chill.');
 }
 const characterDuelHotseat = createHotseatTestState(false, 'magician', 2, 'orkk') as any;
 assert.equal(characterDuelHotseat.players.P1.character, 'magician', 'Hotseat Duel keeps the selected Player 1 Character.');

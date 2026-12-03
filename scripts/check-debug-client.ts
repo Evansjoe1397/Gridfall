@@ -174,6 +174,35 @@ browser.start({ match: 'C' }); oldMetaHandler({ recordingId: 'stale', revision: 
 assert.equal((browser as any).serverMeta, undefined, 'New match must detach old room metadata');
 await (browser as any).persistence;
 
+// Bot history follows controller roles, persists multiple games and excludes ordinary Hotseat/online.
+const actualFetch = globalThis.fetch;
+const uploads: any[] = [];
+globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+  const batch = JSON.parse(init.body as string); uploads.push(batch);
+  return { ok: true, json: async () => ({ through: batch.through }) };
+}) as typeof fetch;
+const botHistory = new BrowserDebugRecorder();
+const participants = [{ playerId: 'P1', character: 'shinobi', controller: 'human' }, { playerId: 'P2', character: 'future-bot', controller: 'bot' }];
+for (let i = 0; i < 5; i++) {
+  botHistory.start({ mode: 'hotseat', botMatch: { players: participants } });
+  botHistory.state({ phase: 'active', turn: 1 });
+  botHistory.state({ phase: 'finished', turn: 2, winner: 'P2' });
+  await (botHistory as any).botWriter.flush(); await (botHistory as any).persistence;
+}
+assert.equal(new Set(uploads.map(batch => batch.id)).size, 5);
+assert.ok(uploads.every(batch => batch.history.status === 'completed'));
+assert.ok([...sessions.values()].filter(entry => entry.botHistory?.status === 'completed').length >= 3, 'Recovery must retain at least three bot games');
+const recoveredBotHistory = new BrowserDebugRecorder();
+await (recoveredBotHistory as any).persistence;
+assert.equal(new Set(uploads.filter(batch => batch.after === 0).map(batch => batch.id)).size, 5, 'Reload recovers the retained bot games using their original IDs');
+const countUploads = uploads.length;
+botHistory.start({ mode: 'hotseat' }); botHistory.state({ phase: 'finished' });
+await (botHistory as any).persistence;
+botHistory.start({ mode: 'online', botMatch: { players: participants } }); botHistory.state({ phase: 'finished' });
+await (botHistory as any).persistence;
+assert.equal(uploads.length, countUploads, 'Non-bot/online games must not enter bot history');
+globalThis.fetch = actualFetch;
+
 // Exercise the actual panel buttons and form with DOM fakes, including cancellation and failure.
 const elements: any[] = [];
 (document as any).createElement = (tag: string) => {

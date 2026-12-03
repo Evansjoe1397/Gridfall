@@ -1,4 +1,5 @@
 import { interactionPlayer } from './interaction-player.ts';
+import { burningResistance, isBurningCard, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
 import { nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
 import { AppleObjects } from './apple-objects.ts';
@@ -52,6 +53,7 @@ import { cardNameHtml, cardTextHtml } from './card-typography.ts';
 import { cardInfoIconHtml } from './card-references.ts';
 import { installCardReferencePopup } from './card-reference-popup.ts';
 import { debugRecorder } from './debug-recorder.ts';
+import { BotDecisionPacer } from './bot-pacing.ts';
 import { intersectBoardTargets } from './board-picking.ts';
 import { updateStoicShellAura } from './stoic-shell-aura.ts';
 import wrecknaLichIconSource from './assets/icons/skull.png?url';
@@ -332,29 +334,43 @@ let merylinBotRevision = 0;
 let merylinBotBusy = false;
 let merylinBotRequestedState: GameState | null = null;
 let merylinBotWaitingForPresentation = false;
+const merylinBotPacer = new BotDecisionPacer();
+let merylinBotPacingState: GameState | null = null;
+
+function botPresentationBusy(now: number): boolean {
+  // Reveal acknowledgements release the attack animation. Waiting for that
+  // not-yet-started animation here would deadlock the combat window.
+  if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
+  return botActionPresentationActive(now) || combatAnimationImpactPending() || now < postCombatVisualNotBefore
+    || finishingBlowVisualsActive(now) || Boolean(spellblockVisual || manaShieldVisual || oracleBlockVisual)
+    || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0
+    || pendingDamageVisuals.size > 0 || pendingCombatDamageVisuals.length > 0
+    || impactTriggeredCharacterMovements.size > 0 || blessingPresentationQueues.size > 0;
+}
 
 function scheduleMerylinBot() {
   if (merylinBotTimer) clearTimeout(merylinBotTimer);
-  merylinBotTimer = undefined;
-  merylinBotWaitingForPresentation = false;
-  if (!merylinBotEnabled || mode !== 'hotseat' || merylinBotBusy || !merylinDecisionPending(gameState, 'P2')) return;
-  if (deferMerylinBotForPresentation()) return;
+  if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
+  if (merylinBotBusy) return;
+  if (merylinBotPacingState !== gameState) { merylinBotPacingState = gameState; merylinBotPacer.stateChanged(); }
+  const delay = merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now()));
   merylinBotTimer = setTimeout(() => {
-    merylinBotTimer = undefined;
-    if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2') || deferMerylinBotForPresentation()) return;
+    if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
+    if (merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now())) > 0) { scheduleMerylinBot(); return; }
     if (!merylinBotWorker) {
       merylinBotWorker = new Worker(new URL('./merylin-bot-worker.ts', import.meta.url), { type: 'module' });
       merylinBotWorker.onmessage = (event: MessageEvent<{ revision: number; decision?: MerylinDecision; error?: string }>) => {
         if (event.data.revision !== merylinBotRevision) return;
         merylinBotBusy = false;
         if (merylinBotRequestedState !== gameState || !merylinBotEnabled || mode !== 'hotseat') { scheduleMerylinBot(); return; }
-        if (deferMerylinBotForPresentation()) return;
+        if (merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now())) > 0) { scheduleMerylinBot(); return; }
         if (event.data.error || !event.data.decision) {
           console.error('Bot decision failed', event.data.error ?? gameState.phase);
           notify('The bot could not complete this decision. Use Retry bot to try again.');
           showMerylinRetry(); return;
         }
         debugRecorder.event('bot.decision', { type: event.data.decision.command.type, evaluated: event.data.decision.evaluated });
+        merylinBotPacer.committed(performance.now());
         dispatch(event.data.decision.command, true);
       };
       merylinBotWorker.onerror = () => {
@@ -364,7 +380,7 @@ function scheduleMerylinBot() {
     }
     merylinBotBusy = true; merylinBotRequestedState = gameState;
     merylinBotWorker.postMessage({ revision: ++merylinBotRevision, observation: observeMerylinMatch(gameState, 'P2') });
-  }, gameState.combatReveal ? 750 : 450);
+  }, delay);
 }
 
 function deferMerylinBotForPresentation() {
@@ -1101,7 +1117,7 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Spend 2 MOV to enter a Tomb; restore 1 HP when beginning a turn inside it.' },
   merylin: { name: 'Merylin Pendragon', hp: 20, movement: 2, attackRange: 1, trait: 'Swordcraft', traitIcon: 'attack', traitDescription: 'Summon swords from other realms through Card and Perk effects. Summon enables one Attack Card and is consumed when that Attack is used.' },
   kazka: { name: 'Kazka', title: 'The Narrator', hp: 18, movement: 2, attackRange: 3, trait: 'Weaver of Stories', traitIcon: 'weaver', traitDescription: KAZKA_TRAIT_DESCRIPTION },
-  fyrebanks: { name: 'Fyrebanks', title: 'Fire Mage', hp: 18, movement: 2, attackRange: 2, trait: 'Focus Lens · Pyro Charges', traitIcon: 'focus-lens', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION}` },
+  fyrebanks: { name: 'Fyrebanks', title: 'Fire Mage', hp: 16, movement: 2, attackRange: 2, trait: 'Focus Lens · Pyro Charges', traitIcon: 'focus-lens', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION}` },
 };
 const ONLINE_CHARACTER_ORDER: OnlineCharacter[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks'];
 const CHARACTER_BROWSER_ORDER: SelectableCharacter[] = [...STARTUP_CHARACTERS];
@@ -1215,12 +1231,16 @@ function enterHotseatState(state: GameState, bot = false) {
   resetCombatSummary();
   mode = 'hotseat';
   merylinBotEnabled = bot;
+  merylinBotPacer.reset(); merylinBotPacingState = null;
   merylinBotBusy = false; merylinBotRequestedState = null; merylinBotRevision++;
   merylinBotWorker?.terminate(); merylinBotWorker = null;
   localSeat = null;
   gameState = state;
   (gameState as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack = true;
-  debugRecorder.start({ mode, build: __GRIDFALL_BUILD__ });
+  debugRecorder.start({ mode, build: __GRIDFALL_BUILD__, botMatch: bot ? {
+    players: Object.values(state.players).map(player => ({ playerId: player.id, character: player.character,
+      controller: player.id === 'P2' ? 'bot' : 'human' })),
+  } : undefined });
   resetDiagnosticObservations();
   debugRecorder.state(gameState);
   const startedArenaId = visualArena().id;
@@ -1256,6 +1276,7 @@ async function leaveMatch() {
   disposeLobbyModelPreviews();
   debugRecorder.event('match.leave-requested', { mode });
   debugRecorder.state(gameState);
+  debugRecorder.finishBotGame('abandoned');
   if (room) {
     onlineSessions.forget(room.roomId, room.reconnectionToken);
     updateRoomUrl(null);
@@ -2029,10 +2050,13 @@ function renderUI() {
   if (gameState.phase === 'choosing-arm-da-wiz-create-payment') prompt.textContent = 'Arm da Wiz: spend 1 HP or 1 Rage Stack to create Shield · Escape to cancel';
   if (gameState.phase === 'choosing-arm-da-wiz-target') prompt.textContent = 'Arm da Wiz: hover a highlighted Shield to preview its path · click to recall · Escape to cancel';
   if (gameState.phase === 'choosing-test-phylactery-target') {
-    prompt.textContent = 'Test Phylactery: select any Object except a Column · Escape to cancel';
+    const immortalityCreation = (gameState as GameState & { testPhylactery?: { source?: string } }).testPhylactery?.source === 'immortality';
+    prompt.textContent = immortalityCreation
+      ? `Immortality: select an uninfused Object within Range ${effectiveAttackRange(gameState, actor)} and line of sight to create a Phylactery`
+      : 'Test Phylactery: select any Object except a Column · Escape to cancel';
   }
   if (gameState.phase === 'choosing-sacrifice-tomb-square') prompt.textContent = `Sacrifice: create a Tomb within Range ${effectiveAttackRange(gameState, actor)}`;
-  if (gameState.phase === 'choosing-immortality-phylactery') prompt.textContent = 'Immortality: choose an active Phylactery to sacrifice and teleport onto';
+  if (gameState.phase === 'choosing-immortality-phylactery') prompt.textContent = 'Immortality: choose the protecting Phylactery to sacrifice';
   if (gameState.phase === 'choosing-lichdom-target') prompt.textContent = `Lichdom: select an Object within Range ${effectiveAttackRange(gameState, actor)} except a Column, or skip the HP sacrifice`;
   if (gameState.phase === 'choosing-lichdom-copy') prompt.textContent = 'Lichdom: choose a Card in Hand to create a one-time copy';
   if ((gameState.phase as string) === 'choosing-dakkoth-tomb-square') prompt.textContent = `Dakkoth: create a Tomb within Range ${effectiveAttackRange(gameState, actor)}`;
@@ -2142,7 +2166,7 @@ function renderUI() {
   cancelMovementButton.disabled = !canCancelMovement;
   (byId('freeMoveButton') as HTMLButtonElement).disabled = gameState.phase !== 'active' || actor.freeMoveUsed || !canLocalAct(actor.id);
   (byId('guardButton') as HTMLButtonElement).disabled = gameState.phase !== 'active' || !actor.freeMoveUsed || !canLocalAct(actor.id);
-  const canPayForDash = actor.hand.some((card) => card.cardId === 'burning' || (!cardDefinition(card).cannotBeDiscarded && !cardDefinition(card).name.startsWith('Blessing:') && card.cardId !== 'judgement'));
+  const canPayForDash = actor.hand.some((card) => isBurningCard(card) || (!cardDefinition(card).cannotBeDiscarded && !cardDefinition(card).name.startsWith('Blessing:') && card.cardId !== 'judgement'));
   (byId('dashButton') as HTMLButtonElement).disabled = gameState.phase !== 'active' || !actor.freeMoveUsed || !canPayForDash || !canLocalAct(actor.id);
   const shadow = (gameState as GameState & { spectreShadow?: { casterId: PlayerId; trail: Cell[] } | null }).spectreShadow;
   const spectreInsideShadowTransit = actor.character === 'spectre' && shadow?.casterId === actor.id && isSpectreShadowTrailCell(gameState, actor, actor.position) && (
@@ -2763,7 +2787,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const headacheInDiscard = player.discard.filter((card) => card.cardId === 'headache').length;
     const exhaustInHand = player.hand.filter((card) => card.cardId === 'exhaust').length;
     const exhaustStored = player.deck.concat(player.discard).filter((card) => card.cardId === 'exhaust').length;
-    const burning = player.hand.filter((card) => card.cardId === 'burning').length;
+    const burning = player.hand.filter(isBurningCard).length;
     const panic = player.hand.filter((card) => card.cardId === 'panic').length;
     const boomerangAway = player.deck.concat(player.discard).some((card) => card.cardId === 'boomerang' || card.cardId === 'boomerang-draw');
     const phylacteryIcons = player.character === 'wreckna' ? ([
@@ -2775,6 +2799,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const rageIcon = player.character === 'orkk' && player.rageStacks > 0 ? `<div class="status-icon rage-status" tabindex="0" aria-label="Rage · ${player.rageStacks} stacks">${gameIcon('rage')}<b>${player.rageStacks}</b><span class="status-tooltip"><strong>Rage Stacks</strong>Attack Cards gain +1 Attack Value from every stack, then consume every applied stack unless the target was an Object. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Remove 1 stack at turn end.</span></div>` : '';
     const doubleRageIcon = player.doubleRageUntilEnemyTurnEnd ? `<div class="status-icon double-rage-status" tabindex="0">${gameIcon('double')}<b>×2</b><span class="status-tooltip"><strong>Double! · Rage</strong>Da Orkk receives doubled Rage Stacks until the end of the attacking Player's turn.</span></div>` : '';
     const pinnedIcon = stacks > 0 ? `<div class="status-icon pinned-status" tabindex="0">${gameIcon('pinned')}<b>${stacks}</b><span class="status-tooltip"><strong>Pinned</strong>Movement decreased by 1 per Pinned Card (current: ${stacks}). Remove 1 Pinned Card from Hand at the end of turn.</span></div>` : '';
+    const graveChillIcon = graveChillStatusIcon(player);
     const handHeadacheIcon = headacheInHand > 0 ? `<div class="status-icon headache-status in-hand" tabindex="0">${gameIcon('headache')}${headacheInHand > 1 ? `<b>${headacheInHand}</b>` : ''}<span class="status-tooltip"><strong>Headache · Hand</strong>${headacheInHand} Headache Card${headacheInHand === 1 ? '' : 's'} currently filling this player's Hand. Filled red while active in Hand.</span></div>` : '';
     const discardHeadacheIcon = headacheInDiscard > 0 ? `<div class="status-icon headache-status in-discard" tabindex="0">${gameIcon('headache')}${headacheInDiscard > 1 ? `<b>${headacheInDiscard}</b>` : ''}<span class="status-tooltip"><strong>Headache · Discard</strong>${headacheInDiscard} Headache Card${headacheInDiscard === 1 ? '' : 's'} currently in this player's Discard. Filled orange while discarded.</span></div>` : '';
     const handExhaustIcon = exhaustInHand > 0 ? `<div class="status-icon exhaust-status in-hand" tabindex="0">${gameIcon('exhaust')}${exhaustInHand > 1 ? `<b>${exhaustInHand}</b>` : ''}<span class="status-tooltip"><strong>Exhaust · Hand</strong>Cards have -1 Attack and Defend Value while Exhaust is held. During combat, one may be Removed for a -2 modifier instead.</span></div>` : '';
@@ -2812,15 +2837,15 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const spellsingerPerkIcon = player.character === 'merylin' && (player.spellsingerExtraPerkUses ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('magic')}<b>+${player.spellsingerExtraPerkUses}</b><span class="status-tooltip"><strong>Extra Perk</strong>Spellsinger Stance allows ${player.spellsingerExtraPerkUses} additional Perk use${player.spellsingerExtraPerkUses === 1 ? '' : 's'} this turn. The allowance expires at turn end.</span></div>` : '';
     const smartPushIcon = player.character === 'merylin' && player.spellsingerSmartPush ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('smart-push')}<b>1</b><span class="status-tooltip"><strong>Smart Push · next successful hit</strong>After your next Attack deals combat Damage to an enemy, push that target 1 Square into an adjacent destructible Object, destroying it and dealing 1 collision Damage. Otherwise, push from High Ground to an empty non-High Ground Square for 1 fall Damage. A fall during an Object collision also deals 1 fall Damage. If neither is possible, the target stays in place. Consumed on that hit. Columns, Flood Buttons and character-occupied Squares are ineligible.</span></div>` : '';
     const spellsingerAttackIcon = (player.spellsingerExtraAttacks ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('attack')}<b>+${player.spellsingerExtraAttacks}</b><span class="status-tooltip"><strong>Extra Attack</strong>Dakkoth or Spellsinger Stance grants ${player.spellsingerExtraAttacks} Attack-only Action${player.spellsingerExtraAttacks === 1 ? '' : 's'}. This character may use ${player.spellsingerExtraAttacks === 1 ? 'it' : 'them'} after their normal Actions are exhausted. The allowance expires at turn end.</span></div>` : '';
-    const hexBonusIcon = hexBonus > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${hexBonus}</b><span class="status-tooltip"><strong>Stolen Movement</strong>Wreckna has +${hexBonus} maximum MOV stolen by Hex, Bone Chill, or Curse. Curse's gain expires at Wreckna's turn end; other matching gains expire with their target. Stolen MOV is immediately usable for Phylactery of Might.</span></div>` : '';
-    const hexPenaltyIcon = hexPenalty > 0 ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('movement-blocked')}<b>-${hexPenalty}</b><span class="status-tooltip"><strong>Movement Stolen</strong>Hex, Bone Chill, Curse, or Brain Freeze reduced maximum MOV by ${hexPenalty}. The penalty expires at the end of this character's turn.</span></div>` : '';
+    const hexBonusIcon = hexBonus > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${hexBonus}</b><span class="status-tooltip"><strong>Stolen Movement</strong>Wreckna has +${hexBonus} maximum MOV stolen by Drain Strength or Curse. Curse's gain expires at Wreckna's turn end; other matching gains expire with their target. Stolen MOV is immediately usable for Phylactery of Might.</span></div>` : '';
+    const hexPenaltyIcon = hexPenalty > 0 ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('movement-blocked')}<b>-${hexPenalty}</b><span class="status-tooltip"><strong>Movement Stolen</strong>Drain Strength, Curse, or Brain Freeze reduced maximum MOV by ${hexPenalty}. The penalty expires at the end of this character's turn.</span></div>` : '';
     const passThroughIcon = player.swiftformCanPassEnemies ? `<div class="status-icon pass-through-status" tabindex="0">${gameIcon('pass-through')}<span class="status-tooltip"><strong>Swiftform</strong>This character can move through enemies this turn, but cannot finish movement on an occupied Square.</span></div>` : '';
     const lightsaberIcon = player.character === 'shinobi' && player.lightsaberBuff ? `<div class="status-icon lightsaber-active" tabindex="0">${gameIcon('lightsaber')}<span class="status-tooltip"><strong>Lightsaber empowered</strong>+1 ATT / DEF / MOV. Duration stacks: ${player.lightsaberStacks}.</span></div>` : '';
     const highgroundIcon = player.highgroundAdvantageBuff ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('highground')}<span class="status-tooltip"><strong>Highground Advantage</strong>The next Attack Card returns to this player's Hand.</span></div>` : '';
     const flagState = (gameState as GameState & { questPhases?: { captureTheFlag?: { flags: { carrierId: PlayerId | null; status: string }[] } | null } }).questPhases?.captureTheFlag;
     const flagCarrier = Boolean(flagState?.flags.some((flag) => flag.status === 'carried' && flag.carrierId === player.id));
     const flagIcon = flagCarrier ? `<div class="status-icon flag-carrier-status" tabindex="0">${gameIcon('flag')}<span class="status-tooltip"><strong>Carried Flag</strong>Carry an enemy Flag to either Square of your Base and begin a turn there to complete The Conqueror.</span></div>` : '';
-    const burningIcon = burning > 0 ? `<div class="status-icon burning-status" tabindex="0">${gameIcon('burning')}${burning > 1 ? `<b>${burning}</b>` : ''}<span class="status-tooltip"><strong>Burning</strong>Receive 1 Damage per Burning Card at the end of your turn. Ending on Shallow Water then Removes Burning. Dash deals existing Burning Damage first. Fyrebanks with an active Trait and at least 1 accumulated Pyro Charge Removes those Cards, gains +1 MOV each and controls his route; otherwise they are Removed and Dash movement is random. Burning from Patch of Flames during Dash arrives after turn completion and deals no Damage that turn.</span></div>` : '';
+    const burningIcon = burning > 0 ? `<div class="status-icon burning-status" tabindex="0">${gameIcon('burning')}${burning > 1 ? `<b>${burning}</b>` : ''}<span class="status-tooltip"><strong>Burning</strong>${player.character === 'fyrebanks' ? `Current Pyro Charge resistance: ${burningResistance(player)} Damage per resolution. ` : ''}Receive 1 Damage per Burning Card at the end of your turn. Ending on Shallow Water then Removes Burning. Dash deals existing Burning Damage first. Fyrebanks prevents up to his current Pyro Charges (maximum 2) of the total Burning Damage at turn end or Dash, without spending Charges; Trait blocking disables resistance. Fyrebanks with an active Trait and at least 1 accumulated Pyro Charge Removes those Cards, gains +1 MOV each and controls his route; otherwise they are Removed and ordinary Dash movement is random. Fyrestarter Dash is optional and player-controlled at any Charge count. Burning from Patch of Flames during Dash arrives after turn completion and deals no Damage that turn.</span></div>` : '';
     const panicIcon = panic > 0 ? `<div class="status-icon panic-status" tabindex="0">${gameIcon('panic')}${panic > 1 ? `<b>${panic}</b>` : ''}<span class="status-tooltip"><strong>Panic</strong>Attack and Perk Cards cannot be used. Free Move Removes Panic and spends all currently available movement randomly.</span></div>` : '';
     const spiritIcon = player.spiritForm ? `<div class="status-icon holy-spirit-trait" tabindex="0">${gameIcon('spirit')}<span class="status-tooltip"><strong>Spirit Form</strong>${cardTextHtml("On entry, add Judgement to Hand unless already held. Judgement is Removed when it leaves Hand or at turn end.")} +2 to Attack Cards and 1 MOV immune to negative movement Status effects. May pass through enemies, Objects, Shields, and Wall Objects. Regain 1 MOV on every occupied Square and siphon 1 MOV from each crossed enemy once per turn. Attack or end the turn to exit.</span></div>` : '';
     const shellIcon = displayedStoicShell(player.id, player.stoicShell) ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('shell')}<span class="status-tooltip"><strong>Stoic Shell</strong>Restore 1 HP at the beginning of your turn, up to maximum HP. Healing does not stack. HP Damage removes Stoic Shell.</span></div>` : '';
@@ -2829,7 +2854,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const boomerangPenaltyIcon = boomerangAway ? `<div class="status-icon boomerang-penalty-status" tabindex="0">${gameIcon('boomerang')}<b>-1</b><span class="status-tooltip"><strong>Boomerang Away · -1 MOV</strong>Boomerang is outside this Player's Hand, decreasing MOV by 1. Drawing it removes this penalty; a Boomerang Removed from the game causes no penalty.</span></div>` : '';
     const curseIcon = player.traitBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">CURSE<span class="status-tooltip"><strong>Curse · Trait Blocked</strong>This character's unique passive Trait and its stat bonuses are disabled until the end of this character's turn. Card effects may still create associated statuses or resources where specified.</span></div>` : '';
     const lensBurningIcon = player.hp > 0 && player.lensBurningReady ? `<div class="status-icon" tabindex="0" aria-label="Summon Lens: next magnified Attack applies Burning">${gameIcon('lens-burning')}<span class="status-tooltip"><strong>Summon Lens · Burning Attack</strong>Your next Attack through Lens applies Burning to its target after both Cards’ post-combat effects finish. Independent of Attack Card effect cancellation. Remains until used.</span></div>` : '';
-    return appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
+    return appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
 }
 
 function renderHand() {
@@ -2840,7 +2865,7 @@ function renderHand() {
   const handValueHtml = (instance: typeof viewer.hand[number]) => {
     const card = cardDefinition(instance);
     const baseValue = cardBaseValue(instance) + defenseCardValueBonus(viewer, instance.cardId, false, gameState);
-    if (card.id === 'immolate-improved') return `<b title="FP from this Attack + Pyro Charges gained this turn; pre-combat absorption can increase this total">FP + ${viewer.pyroChargesGainedThisTurn ?? 0}${hasHeldExhaust ? ' − 1' : ''}</b>`;
+    if (card.id === 'immolate-improved') return `<b title="Base Value + FP from this Attack + Pyro Charges gained this turn; pre-combat absorption can increase this total">${card.value} + FP + ${viewer.pyroChargesGainedThisTurn ?? 0}${hasHeldExhaust ? ' − 1' : ''}</b>`;
     const reduced = hasHeldExhaust && (card.kind === 'attack' || card.kind === 'defend');
     return reduced
       ? `<b class="exhaust-reduced-value" title="${baseValue} − 1 from Exhaust in Hand">${Math.max(0, baseValue - 1)}</b>`
@@ -2990,7 +3015,7 @@ function renderHand() {
     const selected = (currentSelection.kind === 'attack' || currentSelection.kind === 'perk') && currentSelection.cardInstanceId === instance.instanceId;
     const rewardAction = instance.cardId === 'fireball' || instance.cardId === 'sweet-potato';
     const soulStrikeAttackUnavailable = card.kind === 'attack' && soulStrikeForcedAttacks.length > 0 && instance.soulStrikeForcedUse !== 'attack';
-    const playableAction = instance.cardId === 'blessing-prayer' ? viewer.movementRemaining > 0 : rewardAction ? viewer.actionsRemaining > 0 : card.kind === 'attack' ? !soulStrikeAttackUnavailable && (viewer.actionsRemaining > 0 || (viewer.spellsingerExtraAttacks ?? 0) > 0) && !panicked && !entombedWreckna && (viewer.character !== 'merylin' || (Boolean(viewer.merylinSummonActive) && !viewer.traitBlocked)) : card.kind === 'perk' ? viewer.actionsRemaining > 0 && (!viewer.perkUsed || (viewer.spellsingerExtraPerkUses ?? 0) > 0) && !panicked && instance.cardId !== 'vicious-mockery' && instance.cardId !== 'vicious-mockery-1' : card.kind === 'free-action' ? true : card.kind === 'status' ? viewer.actionsRemaining > 0 && card.canRemoveAsAction === true : false;
+    const playableAction = instance.cardId === 'blessing-prayer' ? viewer.movementRemaining > 0 : rewardAction ? viewer.actionsRemaining > 0 : card.kind === 'attack' ? !soulStrikeAttackUnavailable && (viewer.actionsRemaining > 0 || (viewer.spellsingerExtraAttacks ?? 0) > 0) && !panicked && !entombedWreckna && (viewer.character !== 'merylin' || (Boolean(viewer.merylinSummonActive) && !viewer.traitBlocked)) : card.kind === 'perk' ? viewer.actionsRemaining > 0 && (!viewer.perkUsed || (viewer.spellsingerExtraPerkUses ?? 0) > 0) && !panicked && instance.cardId !== 'vicious-mockery' && instance.cardId !== 'vicious-mockery-1' : card.kind === 'free-action' ? true : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? viewer.movementRemaining >= 1 : viewer.actionsRemaining > 0 && card.canRemoveAsAction === true) : false;
     const mindTricksReveal = gameState.phase === 'choosing-mind-tricks-discard';
     const unavailableMindTricksReveal = mindTricksReveal && (Boolean(instance.revealedToOpponent) || Boolean(gameState.mindTricks?.revealedInstanceIds.includes(instance.instanceId)));
     const cannotOverstackDiscard = !mindTricksReveal && choosingDiscard && (card.cannotBeDiscarded || ((gameState.phase === 'choosing-guard-discard' || gameState.phase === 'choosing-dash-discard') && instance.cardId === 'judgement') || (gameState.phase === 'choosing-dash-discard' && card.name.startsWith('Blessing:')) || (gameState.phase === 'choosing-blink-discard' && (instance.cardId === 'pinned' || instance.instanceId === (gameState.pendingAttack as typeof gameState.pendingAttack & { blinkDefenseCommand?: { cardInstanceId: string } })?.blinkDefenseCommand?.cardInstanceId)) || (gameState.phase === 'choosing-end-discard' && card.kind === 'status' && card.canDiscardForHandLimit !== true));
@@ -2998,7 +3023,7 @@ function renderHand() {
     const disabled = !canLocalAct(viewerId) || gameState.phase === 'finished' || Boolean(cannotOverstackDiscard) || unavailableMindTricksReveal || spiritBlocked || (!choosingDiscard && (!playableAction || gameState.phase !== 'active'));
     const removeOnUseOrDiscard = instance.cardId === 'feint' || instance.cardId === 'weak-feint' || instance.cardId === 'judgement';
     const interactionCopy = instance.oneTimeCopy ? ' One-time Lichdom copy: Removed when used or discarded.' : removeOnUseOrDiscard ? ' Removed when used or discarded.' : mindTricksReveal ? ' Click to reveal this card and keep it in Hand.' : choosingDiscard ? ' Click to confirm this discard.' : '';
-    const typeLabel = instance.soulStrikeForcedUse === 'attack' ? 'SOUL STRIKE · MUST ATTACK WITH THIS FIRST' : soulStrikeAttackUnavailable ? 'SOUL STRIKE · ANOTHER ATTACK IS MARKED' : instance.oneTimeCopy ? 'ONE-TIME COPY · REMOVE ON USE OR DISCARD' : removeOnUseOrDiscard ? 'ATTACK · REMOVE ON USE OR DISCARD' : instance.cardId === 'blessing-prayer' ? 'BLESSING · FREE ACTION · LOSE 1 MOV' : rewardAction ? 'ACTION · REWARD CARD · REMOVE ON USE' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD · REMOVE WHEN DISCARDED' : 'COMBAT CARD · REMOVE WHEN DISCARDED') : card.kind === 'status' ? (card.canRemoveAsAction ? 'STATUS · CLICK TO REMOVE FOR 1 ACTION' : 'STATUS · ACTIVE IN HAND') : card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION ATTACK · DISCARD ON USE' : 'ACTION · DISCARD ON USE') : card.kind === 'perk' ? (card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN') : card.kind === 'free-action' ? 'FREE ACTION · CLICK TO TARGET' : 'REACTION · DISCARD ON USE';
+    const typeLabel = instance.soulStrikeForcedUse === 'attack' ? 'SOUL STRIKE · MUST ATTACK WITH THIS FIRST' : soulStrikeAttackUnavailable ? 'SOUL STRIKE · ANOTHER ATTACK IS MARKED' : instance.oneTimeCopy ? 'ONE-TIME COPY · REMOVE ON USE OR DISCARD' : removeOnUseOrDiscard ? 'ATTACK · REMOVE ON USE OR DISCARD' : instance.cardId === 'blessing-prayer' ? 'BLESSING · FREE ACTION · LOSE 1 MOV' : rewardAction ? 'ACTION · REWARD CARD · REMOVE ON USE' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD · REMOVE WHEN DISCARDED' : 'COMBAT CARD · REMOVE WHEN DISCARDED') : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? 'STATUS · DOUBLE-CLICK TO REMOVE FOR 1 MOV' : card.canRemoveAsAction ? 'STATUS · CLICK TO REMOVE FOR 1 ACTION' : 'STATUS · ACTIVE IN HAND') : card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION ATTACK · DISCARD ON USE' : 'ACTION · DISCARD ON USE') : card.kind === 'perk' ? (card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN') : card.kind === 'free-action' ? 'FREE ACTION · CLICK TO TARGET' : 'REACTION · DISCARD ON USE';
     const discardLabel = mindTricksReveal ? (unavailableMindTricksReveal ? 'ALREADY REVEALED' : 'SELECT TO REVEAL') : cannotOverstackDiscard ? 'CANNOT BE DISCARDED' : 'SELECT TO DISCARD';
     return `<button class="card ${cardVisualClass(card)} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card).replace(/reveal \d+ Cards/, `reveal ${cardBaseValue(instance)} Cards`)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
   }).join('');
@@ -3012,6 +3037,7 @@ function renderHand() {
     else {
       const instance = viewer.hand.find((card) => card.instanceId === button.dataset.instance)!;
       const definition = cardDefinition(instance);
+      if (instance.cardId === 'grave-chill') return; // Removal requires an explicit double-click.
       if (instance.cardId === 'blessing-prayer') dispatch({ type: 'play-free-action', playerId: viewerId, cardInstanceId: instance.instanceId });
       else if (definition.kind === 'status' && definition.canRemoveAsAction) dispatch({ type: 'remove-status', playerId: viewerId, cardInstanceId: instance.instanceId });
       else if (definition.kind === 'free-action') dispatch({ type: 'play-free-action', playerId: viewerId, cardInstanceId: instance.instanceId });
@@ -3023,6 +3049,26 @@ function renderHand() {
       }
     }
   }));
+  if (!choosingDiscard) document.querySelectorAll<HTMLButtonElement>('[data-instance]:not(:disabled)').forEach((button) => {
+    if (viewer.hand.some((card) => card.instanceId === button.dataset.instance && card.cardId === 'grave-chill')) {
+      button.addEventListener('dblclick', () => removeGraveChillOnDoubleClick(viewerId, button.dataset.instance!));
+    }
+  });
+}
+
+function removeGraveChillOnDoubleClick(playerId: PlayerId, cardInstanceId: string) {
+  const player = gameState.players[playerId];
+  if (!canLocalAct(playerId) || gameState.activePlayerId !== playerId || gameState.phase !== 'active'
+    || player.movementRemaining < 1 || !player.hand.some((card) => card.instanceId === cardInstanceId && card.cardId === 'grave-chill')) return;
+  dispatch({ type: 'remove-status', playerId, cardInstanceId });
+}
+
+function graveChillStatusIcon(player: PlayerState): string {
+  const count = (pile: CardInstance[]) => pile.filter((card) => card.cardId === 'grave-chill').length;
+  const hand = count(player.hand), discard = count(player.discard), deck = count(player.deck);
+  const total = hand + discard + deck;
+  if (total === 0) return '';
+  return `<div class="status-icon grave-chill-status ${hand > 0 ? 'in-hand' : 'inactive'}" tabindex="0" aria-label="Grave Chill: ${hand > 0 ? 'in Hand' : 'stored'}, ${total} total"><span class="grave-chill-glyph">${gameIcon('grave-chill')}</span><b>${total}</b><span class="status-tooltip"><strong>Grave Chill</strong>${hand} in Hand, ${discard} in Discard, ${deck} in Deck. ${total} total, excluding Removed Cards. Bright blue while in Hand: this character is Chilled. Grey while stored: Grave Chill in Discard or Deck does not make this character Chilled. On your active turn, double-click the Card to Remove it by losing 1 unspent MOV, without spending an Action. Taking another Grave Chill Discards the previous copy from Hand.</span></div>`;
 }
 
 function renderFlurryModal() {
@@ -3031,8 +3077,8 @@ function renderFlurryModal() {
     const playerId = gameState.activePlayerId;
     modal.classList.toggle('hidden', !canLocalAct(playerId));
     if (!canLocalAct(playerId)) { modal.innerHTML = ''; return; }
-    const canPay = gameState.players[playerId].hand.some((card) => card.cardId === 'burning' || (!cardDefinition(card).cannotBeDiscarded && !cardDefinition(card).name.startsWith('Blessing:') && card.cardId !== 'judgement'));
-    modal.innerHTML = `<div class="choice-dialog"><span>FYRESTARTER</span><h2>Dash without ending your turn?</h2><p>Absorption has resolved. Burning pays automatically; otherwise discard one eligible Card. Another Action ends this Dash.</p><div class="choice-cards"><button id="fyrestarterDash" ${canPay ? '' : 'disabled'}><strong>Dash</strong></button><button id="fyrestarterSkip"><strong>Skip Dash</strong></button></div></div>`;
+    const canPay = gameState.players[playerId].hand.some((card) => isBurningCard(card) || (!cardDefinition(card).cannotBeDiscarded && !cardDefinition(card).name.startsWith('Blessing:') && card.cardId !== 'judgement'));
+    modal.innerHTML = `<div class="choice-dialog"><span>FYRESTARTER</span><h2>Dash without ending your turn?</h2><p>Absorption has resolved. Dash is optional, and you choose its route regardless of Pyro Charges. If you choose Dash, Burning pays automatically; otherwise discard one eligible Card. Another Action ends this Dash.</p><div class="choice-cards"><button id="fyrestarterDash" ${canPay ? '' : 'disabled'}><strong>Dash</strong></button><button id="fyrestarterSkip"><strong>Skip Dash</strong></button></div></div>`;
     modal.querySelector('#fyrestarterDash')?.addEventListener('click', () => dispatch({ type: 'fyrestarter-dash', playerId, use: true }));
     modal.querySelector('#fyrestarterSkip')?.addEventListener('click', () => dispatch({ type: 'fyrestarter-dash', playerId, use: false }));
     return;
@@ -3158,7 +3204,7 @@ function renderArmDaWizModal() {
   if (gameState.phase === 'choosing-immortality-phylactery' && immortality && canLocalAct(immortality.playerId)) {
     const choices = immortality.objectIds.map((objectId) => gameState.objects.find((object) => object.id === objectId)).filter((object): object is NonNullable<typeof object> => Boolean(object?.phylacteryType));
     modal.classList.remove('hidden');
-    modal.innerHTML = `<div class="choice-dialog"><span>AFTER COMBAT</span><h2>Immortality</h2><p>Choose an active Phylactery to sacrifice. Wreckna will teleport onto its Square.</p><div class="choice-cards">${choices.map((object) => `<button data-immortality-phylactery="${object.id}"><strong>Of ${object.phylacteryType![0].toUpperCase()}${object.phylacteryType!.slice(1)}</strong><small>Sacrifice ${escapeHtml(object.name)} at ${cellLabel(object.position)} and teleport there</small></button>`).join('')}</div></div>`;
+    modal.innerHTML = `<div class="choice-dialog"><span>AFTER COMBAT</span><h2>Immortality</h2><p>Choose the Phylactery to sacrifice for preventing combat and effect Damage.</p><div class="choice-cards">${choices.map((object) => `<button data-immortality-phylactery="${object.id}"><strong>Of ${object.phylacteryType![0].toUpperCase()}${object.phylacteryType!.slice(1)}</strong><small>Sacrifice ${escapeHtml(object.name)} at ${cellLabel(object.position)}</small></button>`).join('')}</div></div>`;
     modal.querySelectorAll<HTMLButtonElement>('[data-immortality-phylactery]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'immortality-phylactery-choice', playerId: immortality.playerId, objectId: button.dataset.immortalityPhylactery! })));
     return;
   }
@@ -3212,8 +3258,8 @@ function renderManaModal() {
     const player = gameState.players[sweet.casterId];
     const statusCount = sweetPotatoStatusCount(player);
     const deckStatus = statusCount === 0
-      ? 'No negative Status Cards in your Deck'
-      : `${statusCount} negative Status Card${statusCount === 1 ? '' : 's'} in your Deck`;
+      ? 'No negative Status Cards in your Hand, Deck and Discard'
+      : `${statusCount} negative Status Card${statusCount === 1 ? '' : 's'} in your Hand, Deck and Discard`;
     modal.classList.remove('hidden');
     modal.innerHTML = `
       <div class="choice-dialog sweet-potato-dialog" role="dialog" aria-modal="true" aria-labelledby="sweetPotatoTitle" aria-describedby="sweetPotatoPrompt">
@@ -6310,6 +6356,18 @@ function syncSpellProjectiles() {
   }
 }
 
+function releaseCompletedEffectDamageVisuals() {
+  for (const [animationId, damage] of [...pendingDamageVisuals]) {
+    if (!completedAttackEffectAnimations.has(animationId)) continue;
+    // Combat confirmation can defer ingestion until after the projectile's
+    // entire visual has finished. No active projectile remains to drain it.
+    // Delete first so presentation callbacks cannot release the batch twice.
+    pendingDamageVisuals.delete(animationId);
+    for (const entry of damage) spawnDamageVisual(entry.playerId, entry.amount, entry.collision, entry.fatal, entry.effect);
+    debugRecorder.event('animation.completed-effect-damage', { animationId, count: damage.length });
+  }
+}
+
 function updateSpellProjectiles(time: number) {
   let completedAttackEffectThisFrame = false;
   let lightningDestructionReady = false;
@@ -6460,6 +6518,8 @@ function updateSpellProjectiles(time: number) {
     }
   }
   if (lightningDestructionReady || (completedAttackEffectThisFrame && gameState.objectPushAnimations.some((event) => event.arcaneBarrier))) syncBoard();
+  // Run every frame: late packets can arrive long after the completion frame.
+  releaseCompletedEffectDamageVisuals();
 }
 
 function updateCharacterMovement(time: number) {
@@ -8083,12 +8143,17 @@ function updateOrkkAttackImpacts(time: number) {
   for (const [id, wait] of orkkAttackImpactWaits) {
     const group = dummyGroups.get(id);
     const state = group?.userData.orkkAnimation as OrkkAnimationState | undefined;
-    const reachedImpact = state?.characterAttack?.impactReached === true;
-    const canReachImpact = state ? state.current === 'CharacterAttack' : group?.userData.characterModelLoadSettled === false;
-    if (shouldWaitForAttackImpact(wait, time, canReachImpact, reachedImpact, state?.deathEndsAt)) continue;
+    const reached = state?.characterAttack?.impactReached === true;
+    const playing = state?.current === 'CharacterAttack' && state.deathEndsAt === undefined
+      && state.actions.CharacterAttack.isRunning() && !state.actions.CharacterAttack.paused
+      && state.actions.CharacterAttack.getEffectiveTimeScale() > 0;
+    // Let an intact authored clip reach its hit frame even at a slow speed.
+    // Interrupted/stopped clips must not strand deferred HP and death forever.
+    const loadingGrace = !state && group?.userData.characterModelLoadSettled === false ? 2000 : 0;
+    if (!reached && state?.deathEndsAt === undefined && ((playing && (wait.deadline === undefined || time < wait.deadline)) || time < wait.fallbackAt + loadingGrace)) continue;
     orkkAttackImpactWaits.delete(id);
     if (group?.userData.pendingOrkkAnimation === 'CharacterAttack') delete group.userData.pendingOrkkAnimation;
-    debugRecorder.event('animation.impact', { playerId: id, character: 'orkk', fallback: !reachedImpact });
+    debugRecorder.event('animation.impact', { playerId: id, character: 'orkk', recovered: !reached });
     for (const callback of wait.callbacks) callback();
   }
 }
@@ -12458,7 +12523,7 @@ function highlightCells() {
     if (shieldPreview) movementPreviewRoutes.set(mesh, shieldPreview);
     const testPhylacteryPending = (gameState as GameState & { testPhylactery?: { casterId: PlayerId; sacrificeEnemyId?: PlayerId } | null }).testPhylactery;
     const testPhylacteryCaster = testPhylacteryPending ? gameState.players[testPhylacteryPending.casterId] : null;
-    const testPhylacteryTargetValid = gameState.phase === 'choosing-test-phylactery-target' && Boolean(testPhylacteryCaster) && Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!) && objectOnCell!.kind !== 'spirit-guardian' && objectOnCell!.kind !== 'orkk-shield'
+    const testPhylacteryTargetValid = gameState.phase === 'choosing-test-phylactery-target' && Boolean(testPhylacteryCaster) && Boolean(objectOnCell) && !objectOnCell!.phylacteryType && !isFixedWallObject(objectOnCell!) && objectOnCell!.kind !== 'spirit-guardian' && objectOnCell!.kind !== 'orkk-shield'
       && wrecknaPerkTargetInRange(gameState, testPhylacteryCaster!, cell);
     const lichdom = (gameState as GameState & { lichdom?: { casterId: PlayerId } | null }).lichdom;
     const lichdomCaster = lichdom ? gameState.players[lichdom.casterId] : null;
@@ -13466,7 +13531,7 @@ function renderCharacterBrowserCards() {
     const extraInfo = card.extraInfo ? cardTextHtml(card.extraInfo) : '';
     const perkFooter = [effectText ? cardTextHtml(effectText) : '', extraInfo].filter(Boolean).join('<br>');
     const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
-    return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
+    return `<article class="character-perk-card ${cardVisualClass(card)}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
   }).join('');
   byId('perkBrowserTrack').scrollLeft = 0;
   updatePerkBrowserControls();

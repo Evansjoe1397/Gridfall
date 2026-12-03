@@ -2,108 +2,96 @@ import assert from 'node:assert/strict';
 import { CARDS, STARTING_DECKS, applyCommand, createHotseatTestState, effectiveMoveRange, type GameCommand, type GameState } from '../shared/game.ts';
 
 function step(state: GameState, command: GameCommand): GameState {
-  const result = applyCommand(state, command);
-  if (!result.ok) throw new Error(`${command.type}: ${result.error}`);
-  return result.state;
+  const result = applyCommand(state, command); assert.ok(result.ok, result.ok ? '' : result.error); return result.state;
 }
-
-function settled(state: GameState): GameState {
-  return state.combatReveal?.deferredAfterCombatState ? JSON.parse(state.combatReveal.deferredAfterCombatState) : state;
-}
-
-function setup(range: number, defense?: 'block' | 'devour'): GameState {
-  const state = createHotseatTestState(true, 'wreckna', 2, defense === 'devour' ? 'spectre' : 'dummy');
-  state.phase = 'active'; state.objects = []; state.elevations = {};
-  state.players.P1.position = { x: 2, y: 2 };
+function setup(stack: boolean, range = 1, chilled = false, defense?: 'block' | 'devour') {
+  const state = createHotseatTestState(true, 'wreckna', 2, defense === 'devour' ? 'spectre' : 'shinobi');
+  Object.assign(state, { phase: 'active', activePlayerId: 'P1', objects: [], elevations: {}, simultaneousCombatStack: stack });
+  for (const p of Object.values(state.players)) { p.hand = []; p.deck = []; p.discard = []; p.spellEcho = [null, null, null]; }
+  Object.assign(state.players.P1, { position: { x: 2, y: 2 }, movementRemaining: 0, movementSpentThisTurn: 2, hp: 10 });
   state.players.P2.position = { x: 2 + range, y: 2 };
-  for (const player of Object.values(state.players)) {
-    player.hand = []; player.deck = []; player.discard = [];
-    player.freeMoveUsed = true;
-    player.movementRemaining = player.moveRange;
-  }
   state.players.P1.hand = [{ instanceId: 'bone', cardId: 'bone-chill' }];
-  if (defense) state.players.P2.hand = [{ instanceId: 'defense', cardId: defense }];
   if (range > 2) state.players.P1.dakkothRangeBonus = range - 2;
-  if (defense === 'devour') state.objects.push({ id: 'friendly-replica', name: "Spectre's Replica", kind: 'spectre-replica', ownerId: 'P2', position: { x: 8, y: 7 }, hp: 999, maxHp: 999 });
+  if (chilled) state.players.P2.hand.push({ instanceId: 'chilled', cardId: 'grave-chill' });
+  if (defense) state.players.P2.hand.push({ instanceId: 'defense', cardId: defense });
+  if (defense === 'devour') state.objects.push({ id: 'replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', position: { x: 8, y: 7 }, hp: 999, maxHp: 999 });
   return state;
 }
-
-function attack(state: GameState): GameState {
-  return step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'bone', targetId: 'P2' });
-}
-
-function resolve(state: GameState, defense?: 'block' | 'devour'): GameState {
-  const declared = attack(state);
-  const defended = defense
-    ? step(declared, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' })
-    : step(declared, { type: 'pass-defense', playerId: 'P2' });
-  return settled(defended);
-}
-
-const card = CARDS.find((entry) => entry.id === 'bone-chill');
-assert.equal(card?.value, 3);
-assert.equal(card?.effectText, 'Value is 4 at melee Range. After combat, steal MOV from the target equal to your range for performing this Attack, up to 2.');
-assert.deepEqual(STARTING_DECKS.wreckna.attackFocus, ['finger-of-death', 'bone-chill']);
-assert.equal(Object.values(STARTING_DECKS.wreckna).flat().includes('drain-strength'), false, 'Drain Strength is absent from Wreckna\'s deck choices.');
-
-for (const range of [1, 2, 3]) {
-  const initial = setup(range);
-  const declared = attack(initial);
-  assert.equal(declared.pendingAttack?.attackValue, range === 1 ? 4 : 3, `Range ${range} uses the correct Attack Value.`);
-  assert.equal(declared.players.P1.hexMovementBonus ?? 0, 0, 'Bone Chill must not steal MOV before combat.');
-  assert.equal(declared.players.P2.hexMovementPenalty ?? 0, 0, 'The target keeps its MOV until after combat.');
-  const result = settled(step(declared, { type: 'pass-defense', playerId: 'P2' }));
-  const stolen = Math.min(range, 2);
-  assert.equal(result.players.P1.hexMovementBonus, stolen);
-  assert.equal(result.players.P1.movementRemaining, initial.players.P1.moveRange + stolen);
-  assert.equal(effectiveMoveRange(result.players.P1), initial.players.P1.moveRange + stolen);
-  assert.equal(result.players.P2.hexMovementPenalty, stolen);
-  assert.equal(result.players.P2.movementRemaining, initial.players.P2.moveRange - stolen);
-  assert.equal(effectiveMoveRange(result.players.P2), initial.players.P2.moveRange - stolen);
-}
-
-for (const attackDistance of [1, 2, 3]) {
-  for (const useReplicaPath of [false, true]) {
-    const boosted = setup(attackDistance);
-    boosted.players.P1.attackRange = 5;
-    boosted.players.P1.dakkothRangeBonus = 2;
-    const declared = useReplicaPath
-      ? step(boosted, { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'bone', origin: 'spectre', targetKind: 'player', targetId: 'P2' })
-      : attack(boosted);
-    assert.equal(declared.pendingAttack?.boneChillSteal, Math.min(2, attackDistance), 'Steal records the performed distance, not maximum Attack Range.');
-    assert.equal(declared.pendingAttack?.attackValue, attackDistance === 1 ? 4 : 3);
-    const result = settled(step(declared, { type: 'pass-defense', playerId: 'P2' }));
-    assert.equal(result.players.P1.hexMovementBonus, Math.min(2, attackDistance));
-    assert.equal(result.players.P2.hexMovementPenalty, Math.min(2, attackDistance));
+function fight(state: GameState, defense?: 'block' | 'devour', replica = false) {
+  state = step(state, replica
+    ? { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'bone', origin: 'spectre', targetId: 'target-replica', targetKind: 'replica' }
+    : { type: 'attack', playerId: 'P1', cardInstanceId: 'bone', targetId: 'P2', targetKind: 'player' });
+  state = step(state, defense ? { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' } : { type: 'pass-defense', playerId: 'P2' });
+  while (state.phase === 'choosing-combat-stack') {
+    const selected = (state as GameState & { combatStackSelections?: Record<string, unknown> }).combatStackSelections ?? {};
+    state = step(state, { type: 'combat-stack-choice', playerId: selected.P1 === undefined ? 'P1' : 'P2', cardInstanceId: null });
   }
+  return state;
 }
-
-const blockDeclared = attack(setup(1, 'block'));
-const blockDefended = step(blockDeclared, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' });
-assert.equal(blockDefended.combatReveal?.attackTotal, 3, 'Block cancels Bone Chill\'s melee Value bonus.');
-const blocked = settled(blockDefended);
-assert.equal(blocked.players.P1.hexMovementBonus ?? 0, 0, 'Block cancels Bone Chill\'s post-combat movement steal.');
-assert.equal(blocked.players.P2.hexMovementPenalty ?? 0, 0);
-
-const devoured = resolve(setup(1, 'devour'), 'devour');
-assert.equal(devoured.players.P1.hexMovementBonus ?? 0, 0, 'Devour protects against Bone Chill\'s negative movement effect.');
-assert.equal(devoured.players.P2.hexMovementPenalty ?? 0, 0);
-
-const replica = setup(2);
-replica.players.P2.position = { x: 8, y: 7 };
-replica.objects = [{ id: 'enemy-replica', name: "Spectre's Replica", kind: 'spectre-replica', ownerId: 'P2', position: { x: 4, y: 2 }, hp: 999, maxHp: 999 }];
-const replicaDeclared = step(replica, { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'bone', origin: 'spectre', targetKind: 'replica', targetId: 'enemy-replica' });
-assert.equal(replicaDeclared.pendingAttack?.attackValue, 3);
-const replicaResolved = settled(step(replicaDeclared, { type: 'pass-defense', playerId: 'P2' }));
-assert.equal(replicaResolved.players.P1.hexMovementBonus, 2);
-assert.equal(replicaResolved.players.P2.hexMovementPenalty, 2, 'Attacking a replica steals MOV from its owning character.');
-
-const object = setup(1);
-object.players.P2.position = { x: 8, y: 7 };
-object.objects = [{ id: 'box', name: 'Box', kind: 'wooden-box', position: { x: 3, y: 2 }, hp: 4, maxHp: 4 }];
-const objectResolved = step(object, { type: 'attack', playerId: 'P1', cardInstanceId: 'bone', targetKind: 'object', targetId: 'box' });
-assert.equal(objectResolved.objects.some((entry) => entry.id === 'box'), false, 'Melee Bone Chill resolves at Value 4 against an Object.');
-assert.equal(objectResolved.log.some((line) => line.includes('Bone Chill at resolved Value 4')), true);
-assert.equal(objectResolved.players.P1.hexMovementBonus ?? 0, 0, 'Objects have no MOV to steal.');
-
-console.log('Bone Chill checks passed: deck replacement, range scaling, post-combat MOV theft, blockers, replicas, and Objects.');
+const ack = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
+const definition = CARDS.find(c => c.id === 'bone-chill');
+assert.equal(definition?.value, 3);
+assert.equal(definition?.effectText, "Value is 4 at melee Range. Before combat: restore 1 HP and MOV if this target is Chilled. Otherwise: add Grave Chill to target's Discard.");
+assert.match(definition?.specialEffectText ?? '', /Hand.*Discard does not/);
+assert.deepEqual(STARTING_DECKS.wreckna.attackFocus, ['finger-of-death', 'bone-chill']);
+for (const stack of [false, true]) {
+  for (const range of [1, 2, 3]) for (const chilled of [false, true]) {
+    let state = setup(stack, range, chilled);
+    const max = effectiveMoveRange(state.players.P1), enemyMax = effectiveMoveRange(state.players.P2), enemyMov = state.players.P2.movementRemaining;
+    state = fight(state);
+    assert.equal(state.combatReveal?.attackTotal, range === 1 ? 4 : 3);
+    assert.equal(state.players.P1.hp, chilled ? 11 : 10, 'Healing resolves before acknowledgement');
+    assert.equal(state.players.P1.movementRemaining, chilled ? 1 : 0);
+    assert.equal(state.players.P2.discard.filter(c => c.cardId === 'grave-chill').length, chilled ? 0 : 1, 'Unchilled status is added before combat');
+    assert.equal(effectiveMoveRange(state.players.P1), max); assert.equal(effectiveMoveRange(state.players.P2), enemyMax);
+    assert.equal(state.players.P2.movementRemaining, enemyMov);
+    state = ack(state);
+    assert.equal(state.players.P1.hp, chilled ? 11 : 10); assert.equal(state.players.P1.movementRemaining, chilled ? 1 : 0);
+    assert.equal(state.players.P2.discard.filter(c => c.cardId === 'grave-chill').length, chilled ? 0 : 1);
+    assert.equal(state.players.P1.hexMovementBonus ?? 0, 0); assert.equal(state.players.P2.hexMovementPenalty ?? 0, 0);
+  }
+  let state = setup(stack);
+  state.players.P2.discard = [{ instanceId: 'discard-only', cardId: 'grave-chill' }];
+  state = fight(state); assert.equal(state.players.P1.hp, 10); assert.equal(state.players.P1.movementRemaining, 0);
+  assert.equal(state.players.P2.discard.filter(c => c.cardId === 'grave-chill').length, 2, 'Discard-only target is not Chilled');
+  state = setup(stack, 1, true); state.players.P1.hp = state.players.P1.maxHp; state.players.P1.movementRemaining = effectiveMoveRange(state.players.P1);
+  state = fight(state); assert.equal(state.players.P1.hp, state.players.P1.maxHp); assert.equal(state.players.P1.movementRemaining, effectiveMoveRange(state.players.P1));
+  state = setup(stack, 1, true); state.players.P1.hp = state.players.P1.maxHp;
+  state = fight(state); assert.equal(state.players.P1.hp, state.players.P1.maxHp); assert.equal(state.players.P1.movementRemaining, 1);
+  state = setup(stack, 1, true); state.players.P1.movementRemaining = effectiveMoveRange(state.players.P1);
+  state = fight(state); assert.equal(state.players.P1.hp, 11); assert.equal(state.players.P1.movementRemaining, effectiveMoveRange(state.players.P1));
+  for (const chilled of [false, true]) {
+    state = fight(setup(stack, 1, chilled, 'block'), 'block');
+    assert.equal(state.combatReveal?.attackTotal, 3, 'Existing cancellation also cancels melee bonus');
+    assert.equal(state.players.P1.hp, 10); assert.equal(state.players.P1.movementRemaining, 0);
+    assert.ok(!state.players.P2.discard.some(c => c.cardId === 'grave-chill'));
+  }
+  state = fight(setup(stack, 1, false, 'devour'), 'devour');
+  assert.ok(!state.players.P2.discard.some(c => c.cardId === 'grave-chill'), 'Devour prevents status application');
+  state = fight(setup(stack, 1, true, 'devour'), 'devour');
+  assert.equal(state.players.P1.hp, 11, 'Devour does not prevent self healing against a Chilled target');
+  assert.equal(state.players.P1.movementRemaining, 1);
+  for (const chilled of [false, true]) {
+    state = setup(stack, 2, chilled);
+    state.objects.push({ id: 'target-replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', position: { x: 3, y: 2 }, hp: 999, maxHp: 999 });
+    state = fight(state, undefined, true);
+    assert.equal(state.combatReveal?.attackTotal, 4); assert.equal(state.players.P1.hp, chilled ? 11 : 10);
+    assert.equal(state.players.P2.discard.filter(c => c.cardId === 'grave-chill').length, chilled ? 0 : 1);
+  }
+  state = setup(stack); state.players.P2.position = { x: 8, y: 7 };
+  state.objects.push({ id: 'box', name: 'Box', kind: 'wooden-box', position: { x: 3, y: 2 }, hp: 4, maxHp: 4 });
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'bone', targetId: 'box', targetKind: 'object' });
+  assert.ok(!state.objects.some(o => o.id === 'box')); assert.equal(state.players.P1.hp, 10); assert.equal(state.players.P1.movementRemaining, 0);
+  state = setup(stack); state.players.P2.hp = 1;
+  state.players.P2.discard = Array.from({ length: 5 }, (_, i) => ({ instanceId: `copy-${i}`, cardId: 'grave-chill' }));
+  state = fight(state); assert.equal(state.phase, 'finished'); assert.equal(state.pendingAttack, null);
+}
+let might = setup(true, 1, true);
+might.objects.push({ id: 'might', name: 'Wooden Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: { x: 7, y: 7 }, phylacteryType: 'might', phylacteryOwnerId: 'P1' });
+might = step(might, { type: 'attack', playerId: 'P1', cardInstanceId: 'bone', targetId: 'P2' });
+might = step(might, { type: 'pass-defense', playerId: 'P2' });
+assert.equal(might.players.P1.movementRemaining, 1); assert.equal(might.players.P1.hp, 11);
+might = step(might, { type: 'wreckna-might-choice', playerId: 'P1', use: true });
+assert.equal(might.players.P1.movementRemaining, 0); assert.equal(might.players.P1.hp, 11, 'Resuming Might never repeats healing');
+assert.equal(might.combatReveal?.attackTotal, 5);
+console.log('Bone Chill checks passed: Hand-only Chilled, before-combat heal/MOV or Discard status, range 1/2/3 values, caps, no theft/repetition, blockers, Devour, replicas, Objects and lethal excess-copy cleanup in both combat modes.');

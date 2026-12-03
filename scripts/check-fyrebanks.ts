@@ -45,7 +45,7 @@ assert.deepEqual(characterStatusCards('fyrebanks').map((card) => card.id), ['bur
 
 for (const create of [() => createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks'), () => createHotseatTestState(true, 'fyrebanks', 3), () => createPipeTestState(true, 'fyrebanks', 'fyrebanks'), () => createTrenchTestState(true, 'fyrebanks', 'fyrebanks')]) {
   const state = create(); const player = state.players.P1;
-  assert.equal(player.name, 'Fyrebanks'); assert.equal(player.maxHp, 18); assert.equal(player.hp, 18);
+  assert.equal(player.name, 'Fyrebanks'); assert.equal(player.maxHp, 16); assert.equal(player.hp, 16);
   assert.equal(player.moveRange, 2); assert.equal(player.attackRange, 2);
   for (const fighter of Object.values(state.players).filter((entry) => entry.character === 'fyrebanks')) {
     assert.equal(fighter.hand.length, 3, 'Normal opening Hand: the base Perk plus two random Cards.');

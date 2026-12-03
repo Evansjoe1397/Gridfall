@@ -1,3 +1,4 @@
+import { burningResistance, isBurningCard } from '../shared/game.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -166,7 +167,7 @@ const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, tr
 const fn = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
 const code = ts.transpileModule(fn.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const hudState = use(setup(), 3);
-const render = runInNewContext(code + '\nplayerStatusIcons;', { gameState: hudState, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, displayedStoicShell: (_id: string, shell: boolean) => shell, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value });
+const render = runInNewContext(code + '\nplayerStatusIcons;', { gameState: hudState, burningResistance, isBurningCard, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, displayedStoicShell: (_id: string, shell: boolean) => shell, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value });
 assert.match(render(hudState.players.P1), /flame-ward-charged/);
 assert.match(render(hudState.players.P1), /line of sight/); assert.match(render(hudState.players.P1), /takes 1 Damage/);
 assert.match(render(hudState.players.P1), /gain 1 Pyro Charge and restore 1 HP/);

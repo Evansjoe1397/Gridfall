@@ -54,7 +54,7 @@ for (const stack of [false, true]) {
     state = acknowledge(state);
     assert.equal(state.players.P1.pyroCharges, pile === 'hand' ? 1 : 0);
     assert.equal(state.players.P1.hp, pile === 'hand' ? 11 : 10);
-    if (pile === 'hand') assert.ok(state.players.P1.hand.some((card) => card.instanceId === 'burn'), 'Absorption transfers the original Burning Card.');
+    if (pile === 'hand') assert.ok(state.players.P1.hand.some(card => card.instanceId === 'burn' && card.cardId === 'burning'), 'Absorption transfers the original Burning.');
   }
   for (const outcome of ['win', 'tie', 'loss']) {
     let state = fresh(stack); burn(state);

@@ -89,6 +89,10 @@ defended.players.P1.hand = [{ instanceId: 'another-brain-freeze', cardId: 'brain
 defended.players.P2.hand = [{ instanceId: 'another-attack', cardId: 'attack-2' }];
 defended = step(defended, { type: 'end-turn', playerId: 'P1' });
 defended = step(defended, { type: 'attack', playerId: 'P2', cardInstanceId: 'another-attack', targetKind: 'object', targetId: defendedTombId });
-assert.equal(defended.objects.some((object) => object.id === defendedTombId), false, 'After expiry, a non-Graveyard card no longer prevents immediate Tomb destruction.');
+assert.equal(defended.phase, 'defending', 'After expiry, the occupied Tomb still resolves combat and allows declining defense.');
+defended = step(defended, { type: 'pass-defense', playerId: 'P1' });
+defended = step(defended, { type: 'ack-combat', playerId: 'P1' });
+defended = step(defended, { type: 'ack-combat', playerId: 'P2' });
+assert.equal(defended.objects.some((object) => object.id === defendedTombId), false, 'After expiry, the unavailable defense cannot protect the Tomb from Damage.');
 
 console.log('Necronomicon checks passed: teleport, any Tomb defense, and next-turn expiry in duels and three-player matches.');

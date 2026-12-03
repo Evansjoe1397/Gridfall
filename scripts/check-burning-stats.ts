@@ -72,8 +72,9 @@ assert.equal(state.players.P2.hand.find((card) => card.cardId === 'burning')?.so
 
 state = setup(); state.players.P2.character = 'fyrebanks'; state.players.P2.attackRange = 2;
 assert.ok(modifySquare(state, cell('D2'), 'patch-of-flames', 'P1')); assert.ok(absorbFlames(state, 'P2'));
-assert.equal(state.players.P2.hand.find((card) => card.cardId === 'burning')?.sourcePlayerId, 'P1', 'Absorbing an enemy Patch keeps its creator.');
-state = step(state, { type: 'end-turn', playerId: 'P2' }); expectDamage(state, 1);
+assert.equal(state.players.P2.hand.find(card => card.cardId === 'burning')?.sourcePlayerId, 'P1', 'Absorption retains the Patch creator.');
+assert.equal(state.players.P2.removedDeck?.length ?? 0, 0);
+state = step(state, { type: 'end-turn', playerId: 'P2' }); expectDamage(state, 0);
 
 state = setup(); state.players.P1.character = 'john-christ';
 state.players.P2.hand = [{ instanceId: 'john-burning', cardId: 'burning', sourcePlayerId: 'P1' }];

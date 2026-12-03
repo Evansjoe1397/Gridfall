@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { gameAssetsPlugin } from './build/game-assets-plugin.ts';
+import { botGameHistoryMiddleware } from './server/bot-game-history.ts';
 
 function diagnosticBuildIdentity() {
   const builtAt = new Date().toISOString();
@@ -14,7 +15,11 @@ function diagnosticBuildIdentity() {
 }
 
 export default defineConfig({
-  plugins: [gameAssetsPlugin()],
+  plugins: [gameAssetsPlugin(), { name: 'local-bot-game-history', configResolved(config) {
+    config.server.fs.deny.push('**/.gridfall-bot-games/**');
+  }, configureServer(server) {
+    server.middlewares.use(botGameHistoryMiddleware());
+  } }],
   define: { __GRIDFALL_BUILD__: JSON.stringify(diagnosticBuildIdentity()) },
   server: {
     proxy: {

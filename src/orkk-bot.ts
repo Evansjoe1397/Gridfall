@@ -1,5 +1,6 @@
 import { cardDefinition, kykDirectionAllowed, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
 import { createNagrandPlanner } from './nagrand-bot-core.ts';
+import { isBurningCard } from '../shared/game.ts';
 
 const cells = Array.from({ length: 64 }, (_, i) => ({ x: i % 8 + 1, y: Math.floor(i / 8) }));
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -28,6 +29,14 @@ const planner = createNagrandPlanner({
   character: 'orkk', name: 'Da Orkk',
   forecastFinishingMoves: true,
   forecastAttackingMoves: true,
+  forecastDashMovement: true,
+  forecastUnknownDraws: true,
+  contextualDiscards: true,
+  turnAwarePositioning: true,
+  forecastCombatPressure: true,
+  settleSpentTurnMovement: true,
+  forecastEnemyApproach: true,
+  pressReadyHand: true,
   focus: ['shield-bash', 'knee-blast', 'countaspell', 'mana-baryer'],
   priorities: {
     fistbolt: 4.8, 'teef-strike': 4.3, 'chain-punchin': 4.2, 'shield-bash': 4.8, 'knee-blast': 5,
@@ -38,7 +47,16 @@ const planner = createNagrandPlanner({
   // beyond one strong Attack, and its turn-end decay is simulated normally.
   resources(state, id) {
     const p = state.players[id];
-    const burning = p.hand.filter((card) => card.cardId === 'burning').length;
+    const burning = p.hand.filter((card) => isBurningCard(card)).length;
+    // Dash/Guard put Pinned back into the draw cycle; natural turn-end cleanup
+    // Removes an eligible copy permanently. Preserve that distinction.
+    const recycledPinned = [...p.deck, ...p.discard].filter((card) => card.cardId === 'pinned').length;
+    const defenseCount = p.hand.filter(card => cardDefinition(card).kind === 'defend').length;
+    const attackCount = p.hand.filter(card => cardDefinition(card).kind === 'attack').length;
+    // A mixed Hand preserves future choices. Spending the last defender or
+    // attacker costs more than spending a redundant copy, even at turn end.
+    const reserve = (defenseCount > 0 ? 5 : 0) + Math.min(1, Math.max(0, defenseCount - 1)) * 1.5
+      + (attackCount > 0 ? 2.5 : 0);
     const echoCount = p.spellEcho.filter(Boolean).length;
     const waitingPerk = p.hand.some((card) => Boolean(cardDefinition(card).levelEffects?.length)
       && (card.cardId !== 'arm-da-wiz' || !p.shieldEquipped)
@@ -49,7 +67,18 @@ const planner = createNagrandPlanner({
     return Math.min(3, p.rageStacks) * 1.6 + Math.max(0, p.rageStacks - 3) * 0.4
       + (p.shieldEquipped ? 2 : 0) + (p.doubleRageUntilEnemyTurnEnd ? 1 : 0)
       - burning * 12 + Math.max(0, echoCount - 1) * 6 + advanced + advancement
-      + (!p.spellEcho[0] && echoCount > 0 && echoCount < 3 && waitingPerk ? 5 : 0);
+      + (!p.spellEcho[0] && echoCount > 0 && echoCount < 3 && waitingPerk ? 5 : 0)
+      - recycledPinned * 1.25 + reserve
+      - (state.activePlayerId !== id || state.phase === 'finished' ? Math.min(6, p.movementRemaining) * 0.12 : 0);
+  },
+  questValue(state, id) {
+    const quest = (state as GameStateWithQuestPhases).questPhases?.currentQuest;
+    if (!quest) return 0;
+    const rival = Math.max(0, ...Object.keys(state.players).filter(other => other !== id).map(other => quest.progress[other as PlayerId] ?? 0));
+    const lead = (quest.progress[id] ?? 0) - rival;
+    // A secured lead has diminishing returns; do not buy endless Quest points
+    // with the last defensive Card or abandon the main match to farm them.
+    return 6 * lead / (Math.abs(lead) + 3);
   },
   commandValue(before, _after, command, id) {
     if (command.type !== 'attack' || command.targetKind !== 'object') return 0;
@@ -66,7 +95,7 @@ const planner = createNagrandPlanner({
     return state.objects.some((o) => o.kind === 'orkk-shield' && o.ownerId === id && distance(o.position, p.position) <= 3) && !p.shieldEquipped ? 0.5 : 0;
   },
   candidates: orkkChoices,
-  forecastPhases: ['choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
+  forecastPhases: ['choosing-fireball-target', 'choosing-countaspell-rage', 'choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
 });
 
 export const chooseOrkkCommand = planner.choose;

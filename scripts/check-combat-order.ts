@@ -32,6 +32,36 @@ function defend(state: GameState) { return step(state, { type: 'defend', playerI
 function final(state: GameState): GameState { return state.combatReveal?.deferredAfterCombatState ? JSON.parse(state.combatReveal.deferredAfterCombatState) : state; }
 
 const blockers = ['block', 'da-blokk', 'spellblock', 'blessed-block', 'tomb-block', 'decisive-block', 'block-with-flames'] as const;
+
+// November 21 dump, client 1111–1127 / issue 1166: five Pinned Cards
+// outside the Hand cause overflow Damage, not an active -MOV stack.
+for (const stack of [false, true]) for (const existing of [4, 5]) {
+  let capped = setup('knee-blast', 'block', stack);
+  const attacker = capped.players.P1; const defender = capped.players.P2;
+  attacker.position = { x: 4, y: 6 }; defender.position = { x: 4, y: 7 };
+  attacker.hp = 7; defender.hp = 6; attacker.rageStacks = 3; attacker.shieldEquipped = false;
+  attacker.pinnedStacks = 0; attacker.pinnedGainedThisTurn = 0;
+  attacker.deck = [{ instanceId: 'deck-pin-1', cardId: 'pinned' }, { instanceId: 'deck-pin-2', cardId: 'pinned' }];
+  attacker.discard = Array.from({ length: existing - 2 }, (_, i) => ({ instanceId: `discard-pin-${i}`, cardId: 'pinned' }));
+  attacker.removedDeck = [{ instanceId: 'removed-pin', cardId: 'pinned' }];
+  defender.lightsaberBuff = true;
+  capped = defend(attack(capped));
+  while (capped.phase === 'choosing-combat-stack') {
+    const selected = (capped as GameState & { combatStackSelections?: Partial<Record<'P1' | 'P2', unknown>> }).combatStackSelections ?? {};
+    capped = step(capped, { type: 'combat-stack-choice', playerId: selected.P1 === undefined ? 'P1' : 'P2', cardInstanceId: null });
+  }
+  capped = final(capped);
+  assert.equal(capped.players.P1.hand.filter((card) => card.cardId === 'pinned').length, existing === 5 ? 0 : 1);
+  assert.equal(capped.players.P1.pinnedStacks, existing === 5 ? 0 : 1);
+  assert.equal(capped.players.P1.hp, existing === 5 ? 6 : 7);
+  assert.equal(capped.players.P2.hp, 4, 'Block still defends for 3 with Lightsaber against Knee Blast ATT 5 (2 base + 3 Rage).');
+  assert.deepEqual(capped.players.P1.position, { x: 4, y: 6 });
+  assert.deepEqual(capped.players.P2.position, { x: 4, y: 7 }, 'Block still cancels Knee Blast movement.');
+  assert.equal(capped.players.P2.hand.some((card) => card.cardId === 'headache'), false);
+  assert.equal(capped.log.some((line) => line.startsWith('Block applied 1 Pinned stack')), existing < 5, 'Log only reports a stack that was actually applied.');
+  assert.equal(capped.log.some((line) => line.includes('already had 5 Pinned Cards')), existing === 5);
+}
+
 assert.equal(cardDefinition({ instanceId: '', cardId: 'yamato' }).effectText, 'Before combat: you may move 1 Square. If you lose combat, deal 2 Damage to each adjacent enemy. After combat: Summon.');
 for (const stack of [false, true]) for (const attackValue of [1, 2, 3]) {
   let state = attack(setup('attack-3', 'yamato', stack));
@@ -69,14 +99,14 @@ assert.deepEqual(replicaBlocked.objects.find((object) => object.id === 'replica'
 const brainFreezeWithMovement = setup('attack-2', 'brain-freeze');
 brainFreezeWithMovement.players.P1.movementRemaining = 2;
 const frozenWithMovement = defend(attack(brainFreezeWithMovement));
-assert.equal(frozenWithMovement.players.P1.movementRemaining, 1, 'Brain Freeze steals one unspent MOV from the attacker.');
-assert.equal(frozenWithMovement.players.P1.hexMovementPenalty, 1);
-assert.equal(frozenWithMovement.players.P2.brainFreezeMovementBonus, 1);
+assert.equal(frozenWithMovement.players.P1.movementRemaining, 2, 'Brain Freeze no longer steals unspent MOV.');
+assert.equal(frozenWithMovement.players.P1.hexMovementPenalty ?? 0, 0);
+assert.equal(frozenWithMovement.players.P2.brainFreezeMovementBonus ?? 0, 0);
 assert.equal(frozenWithMovement.players.P1.brainFreezeCombatBlocked, true);
 const afterFrozenAttackTurn = step(final(frozenWithMovement), { type: 'end-turn', playerId: 'P1' });
-assert.equal(afterFrozenAttackTurn.players.P2.brainFreezeMovementBonus, 1, 'The stolen MOV remains available for Wreckna\'s turn.');
+assert.equal(afterFrozenAttackTurn.players.P2.brainFreezeMovementBonus ?? 0, 0, 'Brain Freeze grants no movement bonus.');
 const afterWrecknaTurn = step(afterFrozenAttackTurn, { type: 'end-turn', playerId: 'P2' });
-assert.equal(afterWrecknaTurn.players.P2.brainFreezeMovementBonus, 0, 'Brain Freeze movement expires after Wreckna\'s turn.');
+assert.equal(afterWrecknaTurn.players.P2.brainFreezeMovementBonus ?? 0, 0, 'Brain Freeze grants no movement bonus on later turns.');
 const brainFreezeWithoutMovement = setup('attack-2', 'brain-freeze');
 brainFreezeWithoutMovement.players.P1.movementRemaining = 0;
 const frozenWithoutMovement = defend(attack(brainFreezeWithoutMovement));

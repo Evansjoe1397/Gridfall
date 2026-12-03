@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, cardDefinition, createHotseatTestState, isBurningSquare, modifySquare, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardDefinition, createHotseatTestState, isBurningCard, isBurningSquare, modifySquare, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
   const state = createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks');
@@ -35,7 +35,7 @@ function fight(state: GameState, value?: number, attackerCombat: string | null =
   return choices(state, attackerCombat, defenderCombat);
 }
 const acknowledge = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
-const burning = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.filter((card) => card.cardId === 'burning').length;
+const burning = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.filter(isBurningCard).length;
 const burn = (state: GameState, id: 'P1' | 'P2' = 'P2') => state.players[id].hand.push({ instanceId: `old-burning-${id}`, cardId: 'burning' });
 const card = cardDefinition({ instanceId: '', cardId: 'counterflame' });
 assert.equal(card.name, 'Counterflame'); assert.equal(card.kind, 'defend'); assert.equal(card.value, 2);
@@ -61,7 +61,7 @@ for (const stack of [false, true]) {
   state = setup(stack, 'dragon-claws'); burn(state); state = acknowledge(fight(state));
   assert.equal(burning(state), 2, 'Absorbed Burning plus one retaliation for pre-combat Damage.');
   state = setup(stack, 'hex'); state.players.P1.character = 'wreckna'; state = acknowledge(fight(state));
-  assert.equal(state.players.P2.hexMovementPenalty, 1); assert.equal(burning(state), 1, 'Actual MOV theft counts on a tie.');
+  assert.equal(state.players.P2.hexMovementPenalty ?? 0, 0); assert.equal(burning(state), 1, 'Hex applying Grave Chill counts as a negative effect on a tie.');
   state = setup(stack, 'displace'); state.players.P1.character = 'spectre'; state = acknowledge(fight(state));
   assert.deepEqual(state.players.P2.position, { x: 4, y: 1 }); assert.equal(burning(state), 1, 'Forced movement counts on a tie.');
   state = setup(stack, 'mana-barrage'); state.players.P1.character = 'magician'; state.players.P1.manaMode = 'consume';

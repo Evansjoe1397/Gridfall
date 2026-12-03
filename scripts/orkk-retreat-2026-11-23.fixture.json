@@ -1,0 +1,2578 @@
+[
+  {
+    "game": "1795456428486-scjzz67",
+    "event": 755,
+    "recorded": {
+      "type": "guard",
+      "playerId": "P2"
+    },
+    "observation": {
+      "state": {
+        "matchStartedAt": 1795456428344,
+        "boardSize": 8,
+        "turn": 8,
+        "activePlayerId": "P2",
+        "phase": "active",
+        "objects": [
+          {
+            "id": "nagrand-pillar-1",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-2",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-3",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-4",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-5",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-6",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-pillar-7",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-8",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-box-1",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 5,
+              "y": 0
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-4",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 6,
+              "y": 3
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-5",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 2,
+              "y": 1
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-6",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 7,
+              "y": 6
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-5-177",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 4,
+              "y": 4
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-7-182",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 3,
+              "y": 4
+            },
+            "respawnEligible": true
+          }
+        ],
+        "elevations": {
+          "D4": 1,
+          "D5": 1,
+          "E4": 1,
+          "E5": 1
+        },
+        "pendingAttack": null,
+        "combatReveal": null,
+        "dashCancellation": null,
+        "danceThrough": null,
+        "doubleJump": null,
+        "forceThrow": null,
+        "forcePull": null,
+        "arkaneArow": null,
+        "armDaWiz": null,
+        "preparation": null,
+        "arcaneMissle": null,
+        "chainLightning": null,
+        "magicHand": null,
+        "shizzle": null,
+        "mindTricks": null,
+        "forceDisarm": null,
+        "flurry": null,
+        "pendingManaChoice": null,
+        "winner": null,
+        "players": {
+          "P1": {
+            "id": "P1",
+            "name": "Merylin Pendragon",
+            "character": "merylin",
+            "hp": 12,
+            "maxHp": 20,
+            "moveRange": 2,
+            "attackRange": 1,
+            "position": {
+              "x": 5,
+              "y": 4
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 5,
+                "y": 7
+              },
+              "hp": 14,
+              "round": 8
+            },
+            "weaverHologramExpired": false,
+            "removedDeck": [
+              {
+                "instanceId": "P1-headache-176",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P2"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P1-151",
+                "cardId": "excalibur",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-181",
+                "cardId": "oracle",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-152",
+                "cardId": "sting",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-158",
+                "cardId": "windwalker-stance",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-153",
+                "cardId": "moonlight",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-155",
+                "cardId": "decisive-block",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P1-157",
+                "cardId": "kamelot-stance",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P1-159",
+                "cardId": "carian-stance",
+                "revealedToOpponent": true
+              },
+              null
+            ],
+            "actionsRemaining": 0,
+            "perkUsed": true,
+            "freeMoveUsed": true,
+            "movementRemaining": 0,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": true,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 0,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": true,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": true,
+            "matchStats": {
+              "squaresMoved": 14,
+              "attackDamage": 12,
+              "perkDamage": 0,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 12,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 17,
+              "objectsDestroyed": 1
+            },
+            "wrecknaInsideTombId": null,
+            "movementSpentThisTurn": 3,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "manaShieldUnusedBlock": 0,
+            "merylinSummonedDefenseBonus": 0,
+            "barbarianNextAttackHeadache": false,
+            "hand": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-0"
+              },
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-1"
+              }
+            ],
+            "deck": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-deck-0"
+              }
+            ],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          },
+          "P2": {
+            "id": "P2",
+            "name": "Da Orkk · Bot",
+            "character": "orkk",
+            "hp": 12,
+            "maxHp": 24,
+            "moveRange": 3,
+            "attackRange": 1,
+            "position": {
+              "x": 3,
+              "y": 6
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 4,
+                "y": 5
+              },
+              "hp": 12,
+              "round": 8
+            },
+            "weaverHologramExpired": false,
+            "removedDeck": [
+              {
+                "instanceId": "P2-headache-172",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-exhaust-178",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P2-161",
+                "cardId": "fistbolt",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-164",
+                "cardId": "da-blokk",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-180",
+                "cardId": "shield-bash",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-163",
+                "cardId": "chain-punchin",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-165",
+                "cardId": "double",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-170",
+                "cardId": "knee-blast",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P2-169",
+                "cardId": "encourage",
+                "revealedToOpponent": true
+              },
+              null,
+              {
+                "instanceId": "P2-167",
+                "cardId": "arkane-arow",
+                "revealedToOpponent": true
+              }
+            ],
+            "actionsRemaining": 1,
+            "perkUsed": false,
+            "freeMoveUsed": true,
+            "movementRemaining": 2,
+            "movedThisTurn": true,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": false,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 0,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": false,
+            "matchStats": {
+              "squaresMoved": 18,
+              "attackDamage": 6,
+              "perkDamage": 1,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 7,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 8,
+              "objectsDestroyed": 2
+            },
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "movementSpentThisTurn": 0,
+            "wrecknaInsideTombId": null,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "barbarianNextAttackHeadache": false,
+            "manaShieldUnusedBlock": 0,
+            "visualMovementCause": "voluntary",
+            "hand": [
+              {
+                "instanceId": "P2-162",
+                "cardId": "teef-strike",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P2-168",
+                "cardId": "arm-da-wiz",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-166",
+                "cardId": "arcane-shield",
+                "revealedToOpponent": false
+              }
+            ],
+            "deck": [],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          }
+        },
+        "roundFirstPlayerId": "P1",
+        "questPhases": {
+          "actionDamageByPlayer": {
+            "P2": 7,
+            "P1": 12
+          },
+          "usedQuestIds": [
+            "rabbit-run",
+            "the-spy"
+          ],
+          "currentQuest": {
+            "id": "the-spy",
+            "announcedRound": 6,
+            "endsAfterRound": 9,
+            "winners": [],
+            "progress": {}
+          },
+          "lastQuestWinners": [
+            "P2"
+          ],
+          "progression": {
+            "P1": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "frostmourne"
+            },
+            "P2": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "knee-blast"
+            }
+          },
+          "phaseReward": null,
+          "turnStartedOnHighGround": {},
+          "captureTheFlag": null,
+          "objectEffectsThisTurn": {},
+          "objectRespawns": [],
+          "hotPotato": null,
+          "lastQuestResult": {
+            "questId": "rabbit-run",
+            "winners": [
+              "P2"
+            ],
+            "turn": 6,
+            "activePlayerId": "P1"
+          }
+        },
+        "simultaneousCombatStack": true,
+        "guardianPerkActionSequence": 12,
+        "currentGuardianPerkActionId": null,
+        "queuedManaChoice": false,
+        "kamelotChanges": [
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 1,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 2,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 3,
+            "ready": true
+          }
+        ],
+        "frostmourne": null,
+        "log": [],
+        "spellProjectiles": [],
+        "objectPushAnimations": [],
+        "blessingAnimations": [],
+        "movementUndo": null,
+        "perkUndo": null
+      },
+      "playerId": "P2",
+      "hiddenAttack": false
+    }
+  },
+  {
+    "game": "1795456428486-scjzz67",
+    "event": 851,
+    "recorded": {
+      "type": "use-echo-perk",
+      "playerId": "P2",
+      "position": 2
+    },
+    "observation": {
+      "state": {
+        "matchStartedAt": 1795456428344,
+        "boardSize": 8,
+        "turn": 9,
+        "activePlayerId": "P2",
+        "phase": "active",
+        "objects": [
+          {
+            "id": "nagrand-pillar-1",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-2",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-3",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-4",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-5",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-6",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-pillar-7",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-8",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-box-1",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 5,
+              "y": 0
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-4",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 6,
+              "y": 3
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-5",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 2,
+              "y": 1
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-6",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 7,
+              "y": 6
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-5-177",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 4,
+              "y": 4
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-7-182",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 3,
+              "y": 4
+            },
+            "respawnEligible": true
+          }
+        ],
+        "elevations": {
+          "D4": 1,
+          "D5": 1,
+          "E4": 1,
+          "E5": 1
+        },
+        "pendingAttack": null,
+        "combatReveal": null,
+        "dashCancellation": null,
+        "danceThrough": null,
+        "doubleJump": null,
+        "forceThrow": null,
+        "forcePull": null,
+        "arkaneArow": null,
+        "armDaWiz": null,
+        "preparation": null,
+        "arcaneMissle": null,
+        "chainLightning": null,
+        "magicHand": null,
+        "shizzle": null,
+        "mindTricks": null,
+        "forceDisarm": null,
+        "flurry": null,
+        "pendingManaChoice": null,
+        "winner": null,
+        "players": {
+          "P1": {
+            "id": "P1",
+            "name": "Merylin Pendragon",
+            "character": "merylin",
+            "hp": 10,
+            "maxHp": 20,
+            "moveRange": 2,
+            "attackRange": 1,
+            "position": {
+              "x": 5,
+              "y": 4
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 5,
+                "y": 4
+              },
+              "hp": 12,
+              "round": 9
+            },
+            "weaverHologramExpired": true,
+            "removedDeck": [
+              {
+                "instanceId": "P1-headache-176",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P2"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P1-151",
+                "cardId": "excalibur",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-181",
+                "cardId": "oracle",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-152",
+                "cardId": "sting",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-158",
+                "cardId": "windwalker-stance",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-153",
+                "cardId": "moonlight",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-155",
+                "cardId": "decisive-block",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P1-159",
+                "cardId": "carian-stance",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P1-157",
+                "cardId": "kamelot-stance",
+                "revealedToOpponent": true
+              },
+              null
+            ],
+            "actionsRemaining": 1,
+            "perkUsed": true,
+            "freeMoveUsed": true,
+            "movementRemaining": 0,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": true,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 0,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": true,
+            "matchStats": {
+              "squaresMoved": 16,
+              "attackDamage": 20,
+              "perkDamage": 0,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 20,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 17,
+              "objectsDestroyed": 1
+            },
+            "wrecknaInsideTombId": null,
+            "movementSpentThisTurn": 2,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "manaShieldUnusedBlock": 0,
+            "merylinSummonedDefenseBonus": 0,
+            "barbarianNextAttackHeadache": false,
+            "hand": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-0"
+              },
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-1"
+              }
+            ],
+            "deck": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-deck-0"
+              }
+            ],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          },
+          "P2": {
+            "id": "P2",
+            "name": "Da Orkk · Bot",
+            "character": "orkk",
+            "hp": 4,
+            "maxHp": 24,
+            "moveRange": 3,
+            "attackRange": 1,
+            "position": {
+              "x": 3,
+              "y": 6
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 3,
+                "y": 6
+              },
+              "hp": 4,
+              "round": 9
+            },
+            "weaverHologramExpired": false,
+            "removedDeck": [
+              {
+                "instanceId": "P2-headache-172",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-exhaust-178",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P2-162",
+                "cardId": "teef-strike",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-166",
+                "cardId": "arcane-shield",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              null,
+              {
+                "instanceId": "P2-169",
+                "cardId": "encourage",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P2-167",
+                "cardId": "arkane-arow",
+                "revealedToOpponent": true
+              }
+            ],
+            "actionsRemaining": 2,
+            "perkUsed": false,
+            "freeMoveUsed": false,
+            "movementRemaining": 0,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": false,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 2,
+            "shieldEquipped": false,
+            "rageGainLocked": true,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": false,
+            "matchStats": {
+              "squaresMoved": 18,
+              "attackDamage": 6,
+              "perkDamage": 1,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 7,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 10,
+              "objectsDestroyed": 2
+            },
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "movementSpentThisTurn": 0,
+            "wrecknaInsideTombId": null,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "barbarianNextAttackHeadache": false,
+            "manaShieldUnusedBlock": 0,
+            "hand": [
+              {
+                "instanceId": "P2-168",
+                "cardId": "arm-da-wiz",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-170",
+                "cardId": "knee-blast",
+                "revealedToOpponent": false
+              }
+            ],
+            "deck": [
+              {
+                "instanceId": "P2-163",
+                "cardId": "chain-punchin",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-164",
+                "cardId": "da-blokk",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-165",
+                "cardId": "double",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-exhaust-184",
+                "cardId": "exhaust",
+                "revealedToOpponent": false,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-161",
+                "cardId": "fistbolt",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-180",
+                "cardId": "shield-bash",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-exhaust-183",
+                "cardId": "exhaust",
+                "revealedToOpponent": false,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "knownTopCardId": "exhaust",
+            "knownTopCardIds": [
+              "exhaust"
+            ]
+          }
+        },
+        "roundFirstPlayerId": "P1",
+        "questPhases": {
+          "actionDamageByPlayer": {
+            "P2": 7,
+            "P1": 20
+          },
+          "usedQuestIds": [
+            "rabbit-run",
+            "the-spy"
+          ],
+          "currentQuest": {
+            "id": "the-spy",
+            "announcedRound": 6,
+            "endsAfterRound": 9,
+            "winners": [],
+            "progress": {}
+          },
+          "lastQuestWinners": [
+            "P2"
+          ],
+          "progression": {
+            "P1": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "frostmourne"
+            },
+            "P2": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "knee-blast"
+            }
+          },
+          "phaseReward": null,
+          "turnStartedOnHighGround": {},
+          "captureTheFlag": null,
+          "objectEffectsThisTurn": {},
+          "objectRespawns": [],
+          "hotPotato": null,
+          "lastQuestResult": {
+            "questId": "rabbit-run",
+            "winners": [
+              "P2"
+            ],
+            "turn": 6,
+            "activePlayerId": "P1"
+          }
+        },
+        "simultaneousCombatStack": true,
+        "guardianPerkActionSequence": 13,
+        "currentGuardianPerkActionId": null,
+        "queuedManaChoice": false,
+        "kamelotChanges": [
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 1,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 2,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 3,
+            "ready": true
+          }
+        ],
+        "frostmourne": null,
+        "log": [],
+        "spellProjectiles": [],
+        "objectPushAnimations": [],
+        "blessingAnimations": [],
+        "movementUndo": null,
+        "perkUndo": null
+      },
+      "playerId": "P2",
+      "hiddenAttack": false
+    }
+  },
+  {
+    "game": "1795456428486-scjzz67",
+    "event": 861,
+    "recorded": {
+      "type": "guard",
+      "playerId": "P2"
+    },
+    "observation": {
+      "state": {
+        "matchStartedAt": 1795456428344,
+        "boardSize": 8,
+        "turn": 9,
+        "activePlayerId": "P2",
+        "phase": "active",
+        "objects": [
+          {
+            "id": "nagrand-pillar-1",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-2",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-3",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-4",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-5",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-6",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-pillar-7",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-8",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-box-1",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 5,
+              "y": 0
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-4",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 6,
+              "y": 3
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-5",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 2,
+              "y": 1
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-6",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 7,
+              "y": 6
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-5-177",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 4,
+              "y": 4
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-7-182",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 3,
+              "y": 4
+            },
+            "respawnEligible": true
+          }
+        ],
+        "elevations": {
+          "D4": 1,
+          "D5": 1,
+          "E4": 1,
+          "E5": 1
+        },
+        "pendingAttack": null,
+        "combatReveal": null,
+        "dashCancellation": null,
+        "danceThrough": null,
+        "doubleJump": null,
+        "forceThrow": null,
+        "forcePull": null,
+        "arkaneArow": null,
+        "armDaWiz": null,
+        "preparation": null,
+        "arcaneMissle": null,
+        "chainLightning": null,
+        "magicHand": null,
+        "shizzle": null,
+        "mindTricks": null,
+        "forceDisarm": null,
+        "flurry": null,
+        "pendingManaChoice": null,
+        "winner": null,
+        "players": {
+          "P1": {
+            "id": "P1",
+            "name": "Merylin Pendragon",
+            "character": "merylin",
+            "hp": 10,
+            "maxHp": 20,
+            "moveRange": 2,
+            "attackRange": 1,
+            "position": {
+              "x": 5,
+              "y": 4
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 5,
+                "y": 4
+              },
+              "hp": 12,
+              "round": 9
+            },
+            "weaverHologramExpired": true,
+            "removedDeck": [
+              {
+                "instanceId": "P1-headache-176",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P2"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P1-151",
+                "cardId": "excalibur",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-181",
+                "cardId": "oracle",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-152",
+                "cardId": "sting",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-158",
+                "cardId": "windwalker-stance",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-153",
+                "cardId": "moonlight",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-155",
+                "cardId": "decisive-block",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P1-159",
+                "cardId": "carian-stance",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P1-157",
+                "cardId": "kamelot-stance",
+                "revealedToOpponent": true
+              },
+              null
+            ],
+            "actionsRemaining": 1,
+            "perkUsed": true,
+            "freeMoveUsed": true,
+            "movementRemaining": 0,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": true,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 0,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": true,
+            "matchStats": {
+              "squaresMoved": 16,
+              "attackDamage": 20,
+              "perkDamage": 0,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 20,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 17,
+              "objectsDestroyed": 1
+            },
+            "wrecknaInsideTombId": null,
+            "movementSpentThisTurn": 2,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "manaShieldUnusedBlock": 0,
+            "merylinSummonedDefenseBonus": 0,
+            "barbarianNextAttackHeadache": false,
+            "hand": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-0"
+              },
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-1"
+              }
+            ],
+            "deck": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-deck-0"
+              }
+            ],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          },
+          "P2": {
+            "id": "P2",
+            "name": "Da Orkk · Bot",
+            "character": "orkk",
+            "hp": 4,
+            "maxHp": 24,
+            "moveRange": 3,
+            "attackRange": 1,
+            "position": {
+              "x": 3,
+              "y": 6
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 3,
+                "y": 6
+              },
+              "hp": 4,
+              "round": 9
+            },
+            "weaverHologramExpired": false,
+            "removedDeck": [
+              {
+                "instanceId": "P2-headache-172",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-exhaust-178",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P2-162",
+                "cardId": "teef-strike",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-166",
+                "cardId": "arcane-shield",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P2-169",
+                "cardId": "encourage",
+                "revealedToOpponent": true
+              },
+              null,
+              {
+                "instanceId": "P2-167",
+                "cardId": "arkane-arow",
+                "revealedToOpponent": true
+              }
+            ],
+            "actionsRemaining": 1,
+            "perkUsed": true,
+            "freeMoveUsed": true,
+            "movementRemaining": 3,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": false,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 3,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": false,
+            "matchStats": {
+              "squaresMoved": 18,
+              "attackDamage": 6,
+              "perkDamage": 1,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 7,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 10,
+              "objectsDestroyed": 2
+            },
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "movementSpentThisTurn": 0,
+            "wrecknaInsideTombId": null,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "barbarianNextAttackHeadache": false,
+            "manaShieldUnusedBlock": 0,
+            "hand": [
+              {
+                "instanceId": "P2-168",
+                "cardId": "arm-da-wiz",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-170",
+                "cardId": "knee-blast",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-exhaust-184",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-exhaust-183",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "deck": [
+              {
+                "instanceId": "P2-163",
+                "cardId": "chain-punchin",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-164",
+                "cardId": "da-blokk",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-165",
+                "cardId": "double",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-161",
+                "cardId": "fistbolt",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-180",
+                "cardId": "shield-bash",
+                "revealedToOpponent": false
+              }
+            ],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          }
+        },
+        "roundFirstPlayerId": "P1",
+        "questPhases": {
+          "actionDamageByPlayer": {
+            "P2": 7,
+            "P1": 20
+          },
+          "usedQuestIds": [
+            "rabbit-run",
+            "the-spy"
+          ],
+          "currentQuest": {
+            "id": "the-spy",
+            "announcedRound": 6,
+            "endsAfterRound": 9,
+            "winners": [],
+            "progress": {}
+          },
+          "lastQuestWinners": [
+            "P2"
+          ],
+          "progression": {
+            "P1": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "frostmourne"
+            },
+            "P2": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "knee-blast"
+            }
+          },
+          "phaseReward": null,
+          "turnStartedOnHighGround": {},
+          "captureTheFlag": null,
+          "objectEffectsThisTurn": {},
+          "objectRespawns": [],
+          "hotPotato": null,
+          "lastQuestResult": {
+            "questId": "rabbit-run",
+            "winners": [
+              "P2"
+            ],
+            "turn": 6,
+            "activePlayerId": "P1"
+          }
+        },
+        "simultaneousCombatStack": true,
+        "guardianPerkActionSequence": 14,
+        "currentGuardianPerkActionId": 14,
+        "queuedManaChoice": false,
+        "kamelotChanges": [
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 1,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 2,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 3,
+            "ready": true
+          }
+        ],
+        "frostmourne": null,
+        "log": [],
+        "spellProjectiles": [],
+        "objectPushAnimations": [],
+        "blessingAnimations": [],
+        "movementUndo": null,
+        "perkUndo": null
+      },
+      "playerId": "P2",
+      "hiddenAttack": false
+    }
+  },
+  {
+    "game": "1795456428486-scjzz67",
+    "event": 925,
+    "recorded": {
+      "type": "guard",
+      "playerId": "P2"
+    },
+    "observation": {
+      "state": {
+        "matchStartedAt": 1795456428344,
+        "boardSize": 8,
+        "turn": 10,
+        "activePlayerId": "P2",
+        "phase": "active",
+        "objects": [
+          {
+            "id": "nagrand-pillar-1",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-2",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 1,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-3",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 0
+            }
+          },
+          {
+            "id": "nagrand-pillar-4",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 8,
+              "y": 7
+            }
+          },
+          {
+            "id": "nagrand-pillar-5",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-6",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 3,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-pillar-7",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 2
+            }
+          },
+          {
+            "id": "nagrand-pillar-8",
+            "name": "Pillar - Nagrand",
+            "kind": "wall-pillar",
+            "hp": 999,
+            "maxHp": 999,
+            "position": {
+              "x": 6,
+              "y": 5
+            }
+          },
+          {
+            "id": "nagrand-box-1",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 5,
+              "y": 0
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-4",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 6,
+              "y": 3
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-5",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 2,
+              "y": 1
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "nagrand-box-6",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 7,
+              "y": 6
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-5-177",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 4,
+              "y": 4
+            },
+            "respawnEligible": true
+          },
+          {
+            "id": "respawn-box-7-182",
+            "name": "Wooden Box",
+            "kind": "wooden-box",
+            "hp": 3,
+            "maxHp": 3,
+            "position": {
+              "x": 3,
+              "y": 4
+            },
+            "respawnEligible": true
+          }
+        ],
+        "elevations": {
+          "D4": 1,
+          "D5": 1,
+          "E4": 1,
+          "E5": 1
+        },
+        "pendingAttack": null,
+        "combatReveal": null,
+        "dashCancellation": null,
+        "danceThrough": null,
+        "doubleJump": null,
+        "forceThrow": null,
+        "forcePull": null,
+        "arkaneArow": null,
+        "armDaWiz": null,
+        "preparation": null,
+        "arcaneMissle": null,
+        "chainLightning": null,
+        "magicHand": null,
+        "shizzle": null,
+        "mindTricks": null,
+        "forceDisarm": null,
+        "flurry": null,
+        "pendingManaChoice": null,
+        "winner": null,
+        "players": {
+          "P1": {
+            "id": "P1",
+            "name": "Merylin Pendragon",
+            "character": "merylin",
+            "hp": 10,
+            "maxHp": 20,
+            "moveRange": 2,
+            "attackRange": 1,
+            "position": {
+              "x": 5,
+              "y": 4
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 5,
+                "y": 4
+              },
+              "hp": 10,
+              "round": 10
+            },
+            "weaverHologramExpired": true,
+            "removedDeck": [
+              {
+                "instanceId": "P1-headache-176",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P2"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P1-151",
+                "cardId": "excalibur",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-181",
+                "cardId": "oracle",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-152",
+                "cardId": "sting",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-158",
+                "cardId": "windwalker-stance",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-153",
+                "cardId": "moonlight",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P1-155",
+                "cardId": "decisive-block",
+                "revealedToOpponent": false
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P1-157",
+                "cardId": "kamelot-stance",
+                "revealedToOpponent": true
+              },
+              {
+                "instanceId": "P1-159",
+                "cardId": "carian-stance",
+                "revealedToOpponent": true
+              },
+              null
+            ],
+            "actionsRemaining": 0,
+            "perkUsed": true,
+            "freeMoveUsed": true,
+            "movementRemaining": 0,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": true,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 0,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": true,
+            "matchStats": {
+              "squaresMoved": 18,
+              "attackDamage": 22,
+              "perkDamage": 0,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 22,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 17,
+              "objectsDestroyed": 1
+            },
+            "wrecknaInsideTombId": null,
+            "movementSpentThisTurn": 2,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "manaShieldUnusedBlock": 0,
+            "merylinSummonedDefenseBonus": 0,
+            "barbarianNextAttackHeadache": false,
+            "hand": [
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-0"
+              },
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-1"
+              },
+              {
+                "cardId": "attack-2",
+                "instanceId": "unknown-P1-2"
+              }
+            ],
+            "deck": [],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          },
+          "P2": {
+            "id": "P2",
+            "name": "Da Orkk · Bot",
+            "character": "orkk",
+            "hp": 2,
+            "maxHp": 24,
+            "moveRange": 3,
+            "attackRange": 1,
+            "position": {
+              "x": 3,
+              "y": 6
+            },
+            "turnStartRecord": {
+              "position": {
+                "x": 3,
+                "y": 6
+              },
+              "hp": 2,
+              "round": 10
+            },
+            "weaverHologramExpired": false,
+            "removedDeck": [
+              {
+                "instanceId": "P2-headache-172",
+                "cardId": "headache",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-exhaust-178",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "weaverRemovedAtLastChoice": 0,
+            "discard": [
+              {
+                "instanceId": "P2-162",
+                "cardId": "teef-strike",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-166",
+                "cardId": "arcane-shield",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-exhaust-184",
+                "cardId": "exhaust",
+                "revealedToOpponent": false,
+                "sourcePlayerId": "P1"
+              }
+            ],
+            "spellEcho": [
+              {
+                "instanceId": "P2-169",
+                "cardId": "encourage",
+                "revealedToOpponent": true
+              },
+              null,
+              {
+                "instanceId": "P2-167",
+                "cardId": "arkane-arow",
+                "revealedToOpponent": true
+              }
+            ],
+            "actionsRemaining": 2,
+            "perkUsed": false,
+            "freeMoveUsed": true,
+            "movementRemaining": 3,
+            "movedThisTurn": false,
+            "lightsaberBuff": false,
+            "lightsaberStacks": 0,
+            "lightsaberMovementProtection": false,
+            "highgroundAdvantageBuff": false,
+            "pinnedStacks": 0,
+            "pinnedGainedThisTurn": 0,
+            "turnEndPinnedRemoved": false,
+            "swiftformMoveBonus": 0,
+            "grimoireMoveBonus": 0,
+            "swiftformCanPassEnemies": false,
+            "swiftformPinsPassedEnemies": false,
+            "swiftformLightsaberAtTurnEnd": false,
+            "swiftformEnemyUnderfoot": null,
+            "swiftformPinnedEnemyIds": [],
+            "movementAnnulledByBlessedSwiftness": false,
+            "rageStacks": 3,
+            "shieldEquipped": false,
+            "rageGainLocked": false,
+            "doubleRageUntilEnemyTurnEnd": false,
+            "manaPoints": 0,
+            "manaMode": "generate",
+            "manaConsumeEventId": null,
+            "arcaneBoltAttackBonus": 0,
+            "damagedDuringEnemyTurn": false,
+            "spiritForm": false,
+            "spiritEnemyUnderfoot": null,
+            "spiritObjectUnderfoot": null,
+            "spiritSiphonedEnemyIds": [],
+            "spiritSiphonedMovement": 0,
+            "johnCumulativeMovementRemaining": 0,
+            "spiritMovementDepleted": false,
+            "spiritMovementSpentThisTurn": false,
+            "stoicShell": false,
+            "stoicShellStacks": 0,
+            "queuedBlessingCardIds": [],
+            "stoicShellHealedTurn": null,
+            "stoicShellHealEventId": null,
+            "stoicShellHealAmount": 0,
+            "spectreAttackBonus": 0,
+            "spectreAphoticShieldRemaining": 0,
+            "spectreAphoticAttackBonus": 0,
+            "spectreAccumulateStored": 0,
+            "spectreAccumulateActive": 0,
+            "spectreShadowMoveBonus": 0,
+            "spectreShadowDefensePenalty": 0,
+            "spectreOnBoxId": null,
+            "merylinSummonActive": false,
+            "matchStats": {
+              "squaresMoved": 18,
+              "attackDamage": 6,
+              "perkDamage": 1,
+              "defensiveRetaliationDamage": 0,
+              "totalDamage": 7,
+              "hitPointsHealed": 0,
+              "combatDamageBlocked": 10,
+              "objectsDestroyed": 2
+            },
+            "panicAnimationSourceIds": [],
+            "pyroChargesGainedThisTurn": 0,
+            "spellsingerExtraPerkUses": 0,
+            "spellsingerExtraAttacks": 0,
+            "movementSpentThisTurn": 0,
+            "wrecknaInsideTombId": null,
+            "onceUponRangeBonus": 0,
+            "evocationRangeBonus": 0,
+            "decayMovementBonus": 0,
+            "windwalkerActive": false,
+            "windwalkerMoveBonus": 0,
+            "windwalkerUnrestrictedMovement": false,
+            "barbarianNextAttackHeadache": false,
+            "manaShieldUnusedBlock": 0,
+            "hand": [
+              {
+                "instanceId": "P2-168",
+                "cardId": "arm-da-wiz",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-170",
+                "cardId": "knee-blast",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-exhaust-183",
+                "cardId": "exhaust",
+                "revealedToOpponent": true,
+                "sourcePlayerId": "P1"
+              },
+              {
+                "instanceId": "P2-165",
+                "cardId": "double",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-186",
+                "cardId": "weak-feint",
+                "revealedToOpponent": false,
+                "oneTimeCopy": false
+              },
+              {
+                "instanceId": "P2-180",
+                "cardId": "shield-bash",
+                "revealedToOpponent": false
+              }
+            ],
+            "deck": [
+              {
+                "instanceId": "P2-163",
+                "cardId": "chain-punchin",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-164",
+                "cardId": "da-blokk",
+                "revealedToOpponent": false
+              },
+              {
+                "instanceId": "P2-161",
+                "cardId": "fistbolt",
+                "revealedToOpponent": false
+              }
+            ],
+            "knownTopCardId": null,
+            "knownTopCardIds": []
+          }
+        },
+        "roundFirstPlayerId": "P1",
+        "questPhases": {
+          "actionDamageByPlayer": {
+            "P2": 7,
+            "P1": 22
+          },
+          "usedQuestIds": [
+            "rabbit-run",
+            "the-spy"
+          ],
+          "currentQuest": null,
+          "lastQuestWinners": [
+            "P1",
+            "P2"
+          ],
+          "progression": {
+            "P1": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "frostmourne"
+            },
+            "P2": {
+              "initialFocus": "attack",
+              "chosenFocusCard": "knee-blast"
+            }
+          },
+          "phaseReward": null,
+          "turnStartedOnHighGround": {},
+          "captureTheFlag": null,
+          "objectEffectsThisTurn": {},
+          "objectRespawns": [],
+          "hotPotato": null,
+          "lastQuestResult": {
+            "questId": "the-spy",
+            "winners": [
+              "P1",
+              "P2"
+            ],
+            "turn": 10,
+            "activePlayerId": "P1"
+          }
+        },
+        "simultaneousCombatStack": true,
+        "guardianPerkActionSequence": 15,
+        "currentGuardianPerkActionId": null,
+        "queuedManaChoice": false,
+        "kamelotChanges": [
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 2,
+            "ready": true
+          },
+          {
+            "label": "E8",
+            "ownerId": "P1",
+            "value": 3,
+            "ready": true
+          },
+          {
+            "label": "E5",
+            "ownerId": "P1",
+            "value": 1,
+            "ready": true
+          }
+        ],
+        "frostmourne": null,
+        "log": [],
+        "spellProjectiles": [],
+        "objectPushAnimations": [],
+        "blessingAnimations": [],
+        "movementUndo": null,
+        "perkUndo": null
+      },
+      "playerId": "P2",
+      "hiddenAttack": false
+    }
+  }
+]

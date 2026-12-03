@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { applyCommand, cardDefinition, createHotseatTestState, effectiveMoveRange, isBurningSquare, modifySquare, movementCost, summonLens, type GameCommand, type GameState } from '../shared/game.ts';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import { applyCommand, cardDefinition, createHotseatTestState, effectiveMoveRange, isBurningCard, isBurningSquare, modifySquare, movementCost, summonLens, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (x: number, y = 1) => ({ x, y });
 function setup(): GameState {
@@ -38,11 +41,11 @@ for (const level of [1, 2, 3] as const) {
   assert.equal(state.players.P1.fyrestarterBurningProtection ?? false, level >= 2);
   assert.equal(applyCommand(state, { type: 'fyrestarter-dash', playerId: 'P2', use: true }).ok, false);
   state = choose(state, false); assert.equal(state.phase, 'active'); assert.equal(state.players.P1.fyrestarter, undefined);
-  assert.equal(state.players.P1.pyroCharges, 1); assert.ok(state.players.P1.hand.some((card) => card.cardId === 'burning'), 'Declining keeps absorption without paying Dash.');
+  assert.equal(state.players.P1.pyroCharges, 1); assert.ok(state.players.P1.hand.some(isBurningCard), 'Declining keeps absorption without paying Dash.');
 
   state = setup(); ignite(state); state = choose(use(state, level), true);
   assert.equal(state.phase, 'active'); assert.equal(state.activePlayerId, 'P1');
-  assert.equal(state.players.P1.hp, level >= 2 ? 11 : 10);
+  assert.equal(state.players.P1.hp, 11, 'The gained Charge resists one absorbed Burning.');
   assert.equal(state.players.P1.movementRemaining, 3, 'Normal Dash MOV + 1 Burning bonus; Charge is not spent.');
   assert.equal(state.players.P1.pyroCharges, 1); assert.equal(state.players.P1.fyrestarter?.ignorePenalties, true);
   assert.ok(!state.players.P1.discard.some((card) => card.cardId === 'burning'));
@@ -62,11 +65,37 @@ state = step(state, { type: 'cancel-dash', playerId: 'P1' }); assert.equal(state
 state = setup(); state.players.P1.hand = [{ instanceId: 'perk', cardId: 'fyrestarter' }]; state = use(state, 1);
 assert.equal(applyCommand(state, { type: 'fyrestarter-dash', playerId: 'P1', use: true }).ok, false); state = choose(state, false);
 
-// No Charges preserves the ordinary random Burning Dash gate, but never ends the turn.
-state = setup(); burning(state); state = choose(use(state, 1), true);
-assert.equal(state.activePlayerId, 'P1'); assert.equal(state.phase, 'active'); assert.equal(state.players.P1.fyrestarter, undefined);
-assert.ok(state.players.P1.removedDeck?.some((card) => card.cardId === 'burning'));
-assert.equal(state.players.P1.pyroCharges ?? 0, 0);
+// This Perk always waits for explicit consent and gives manual route control,
+// including zero/missing Charges and a blocked Trait. Bonus MOV keeps its gate.
+for (const level of [1, 2, 3] as const) for (const charges of [undefined, 0, 1, 2]) for (const blocked of [false, true]) {
+  state = setup(); burning(state); state.players.P1.pyroCharges = charges; state.players.P1.traitBlocked = blocked;
+  state = use(state, level);
+  assert.equal(state.phase, 'choosing-fyrestarter-dash'); assert.deepEqual(state.players.P1.position, cell(2));
+  assert.equal(state.players.P1.movementRemaining, 0); assert.equal(state.players.P1.hp, 10);
+  assert.ok(state.players.P1.hand.some(card => card.cardId === 'burning'), 'Using the Perk alone never pays or begins Dash.');
+  const skipped = choose(state, false);
+  assert.equal(skipped.phase, 'active'); assert.equal(skipped.players.P1.fyrestarter, undefined);
+  assert.deepEqual(skipped.players.P1.position, cell(2)); assert.equal(skipped.players.P1.hp, 10);
+  assert.ok(skipped.players.P1.hand.some(card => card.cardId === 'burning'));
+  state = choose(state, true);
+  const movement = !blocked && (charges ?? 0) > 0 ? 3 : 2;
+  assert.equal(state.phase, 'active'); assert.equal(state.activePlayerId, 'P1');
+  assert.equal(state.players.P1.fyrestarter?.stage, 'active'); assert.deepEqual(state.players.P1.position, cell(2), 'No automatic random movement after accepting Dash.');
+  assert.equal(state.players.P1.movementRemaining, movement); assert.equal(state.players.P1.pyroCharges, charges);
+  assert.equal(state.players.P1.hp, level >= 2 || !blocked && (charges ?? 0) > 0 ? 10 : 9);
+  assert.ok(state.players.P1.removedDeck?.some(card => card.cardId === 'burning'));
+  state = move(state, 4); assert.deepEqual(state.players.P1.position, cell(4)); assert.equal(state.activePlayerId, 'P1');
+  state = step(state, { type: 'cancel-movement', playerId: 'P1' });
+  assert.deepEqual(state.players.P1.position, cell(2)); assert.equal(state.players.P1.movementRemaining, movement);
+  assert.ok(!state.players.P1.hand.some(card => card.cardId === 'burning'), 'Movement undo never refunds Burning payment.');
+}
+
+// Absorption can trigger a discharge and leave zero Charges before the offer.
+state = setup(); state.players.P1.pyroCharges = 2; ignite(state); state = use(state, 1);
+assert.equal(state.players.P1.pyroCharges, 0); assert.equal(state.phase, 'choosing-fyrestarter-dash');
+assert.deepEqual(state.players.P1.position, cell(2)); state = choose(state, true);
+assert.equal(state.players.P1.fyrestarter?.stage, 'active'); assert.equal(state.players.P1.movementRemaining, 2);
+state = move(state, 4); assert.deepEqual(state.players.P1.position, cell(4)); assert.equal(state.activePlayerId, 'P1');
 
 // Burning payment ignores stat penalties, Panic and water MOV surcharge only for this Dash.
 state = setup(); ignite(state); state.players.P1.hexMovementPenalty = 3; state.players.P1.spiritSiphonedMovement = 2;
@@ -131,4 +160,21 @@ state = step(state, { type: 'undo-last-action', playerId: 'P1' }); assert.equal(
 assert.equal(state.players.P1.fyrestarterBurningProtection, undefined); assert.equal(fireCount(state), 1);
 state = setup(); state.players.P1.traitBlocked = true; ignite(state); state = use(state, 3);
 assert.equal(state.players.P1.pyroCharges ?? 0, 0); state = choose(state, false); assert.equal(state.players.P1.fyrestarterBurningProtection, true, 'Card effects remain enabled when absorption Trait is blocked.');
-console.log('Fyrestarter checks passed: levels, absorption/optional Dash, costs, Charge control, movement immunity, action interruption, trail cap, Burning protection/expiry, cancellation and undo.');
+// Execute the real choice renderer with DOM fakes: rendering cannot consent to
+// Dash, and each button submits only the explicit choice made by the player.
+const mainSource = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const parsed = ts.createSourceFile('main.ts', mainSource, ts.ScriptTarget.Latest, true);
+const renderer = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'renderFlurryModal');
+assert.ok(renderer);
+const callbacks = new Map<string, () => void>(), submitted: GameCommand[] = [];
+const modal = { innerHTML: '', classList: { toggle() {} }, querySelector: (id: string) => ({ addEventListener: (_type: string, callback: () => void) => callbacks.set(id, callback) }) };
+state = setup(); burning(state); state = use(state, 1);
+const context: Record<string, any> = { gameState: state, byId: () => modal, canLocalAct: () => true, cardDefinition, isBurningCard,
+  dispatch: (command: GameCommand) => submitted.push(command) };
+runInNewContext(ts.transpile(renderer.getText(parsed), { target: ts.ScriptTarget.ES2022 }), context);
+context.renderFlurryModal(); assert.equal(submitted.length, 0);
+callbacks.get('#fyrestarterSkip')!(); assert.deepEqual(JSON.parse(JSON.stringify(submitted.pop())), { type: 'fyrestarter-dash', playerId: 'P1', use: false });
+callbacks.get('#fyrestarterDash')!(); assert.deepEqual(JSON.parse(JSON.stringify(submitted.pop())), { type: 'fyrestarter-dash', playerId: 'P1', use: true });
+context.canLocalAct = () => false; callbacks.clear(); context.renderFlurryModal();
+assert.equal(callbacks.size, 0); assert.equal(modal.innerHTML, '', 'Other seats cannot accept the offer.');
+console.log('Fyrestarter checks passed: explicit rules/UI opt-in, all levels/Charges/blocked-Trait manual routes, post-discharge control, costs/bonus gates, movement immunity, interruption, trail cap, protection/expiry, cancellation and undo.');

@@ -1,57 +1,11 @@
-import { DebugRecorder, projectDebugState, diffDebugValues, type DebugValue } from '../shared/debug-recording';
-
-export const DEBUG_DUMP_LIMIT_BYTES = 5 * 1024 * 1024;
+import { DebugRecorder, projectDebugState, diffDebugValues, type DebugValue } from '../shared/debug-recording.ts';
+import { buildDebugBundle, type IndexEntry, type ServerResult } from '../shared/debug-bundle.ts';
+import { botParticipants, retainedBotGames, type BotGameHistory } from '../shared/bot-game-history.ts';
+import { BotHistoryWriter, uploadBotHistory } from './bot-game-history.ts';
+export { buildDebugBundle, DEBUG_DUMP_LIMIT_BYTES } from '../shared/debug-bundle.ts';
 const CLIENT_BYTES = 2 * 1024 * 1024;
 const SERVER_BYTES = 2 * 1024 * 1024;
-const encoder = new TextEncoder();
-const byteSize = (text: string) => encoder.encode(text).length;
-type IndexEntry = { source: string; n: number; k: string; t: number };
-type ServerResult = { status: string; text?: string; error?: string };
-
-/** A separate state appendix is expendable; chronological gameplay must never be cut silently. */
-export function buildDebugBundle(client: string, summary: unknown, server: ServerResult, state: unknown,
-  index: IndexEntry[] = [], limitBytes = DEBUG_DUMP_LIMIT_BYTES): string {
-  const omitted: string[] = [];
-  let serverSummary: Record<string, unknown> | undefined;
-  const allIndex = [...index];
-  if (server.text) {
-    try {
-      const headerLine = server.text.slice(0, server.text.indexOf('\n'));
-      serverSummary = JSON.parse(headerLine);
-      for (const line of server.text.split('\n')) {
-        if (allIndex.length >= 512) break;
-        if (!/"k":"[^"]*(?:error|issue|drop|reconnect|leave|left|failed|rejected)/.test(line)) continue;
-        const event = JSON.parse(line);
-        if (typeof event.n === 'number') allIndex.push({ source: 'server', n: event.n, k: event.k, t: event.t });
-      }
-    } catch { serverSummary = { incomplete: true, error: 'Invalid server recording header' }; }
-  }
-  const header = JSON.stringify({ k: 'dump', version: 1, exportedAt: new Date().toISOString(),
-    limitBytes, client: summary, server: { status: server.status, summary: serverSummary ? { incomplete: serverSummary.incomplete, events: serverSummary.events, dropped: serverSummary.dropped } : undefined,
-      ...(server.error ? { error: server.error } : {}) },
-    index: allIndex, reading: 'Read the index first, then each source timeline sequentially. Client/server clocks are relative to their own recording starts; network.debug-meta correlates authoritative revisions. State appendix is current at export request. performance.sample.delta changes use the same JSON Pointer/splice format as state.delta.' }) + '\n';
-  const reserve = 4096;
-  let text = header;
-  const addSection = (source: string, content: string) => {
-    const section = JSON.stringify({ k: 'section', source }) + '\n' + content;
-    if (byteSize(text) + byteSize(section) > limitBytes - reserve) { omitted.push(source); return; }
-    text += section;
-  };
-  addSection('client', client);
-  if (server.text) addSection('server', server.text);
-  else if (server.status !== 'offline') omitted.push('server');
-  const stateLine = JSON.stringify({ k: 'current-state', d: projectDebugState(state) }) + '\n';
-  if (byteSize(text) + byteSize(stateLine) <= limitBytes - reserve) text += stateLine;
-  else omitted.push('current-state');
-  const clientIncomplete = !!(summary && typeof summary === 'object' && 'incomplete' in summary && summary.incomplete);
-  const intentionalGaps = !!(summary && typeof summary === 'object' && 'intentionalGaps' in summary && summary.intentionalGaps);
-  text += JSON.stringify({ k: 'dump.end', incomplete: clientIncomplete || intentionalGaps || !!serverSummary?.incomplete || omitted.length > 0,
-    omitted, note: 'Missing server diagnostics are expected for offline games. Recorder headers/footers declare dropped telemetry and any incomplete gameplay prefix.' }) + '\n';
-  // Protect callers supplying an unexpectedly huge header or malicious peer metadata.
-  if (byteSize(text) > limitBytes) return JSON.stringify({ k: 'dump', version: 1, limitBytes }) + '\n' +
-    JSON.stringify({ k: 'dump.end', incomplete: true, omitted: ['client', 'server', 'current-state'], error: 'Export envelope exceeds size limit' }) + '\n';
-  return text;
-}
+const byteSize = (text: string) => new TextEncoder().encode(text).length;
 
 /** Strict bounds prevent an export response allocating arbitrary client memory. */
 export class DebugChunkCollector {
@@ -76,7 +30,7 @@ export class DebugChunkCollector {
   }
 }
 
-type SavedSession = { id: string; tabId: string; startedAt: number; header: string; summary: ReturnType<DebugRecorder['snapshot']>; chunks: number };
+type SavedSession = { id: string; tabId: string; startedAt: number; header: string; summary: ReturnType<DebugRecorder['snapshot']> & { intentionalGaps?: number; paused?: boolean }; chunks: number; botHistory?: BotGameHistory };
 type SavedChunk = { session: string; number: number; text: string };
 function request<T>(value: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result); value.onerror = () => reject(value.error); });
@@ -121,6 +75,8 @@ export class BrowserDebugRecorder {
   private storage: Promise<IDBDatabase> | undefined;
   private persistence = Promise.resolve();
   private storageStatus = 'starting';
+  private botWriter: BotHistoryWriter | undefined;
+  private botRetries: BotHistoryWriter[] = [];
   private lastFrame: number | undefined;
   private frameCount = 0;
   private frameTotal = 0;
@@ -160,6 +116,16 @@ export class BrowserDebugRecorder {
       const sessions = await request<SavedSession[]>(transaction.objectStore('sessions').getAll());
       if (!this.session) this.previous = sessions.filter((entry) => entry.tabId === this.tabId).sort((a, b) => b.startedAt - a.startedAt)[0];
       this.storageStatus = 'available (saved every 5s)';
+      // Recovery uses the same persisted chunks, including completed games not yet
+      // acknowledged by the local archive before a reload or connection failure.
+      for (const saved of sessions.filter(entry => entry.botHistory)) {
+        const read = db.transaction('chunks', 'readonly');
+        const chunks = await request<SavedChunk[]>(read.objectStore('chunks').index('session').getAll(IDBKeyRange.only(saved.id)));
+        void uploadBotHistory({ id: saved.id, header: saved.header, summary: { ...saved.summary,
+          ...(saved.botHistory!.status === 'playing' ? { incomplete: true, recovery: true } : {}) },
+          lines: chunks.sort((a, b) => a.number - b.number).flatMap(chunk => chunk.text.trim().split('\n').filter(Boolean)),
+          after: 0, through: saved.summary.lastSequence, history: saved.botHistory! }).catch(() => {});
+      }
     }).catch((error) => { this.storageStatus = `unavailable: ${shortError(error)}`; });
     }
     window.addEventListener('error', (event) => this.event('runtime.error', { message: shortError(event.message),
@@ -191,6 +157,7 @@ export class BrowserDebugRecorder {
   }
 
   start(metadata: unknown): void {
+    this.finishBotGame('abandoned');
     this.summarizeDiagnostics(); this.flush(true); this.attachRoom(null);
     this.recorder = new DebugRecorder({ maxBytes: CLIENT_BYTES, source: 'client' });
     this.recorder.reset({ game: metadata, client: { userAgent: navigator.userAgent, language: navigator.language,
@@ -205,7 +172,14 @@ export class BrowserDebugRecorder {
     this.repeatedErrors.clear(); this.longTasks = { count: 0, totalMs: 0, maxMs: 0 };
     this.frameCount = this.frameTotal = this.frameMax = this.workTotal = this.workMax = 0; this.gaps = [];
     this.persistenceStarted = false;
-    if (!this.isPaused) this.beginPersistence();
+    const participants = botParticipants(metadata);
+    this.botWriter = participants ? new BotHistoryWriter(this.recorder, this.session, participants) : undefined;
+    if (this.botWriter) {
+      this.botRetries.push(this.botWriter);
+      const keep = new Set(retainedBotGames(this.botRetries.map(writer => writer.history)).map(game => game.id));
+      this.botRetries = this.botRetries.filter(writer => keep.has(writer.history.id));
+    }
+    if (!this.isPaused || this.botWriter) this.beginPersistence();
   }
   private record(kind: string, data?: unknown, telemetry = false, force = false): number | undefined {
     if (!this.started || (!force && !this.recordingEnabled)) return;
@@ -235,6 +209,12 @@ export class BrowserDebugRecorder {
   state(state: unknown): void {
     if (this.recordingEnabled) try { this.recorder.state(state, this.serverMeta ? { server: this.serverMeta } : undefined); }
     catch { this.exportStatus = 'State diagnostics failed'; }
+    if (this.botWriter && (state as { phase?: string } | null)?.phase === 'finished') this.finishBotGame('completed');
+  }
+  finishBotGame(status: 'completed' | 'abandoned'): void {
+    if (!this.botWriter || this.botWriter.history.status === 'completed') return;
+    this.botWriter.finish(status);
+    this.flush(true);
   }
   get paused(): boolean { return this.isPaused; }
   get recordingEnabled(): boolean { return this.started && !this.isPaused; }
@@ -402,43 +382,50 @@ export class BrowserDebugRecorder {
   status(): string {
     const summary = this.recorder.snapshot();
     return `${this.isPaused ? 'PAUSED client · ' : ''}${(summary.bytes / 1024).toFixed(0)} / ${CLIENT_BYTES / 1024} KiB client${summary.incomplete ? ' · INCOMPLETE history (cap reached)' : ''}` +
-      ` · recovery ${this.storageStatus}${this.exportStatus ? ` · ${this.exportStatus}` : ''}`;
+      ` · recovery ${this.storageStatus}${this.botWriter ? ` · bot history ${this.botWriter.status}` : ''}${this.exportStatus ? ` · ${this.exportStatus}` : ''}`;
   }
   hasPrevious(): boolean { return !!this.previous; }
   private beginPersistence() {
     if (!this.persistenceAllowed) return;
     this.persistenceStarted = true;
-    const id = this.session, recorder = this.recorder;
+    const id = this.session, recorder = this.recorder, botHistory = this.botWriter ? { ...this.botWriter.history } : undefined;
     this.storage ??= openStorage();
     this.persistence = this.persistence.then(async () => {
       const db = await this.storage!;
       const read = db.transaction('sessions', 'readonly');
       const sessions = (await request<SavedSession[]>(read.objectStore('sessions').getAll())).filter((entry) => entry.tabId === this.tabId);
       const previous = sessions.sort((a, b) => b.startedAt - a.startedAt)[0];
+      const retainedBots = new Set(retainedBotGames(sessions.flatMap(entry => entry.botHistory ? [entry.botHistory] : [])).map(game => game.id));
       if (this.session === id) this.previous = previous;
       const transaction = db.transaction(['sessions', 'chunks'], 'readwrite');
       const done = completed(transaction);
-      for (const old of sessions.filter((entry) => entry.id !== previous?.id)) {
+      for (const old of sessions.filter((entry) => entry.id !== previous?.id && !retainedBots.has(entry.id))) {
         transaction.objectStore('sessions').delete(old.id);
         const cursor = transaction.objectStore('chunks').index('session').openCursor(IDBKeyRange.only(old.id));
         cursor.onsuccess = () => { const entry = cursor.result; if (entry) { entry.delete(); entry.continue(); } };
       }
       transaction.objectStore('sessions').put({ id, tabId: this.tabId, startedAt: recorder.snapshot().startedAt,
-        header: recorder.exportHeaderLine(), summary: recorder.snapshot(), chunks: 0 } satisfies SavedSession);
+        header: recorder.exportHeaderLine(), summary: recorder.snapshot(), chunks: 0, botHistory } satisfies SavedSession);
       await done; this.storageStatus = 'available (saved every 5s)';
     }).catch((error) => { this.storageStatus = `unavailable: ${shortError(error)}`; });
   }
   private flush(force = false) {
+    if (this.started && (force || this.recordingEnabled)) {
+      for (const writer of this.botRetries) void writer.flush(writer === this.botWriter ? { intentionalGaps: this.pauseCount,
+        paused: this.isPaused } : undefined);
+      this.botRetries = this.botRetries.filter(writer => writer === this.botWriter || writer.history.status === 'playing' || !writer.status.startsWith('saved locally'));
+    }
     if (!this.started || (!force && !this.recordingEnabled) || !this.storage || this.storageStatus.startsWith('unavailable')) return;
     const recorder = this.recorder, id = this.session;
     const lines = recorder.exportEventLinesAfter(this.sequence);
     const previousSequence = this.sequence;
     this.sequence = recorder.snapshot().lastSequence;
-    if (this.sequence === previousSequence && !lines.length) return;
+    if (this.sequence === previousSequence && !lines.length && !force) return;
     const number = this.chunkNumber, text = lines.length ? lines.join('\n') + '\n' : '';
     if (lines.length) this.chunkNumber++;
     const saved: SavedSession = { id, tabId: this.tabId, startedAt: recorder.snapshot().startedAt, header: recorder.exportHeaderLine(),
-      summary: recorder.snapshot(), chunks: this.chunkNumber };
+      summary: { ...recorder.snapshot(), intentionalGaps: this.pauseCount, paused: this.isPaused }, chunks: this.chunkNumber,
+      botHistory: this.botWriter ? { ...this.botWriter.history } : undefined };
     this.persistence = this.persistence.then(async () => {
       const db = await this.storage!;
       const transaction = db.transaction(['sessions', 'chunks'], 'readwrite'), done = completed(transaction);

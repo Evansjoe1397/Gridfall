@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { applyCommand, cardDefinition, createHotseatTestState, type GameState } from '../shared/game.ts';
 
+assert.equal(cardDefinition({ instanceId: 'definition', cardId: 'knee-blast' }).value, 2);
+
 assert.equal(
   cardDefinition({ instanceId: 'definition', cardId: 'knee-blast' }).effectText,
   'After combat, push the enemy X Squares, where X is the number of Rage Stacks. Deal 1 Damage and add Headache to their Hand if target collides with anything.',

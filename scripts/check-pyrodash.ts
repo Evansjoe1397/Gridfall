@@ -87,7 +87,7 @@ for (const stack of [false, true]) {
   assert.equal(burning(actual, 'P1'), 2, 'Payment waits for combat acknowledgement.');
   actual = acknowledge(actual);
   assert.equal(actual.pyrodash?.burningDiscarded, 2); assert.equal(burning(actual, 'P1'), 0);
-  assert.equal(actual.players.P1.hp, 18);
+  assert.equal(actual.players.P1.hp, actual.players.P1.maxHp);
   actual = step(actual, { type: 'pyrodash-direction', playerId: 'P1', dx: 1, dy: 0 });
   assert.equal(labels(actual)?.length, 3);
   assert.equal(actual.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, 2, 'Direction choice never repeats payment.');
@@ -228,7 +228,7 @@ state = setup(); state.players.P1.traitBlocked = true; state.players.P2.position
 state.players.P1.hand.push({ instanceId: 'object-fuel-2', cardId: 'burning' }, { instanceId: 'object-fuel-3', cardId: 'burning' });
 state.objects.push({ id: 'box', name: 'Box', kind: 'wooden-box', hp: 1, maxHp: 1, position: cell('C2') });
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'box' });
-assert.deepEqual(labels(state), ['C2', 'D2', 'E2']); assert.equal(state.players.P1.hp, 18);
+assert.deepEqual(labels(state), ['C2', 'D2', 'E2']); assert.equal(state.players.P1.hp, state.players.P1.maxHp);
 assert.equal(state.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, 3);
 // A crossing remains free even when the enemy occupies the board edge.
 state = setup(); state.players.P1.position = cell('B2'); state.players.P2.position = cell('A2'); state.players.P1.attackRange = 3;
@@ -254,7 +254,7 @@ assert.deepEqual(state.players.P1.position, cell('B2')); assert.deepEqual(labels
 state = setup(); modifySquare(state, cell('D2'), 'patch-of-flames');
 state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 0); assert.equal(state.pendingDashBurning?.P1, undefined);
 state = setup(); state.players.P2.flameWard = { level: 2, triggered: false };
-state = acknowledge(fight(state)); assert.equal(state.players.P1.hp, 17); assert.equal(burning(state, 'P1'), 1);
+state = acknowledge(fight(state)); assert.equal(state.players.P1.hp, state.players.P1.maxHp - 1); assert.equal(burning(state, 'P1'), 1);
 assert.equal(state.players.P2.flameWard?.triggered, true);
 state = setup(); burn(state); state.players.P2.hp = 1;
 state = acknowledge(fight(state)); assert.equal(state.phase, 'finished'); assert.equal(state.winner, 'P1');
@@ -292,7 +292,7 @@ assert.equal(state.phase, 'finished'); assert.deepEqual(state.players.P1.positio
 // Issue 1093, client 1034/1042–1044: one remaining MOV + 2 Dash + 1 Burning.
 state = setup(); state.players.P1.freeMoveUsed = true; state.players.P1.movementRemaining = 1; state.players.P1.pyroCharges = 1;
 state = step(state, { type: 'dash', playerId: 'P1' });
-assert.equal(state.players.P1.movementRemaining, 4); assert.equal(state.players.P1.hp, 17);
+assert.equal(state.players.P1.movementRemaining, 4); assert.equal(state.players.P1.hp, state.players.P1.maxHp, 'One stored Charge resists the single Burning payment.');
 assert.equal(state.players.P1.discard.filter((card) => card.cardId === 'burning').length, 0);
 assert.equal(state.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, 1);
 assert.match(state.log.join('\n'), /1 remaining MOV \+ 2 normal Dash MOV = 3 MOV/);

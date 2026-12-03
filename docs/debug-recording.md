@@ -4,6 +4,8 @@ Recording starts automatically when a local game starts or an online connection 
 
 ## Player workflow
 
+Hotseat tests against bots also keep a rolling local history automatically: ten completed games plus three unfinished games, using these same recordings. See [Rolling bot game history](bot-game-history.md) for storage, future bot roles and reviewing the last N games. Ordinary human-only Hotseat and online matches do not enter that archive.
+
 - **Ctrl+D** opens the developer panel. **Mark issue** opens an optional comment field inside the panel; **Save issue marker** captures diagnostic context and confirms the saved event number. Export the debug dump to download the marker. Cancel closes the field without saving. Markers work while client recording is paused; start a game or connect online first. Send screenshots separately alongside the dump.
 - **Ctrl+Shift+D** downloads the current `.jsonl` dump, during play or after the match. The export includes whatever server history can be retrieved; a disconnected server does not prevent a client export.
 - **Ctrl+Shift+R** pauses/resumes **client** recording. Previous events remain available, and the gap is marked. Shared multiplayer server history continues for the other players. Export still works while paused.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { activeWrecknaPhylactery, createHotseatTestState, pinnedCount, spiritGuardianEnemyPenalty } from '../shared/game.ts';
+import { activeWrecknaPhylactery, burningResistance, createHotseatTestState, isBurningCard, pinnedCount, spiritGuardianEnemyPenalty } from '../shared/game.ts';
 
 // Execute the production status composer and health-bar renderer with lightweight UI fakes.
 // This catches an icon being constructed but omitted from the returned/inserted markup.
@@ -16,7 +16,7 @@ const gameState = createHotseatTestState(true, 'magician', 2, 'merylin');
 for (const player of Object.values(gameState.players)) { player.hand = []; player.deck = []; player.discard = []; }
 const element = { className: '', innerHTML: '', style: { setProperty() {} }, querySelector() { return null; } };
 const render = runInNewContext(code + '\n({ playerStatusIcons, renderFighter });', {
-  gameState, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty,
+  gameState, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, burningResistance, isBurningCard, graveChillStatusIcon: () => '',
   displayedStoicShell: (_id: string, shell: boolean) => shell,
   gameIcon: (name: string) => '<img class="game-icon" data-icon="' + name + '">',
   byId: () => element, playerUiColor: () => '#5e54ff', combatImpactUiDeferred: () => false,

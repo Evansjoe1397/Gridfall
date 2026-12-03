@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
   const state = createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks');
@@ -37,7 +37,7 @@ function acknowledge(state: GameState): GameState {
   return step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 }
 const burn = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.push({ instanceId: `burn-${id}`, cardId: 'burning' });
-const burning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter((card) => card.cardId === 'burning').length;
+const burning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter(isBurningCard).length;
 assert.equal(cardDefinition({ instanceId: '', cardId: 'fire-shield' }).kind, 'defend');
 assert.equal(cardDefinition({ instanceId: '', cardId: 'fire-shield' }).value, 1);
 for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks').players)) assert.equal([...player.hand, ...player.deck].some((card) => card.cardId === 'fire-shield'), true, 'fire-shield belongs to the base starting pool.');
@@ -55,7 +55,7 @@ for (const stack of [false, true]) {
   assert.ok(state.combatReveal?.defendModifiers?.some((modifier) => modifier.value === 2 && modifier.source === 'Fire Shield · Burning'));
   assert.equal(state.players.P2.hp, 11, 'Pre-combat absorption heals before incoming combat Damage.');
   assert.equal(state.players.P2.pyroCharges, 1); assert.equal(burning(state, 'P1'), 0); assert.equal(burning(state, 'P2'), 1);
-  assert.ok(state.players.P2.hand.some((card) => card.instanceId === 'burn-P1'), 'Absorb transfers the actual Burning Card.');
+  assert.ok(state.players.P2.hand.some(card => card.cardId === 'burning' && card.instanceId === 'burn-P1'), 'Absorb transfers the original Burning.');
   assert.equal(state.spellProjectiles.filter((event) => event.style === 'absorb-flames').length, 1);
   state = acknowledge(state); assert.equal(burning(state, 'P1'), 1); assert.equal(burning(state, 'P2'), 1);
   assert.equal(state.players.P2.pyroCharges, 1, 'Retaliation is not another absorption or Charge.');
@@ -82,7 +82,7 @@ for (const stack of [false, true]) {
   state = setup(stack); burn(state); state.players.P2.pyroCharges = 2;
   state = fight(state); assert.equal(state.players.P2.pyroCharges, 0);
   assert.equal(state.spellProjectiles.filter((event) => event.style === 'pyro-discharge').length, 1);
-  assert.equal(state.players.P1.hp, 16); assert.equal(state.combatReveal?.defendTotal, 3);
+  assert.equal(state.players.P1.hp, state.players.P1.maxHp - 2); assert.equal(state.combatReveal?.defendTotal, 3);
   state = acknowledge(state); assert.equal(burning(state, 'P1'), 2, 'Third-Charge discharge and retaliation each apply their own Burning.');
 
   state = setup(stack, 'dragon-claws'); burn(state);

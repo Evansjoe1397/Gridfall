@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { absorbFlames, addForcedStatusCard, applyCommand, createHotseatTestState, effectiveMoveRange, flameAbsorptionPath, flameAbsorptionSources, isBurningSquare, modifySquare, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
+import { absorbFlames, addForcedStatusCard, applyCommand, createHotseatTestState, effectiveMoveRange, isBurningCard, flameAbsorptionPath, flameAbsorptionSources, isBurningSquare, modifySquare, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
 
@@ -24,7 +24,7 @@ function step(state: GameState, command: GameCommand): GameState {
 function burn(state: GameState, id: 'P1' | 'P2', count = 1): void {
   for (let index = 0; index < count; index++) state.players[id].hand.push({ instanceId: `${id}-burning-${index}`, cardId: 'burning', sourcePlayerId: 'P2' });
 }
-const countBurning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter((card) => card.cardId === 'burning').length;
+const countBurning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter(isBurningCard).length;
 const ignite = (state: GameState, label: string) => assert.ok(modifySquare(state, cell(label), 'patch-of-flames'));
 
 // Absorb Flames restores real spent MOV, never an ungranted/penalized pool or maximum Range.
@@ -68,7 +68,7 @@ assert.equal(undoRestore.players.P1.movementRemaining, 2); assert.equal(undoRest
 undoRestore = step(undoRestore, { type: 'undo-last-action', playerId: 'P1' });
 assert.equal(undoRestore.players.P1.movementRemaining, 1); assert.equal(undoRestore.players.P1.movementSpentThisTurn, 1, 'Perk undo restores both MOV and restoration eligibility.');
 
-// Each gained Charge draws once, including discharge, full HP and reshuffling.
+// Absorb Flames never draws from Deck/Discard, including discharge and full HP.
 for (const charges of [0, 1, 2]) {
   for (const fromDiscard of [false, true]) {
     const reward = setup(); burn(reward, 'P2');
@@ -76,7 +76,8 @@ for (const charges of [0, 1, 2]) {
     reward.players.P1.hp = reward.players.P1.maxHp;
     reward.players.P1[fromDiscard ? 'discard' : 'deck'] = [{ instanceId: 'charge-draw', cardId: 'arch-beam' }];
     assert.ok(absorbFlames(reward, 'P1'));
-    assert.equal(reward.players.P1.hand.filter((card) => card.instanceId === 'charge-draw').length, 1);
+    assert.equal(reward.players.P1.hand.filter((card) => card.instanceId === 'charge-draw').length, 0);
+    assert.equal(reward.players.P1[fromDiscard ? 'discard' : 'deck'][0].instanceId, 'charge-draw');
     assert.equal(reward.players.P1.pyroCharges, (charges + 1) % 3);
     assert.equal(reward.players.P1.hp, reward.players.P1.maxHp);
   }
@@ -91,14 +92,16 @@ for (const blocked of [false, true]) {
   assert.equal(noReward.players.P1.deck.length, 1, 'Incidental Burning grants no draw');
 }
 
-// Taking Burning preserves its identity/source; absorption never discards or Removes it.
+// Absorption transfers the original Burning with its identity and source intact.
 let state = setup(); burn(state, 'P2', 2);
 const card = { ...state.players.P2.hand[0] };
 assert.ok(absorbFlames(state, 'P1'));
 assert.equal(state.players.P1.pyroCharges, 1); assert.equal(state.players.P1.hp, 11);
 assert.equal(state.players.P1.matchStats?.hitPointsHealed, 1);
 assert.equal(countBurning(state, 'P2'), 1);
+assert.equal(state.players.P1.hand[0].cardId, 'burning');
 assert.equal(state.players.P1.hand[0].instanceId, card.instanceId);
+assert.equal(state.players.P1.removedDeck?.length ?? 0, 0);
 assert.equal(state.players.P1.hand[0].sourcePlayerId, card.sourcePlayerId);
 assert.equal(state.players.P2.discard.length, 0); assert.equal(state.players.P2.removedDeck?.length ?? 0, 0);
 assert.equal(state.spellProjectiles[0].style, 'absorb-flames');
@@ -209,7 +212,7 @@ for (const charges of [1, 2]) for (const count of [1, 2, 3]) {
   state.players.P2.position = cell('G7');
   state = step(state, { type: 'dash', playerId: 'P1' });
   assert.equal(state.phase, 'dashing'); assert.deepEqual(state.players.P1.position, cell('B2'));
-  assert.equal(state.players.P1.hp, 10 - count, 'Normal pre-Dash Burning Damage is retained.');
+  assert.equal(state.players.P1.hp, 10 - Math.max(0, count - charges), 'Charges resist the total pre-Dash Burning Damage.');
   assert.equal(state.players.P1.movementRemaining, 2 + count);
   assert.equal(countBurning(state, 'P1'), 0); assert.equal(state.players.P1.discard.filter((card) => card.cardId === 'burning').length, 0);
   assert.equal(state.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, count);
@@ -222,7 +225,7 @@ for (const charges of [1, 2]) for (const count of [1, 2, 3]) {
   assert.equal(cancelled.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, count);
   state = step(state, { type: 'end-turn', playerId: 'P1' });
   assert.equal(state.activePlayerId, 'P2'); assert.equal(countBurning(state, 'P1'), 1);
-  assert.equal(state.players.P1.hp, 10 - count, 'New Patch Burning still arrives after turn-end Damage.');
+  assert.equal(state.players.P1.hp, 10 - Math.max(0, count - charges), 'New Patch Burning still arrives after turn-end Damage.');
 }
 for (const charges of [0, undefined]) {
   state = setup(); state.players.P1.pyroCharges = charges; burn(state, 'P1');

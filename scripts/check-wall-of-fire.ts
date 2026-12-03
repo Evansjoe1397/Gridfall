@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
@@ -36,7 +36,7 @@ function fight(state: GameState, heated = false): GameState {
   return choices(step(declare(state), { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' }), heated);
 }
 const acknowledge = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
-const burning = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.filter((card) => card.cardId === 'burning').length;
+const burning = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.filter(isBurningCard).length;
 const card = cardDefinition({ instanceId: '', cardId: 'wall-of-fire' });
 assert.equal(card.name, 'Wall of Fire'); assert.equal(card.kind, 'defend'); assert.equal(card.value, 3);
 assert.equal(card.effectText, 'Will obtain +1 DEF bonus on HighGround if Attacker is on Low Ground Square. Absorb Flames in Range if you won this combat.');
@@ -74,7 +74,7 @@ for (const stack of [false, true]) {
   state.players.P1.hand.push({ instanceId: 'source-burning', cardId: 'burning' });
   state = acknowledge(fight(state));
   assert.equal(burning(state), 0); assert.equal(burning(state, 'P2'), 1);
-  assert.ok(state.players.P2.hand.some((card) => card.instanceId === 'source-burning'), 'Winning absorption transfers the actual source Card.');
+  assert.ok(state.players.P2.hand.some(card => card.cardId === 'burning' && card.instanceId === 'source-burning'), 'Winning absorption transfers the original Burning.');
   assert.equal(state.players.P2.pyroCharges, 1);
 
   state = setup(stack, 'attack-2'); state.players.P2.traitBlocked = true;
@@ -94,7 +94,8 @@ for (const stack of [false, true]) {
   assert.ok(modifySquare(state, cell('D4'), 'patch-of-flames'));
   state = acknowledge(fight(state)); assert.equal(state.players.P2.pyroCharges, 0); assert.equal(state.players.P1.hp, 0, 'A winning third Charge still discharges normally.');
   assert.equal(state.players.P2.discard.filter((card) => card.cardId === 'wall-of-fire').length, 1);
-  assert.ok(state.players.P2.hand.some((card) => card.instanceId === 'charge-draw'), 'The third Charge draws before discharging.');
+  assert.ok(!state.players.P2.hand.some((card) => card.instanceId === 'charge-draw'), 'Absorption grants no draw even on the third Charge.');
+  assert.ok(state.players.P2.deck.some(card => card.instanceId === 'charge-draw'));
 
   // These attack movements formerly used Wall's removed pre-combat/departure effects.
   state = acknowledge(fight(setup(stack, 'pocket-lens')));

@@ -65,7 +65,7 @@ const ids = ['P2-burning-184', 'P1-flames-burning-196', 'P1-absorbed-burning-200
 state.players.P1.hand = ids.map((instanceId) => ({ instanceId, cardId: 'burning' as const }));
 (state as GameStateWithQuestPhases).questPhases = { actionDamageByPlayer: {}, usedQuestIds: ['the-gambler'], currentQuest: { id: 'the-gambler', announcedRound: 1, endsAfterRound: 3, winners: [], progress: { P1: 1, P2: 0 } }, lastQuestWinners: [], progression: {}, phaseReward: null, turnStartedOnHighGround: {} };
 state = step(state, { type: 'dash', playerId: 'P1' });
-assert.equal(state.phase, 'dashing'); assert.equal(state.players.P1.movementRemaining, 6); assert.equal(state.players.P1.hp, 11);
+assert.equal(state.phase, 'dashing'); assert.equal(state.players.P1.movementRemaining, 6); assert.equal(state.players.P1.hp, 12);
 assert.deepEqual(state.players.P1.removedDeck?.map((card) => card.instanceId), ids); assert.equal(state.players.P1.discard.length, 0);
 assert.equal((state as GameStateWithQuestPhases).questPhases!.currentQuest!.progress.P1, 1, 'Removal cannot score a discard Quest.');
 assert.equal(drawCards(state.players.P1, 5), 0, 'Used Burning cannot be reshuffled and drawn back.');

@@ -16,6 +16,7 @@ tmp/
 .idea/
 .DS_Store
 .gridfall-history/
+.gridfall-bot-games/
 .wrangler/
 .dev.vars
 .dev.vars.*

@@ -78,7 +78,7 @@ for (const stack of [false, true]) {
   state = setup('arch-beam', stack); state.players.P2.pyroCharges = 2; burn(state);
   state = acknowledge(fight(state));
   assert.equal(state.players.P2.pyroCharges, 0); assert.equal(state.players.P2.hp, 11);
-  assert.equal(state.players.P1.hp, 16); assert.equal(burning(state), 2);
+  assert.equal(state.players.P1.hp, state.players.P1.maxHp - 2); assert.equal(burning(state), 2);
   assert.equal(state.spellProjectiles.at(-1)?.style, 'pyro-discharge'); assert.equal(state.spellProjectiles.at(-1)?.casterId, 'P2');
 }
 
@@ -91,6 +91,8 @@ state = setup(); state.players.P2.traitBlocked = true;
 state = acknowledge(fight(state)); assert.equal(burning(state), 1, 'Blocking the Trait does not cancel the Card Burning effect.');
 state = setup('attack-3'); state.players.P2.hp = 1; burn(state);
 state = acknowledge(fight(state)); assert.equal(state.players.P2.hp, 0); assert.equal(state.players.P2.pyroCharges, 0); assert.equal(state.phase, 'finished');
-state = setup('hex'); state.players.P1.character = 'wreckna'; state.players.P2.movementRemaining = 2;
-state = acknowledge(fight(state)); assert.equal(state.players.P2.movementRemaining, 2, 'Block with Flames also cancels the early Hex movement steal.');
+state = setup('hex'); state.players.P1.character = 'wreckna'; state.players.P1.movementRemaining = 0; state.players.P2.movementRemaining = 2;
+state = acknowledge(fight(state)); assert.equal(state.players.P2.movementRemaining, 2, 'Hex never steals MOV.');
+assert.equal(state.players.P1.movementRemaining, 0, 'Block with Flames cancels Hex restoration.');
+assert.ok(!state.players.P2.hand.some(c => c.cardId === 'grave-chill'), 'Block with Flames cancels Hex Grave Chill.');
 console.log('Block with Flames checks passed: setup, before-combat cancellation, Burning/Charge branches, delayed one-shot reward, healing/discharge/no-target, Heated Debate, blocking cancellers, Trait blocking, lethal cleanup and Hex.');

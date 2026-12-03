@@ -8,10 +8,10 @@ export const CHARACTER_STATUS_CARD_IDS: Record<HotseatCharacterId, readonly Card
   magician: ['headache'], // Counterspell.
   'john-christ': ['headache', 'exhaust', 'burning', 'panic'], // Enforce / Mind Blast, Blessed Light, Cleanse, Fear the Justice.
   spectre: ['headache', 'panic'], // Consume Replica / Devour, Replicate.
-  wreckna: ['headache', 'exhaust'], // Sap / Curse, Enfeeble / Finger of Death.
+  wreckna: ['headache', 'exhaust', 'grave-chill'], // Grave Chill is Wreckna's unique Status Card.
   merylin: ['headache', 'exhaust'], // Excalibur; Tactician / Frostmourne.
   kazka: ['headache'], // Escalation.
-  fyrebanks: ['burning'], // Arch Beam.
+  fyrebanks: ['burning'], // Fire effects and ordinary Absorb Flames transfers.
 };
 
 export function characterStatusCards(character: HotseatCharacterId) {

@@ -1,5 +1,6 @@
 import { cardDefinition } from '../shared/game.ts';
 import { createNagrandPlanner } from './nagrand-bot-core.ts';
+import { isBurningCard } from '../shared/game.ts';
 export type { NagrandDecision as MerylinDecision } from './nagrand-bot-core.ts';
 
 const planner = createNagrandPlanner({
@@ -10,7 +11,7 @@ const planner = createNagrandPlanner({
     const player = state.players[id];
     // Beyond the immediate payment, carrying Burning threatens another turn's
     // damage and occupies Hand space. Dash clears that continuing liability.
-    const burning = player.hand.filter((card) => card.cardId === 'burning').length;
+    const burning = player.hand.filter((card) => isBurningCard(card)).length;
     const echoCount = player.spellEcho.filter(Boolean).length;
     const waitingPerk = player.hand.some((card) => cardDefinition(card).kind === 'perk');
     const advanced = player.spellEcho.reduce((value, card, index) => value + (card ? index * 3 : 0), 0);

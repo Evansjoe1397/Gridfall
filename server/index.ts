@@ -11,6 +11,7 @@ import { MatchLoading } from './match-loading.ts';
 import { EventLoopProbe } from './event-loop-probe.ts';
 import { RECONNECT_WINDOW_SECONDS } from '../shared/reconnection.ts';
 import { serveClient } from './serve-client.ts';
+import { botGameHistoryMiddleware } from './bot-game-history.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
 import { arenaForPlayerCount, NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, type ArenaId } from '../shared/arenas.ts';
 
@@ -366,6 +367,7 @@ const statsManagement = { url: process.env.GRIDFALL_STATS_URL || DEFAULT_STATS_U
   importKey: process.env.GRIDFALL_STATS_IMPORT_KEY, adminKey: process.env.GRIDFALL_STATS_ADMIN_KEY };
 app.get('/api/stats-config', (request, response) => response.set('Cache-Control', 'no-store').json({ url: statsManagement.url, ...managementCapabilities(request, statsManagement) }));
 app.use('/api/stats-management', statsManagementRouter(statsManagement));
+app.use(botGameHistoryMiddleware());
 serveClient(app);
 const gameServer = new Server({ transport });
 gameServer.define('duel', DuelRoom);
