@@ -31,7 +31,8 @@ assert.match(icons, /mana-shield-reserve-status/);
 assert.match(icons, /data-icon="mana-shield-reserve"/);
 assert.match(icons, /<b>1<\/b>/);
 assert.match(icons, /Absorbs up to 1 more combat or Perk Damage/);
-assert.match(icons, /Using Shizzle removes the shield/);
+assert.match(icons, /The first Perk hit breaks the shield after absorption/);
+assert.match(icons, /Using Shizzle or Dash removes the shield/);
 render.renderFighter('P1', 'p1Stats', 'left');
 assert.match(element.innerHTML, /hud-status-strip[^]*mana-shield-reserve-status/);
 

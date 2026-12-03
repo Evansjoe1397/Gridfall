@@ -4,10 +4,11 @@ import { readHistoryFile } from './history-import.ts';
 import { mountHistoryDeletion } from './history-deletion.ts';
 import { HISTORY_PAGE_SIZE, HistoryPaging } from './history-paging.ts';
 import { STATS_GROUPS, type StatsGroup } from './statistics-metrics.ts';
+import { pairMatchups, sortAggregates, type Matchup, type SortDirection } from './statistics-tables.ts';
 import { escape, percent, metricLabel, arenaLabel, characterLabel, participantTable, historyRows } from './statistics-view.ts';
 import './statistics-panel.css';
 
-type Stats = { matches: number; aggregates: CharacterAggregate[]; matchups: { character: string; opponent: string; games: number; wins: number }[] };
+type Stats = { matches: number; aggregates: CharacterAggregate[]; matchups: Matchup[] };
 type History = { records: StoredMatchRecord[]; nextCursor: string | null };
 type Options = { characters: { character: string; name: string }[]; arenas: { arena: string }[]; commits: { sha: string; dirty: number | null }[] };
 export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
@@ -30,6 +31,9 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
   document.body.append(dialog);
   const element = <T extends HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   const form = element<HTMLFormElement>('form'); const status = element('.statistics-status');
+  const overview = element('[data-aggregates]');
+  let sortColumn = 'games';
+  let sortDirection: SortDirection = 'descending';
   const paging = new HistoryPaging();
   let url = DEFAULT_STATS_URL; let params = new URLSearchParams(); let revision = 0; let pageBusy = false;
   let canImport = false; let canDelete = false;
@@ -50,15 +54,46 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
   function renderAggregates(): void {
     if (!stats) return;
     const metrics = STATS_GROUPS[element<HTMLSelectElement>('[data-metric]').value as StatsGroup].metrics;
-    element('[data-aggregates]').innerHTML = stats.aggregates.length ? `<table><thead><tr><th>Character</th><th>Games</th><th>Wins</th><th>Winrate</th>${metrics.map(metric => `<th>Avg ${escape(metricLabel(metric).toLowerCase().replace(/hp/g, 'HP'))}</th>`).join('')}</tr></thead><tbody>${stats.aggregates.map(row => {
-      const averages = metrics.map(metric => {
-        const value = row.metrics[metric];
-        return `<td>${value?.count ? (value.sum / value.count).toFixed(2) : '—'}</td>`;
-      }).join('');
-      return `<tr><th>${characterLabel(row.character, row.name)}</th><td>${row.games}</td><td>${row.wins}</td><td>${percent(row.wins, row.games)}</td>${averages}</tr>`;
+    const average = (row: CharacterAggregate, metric: string) => {
+      const value = row.metrics[metric];
+      return value?.count ? value.sum / value.count : null;
+    };
+    const columns = [
+      { key: 'name', label: 'Character', value: (row: CharacterAggregate) => row.name },
+      { key: 'games', label: 'Games', value: (row: CharacterAggregate) => row.games },
+      { key: 'wins', label: 'Wins', value: (row: CharacterAggregate) => row.wins },
+      { key: 'winrate', label: 'Winrate', value: (row: CharacterAggregate) => row.games ? row.wins / row.games : null },
+      ...metrics.map(metric => ({
+        key: metric, label: `Avg ${metricLabel(metric).toLowerCase().replace(/hp/g, 'HP')}`,
+        value: (row: CharacterAggregate) => average(row, metric),
+      })),
+    ];
+    const selected = columns.find(column => column.key === sortColumn) ?? columns[1];
+    if (selected.key !== sortColumn) {
+      sortColumn = selected.key;
+      sortDirection = 'descending';
+    }
+    const focusedColumn = (document.activeElement as HTMLElement | null)?.dataset.sortColumn;
+    const headers = columns.map(column => {
+      const active = column === selected;
+      const arrow = active ? (sortDirection === 'ascending' ? '▲' : '▼') : '↕';
+      return `<th scope="col"${active ? ` aria-sort="${sortDirection}"` : ''}><button type="button" data-sort-column="${column.key}">${escape(column.label)} <span aria-hidden="true">${arrow}</span></button></th>`;
+    }).join('');
+    const rows = sortAggregates(stats.aggregates, selected.value, sortDirection);
+    overview.innerHTML = rows.length ? `<table><thead><tr>${headers}</tr></thead><tbody>${rows.map(row => {
+      const averages = metrics.map(metric => `<td>${average(row, metric)?.toFixed(2) ?? '—'}</td>`).join('');
+      return `<tr><th scope="row">${characterLabel(row.character, row.name)}</th><td>${row.games}</td><td>${row.wins}</td><td>${percent(row.wins, row.games)}</td>${averages}</tr>`;
     }).join('')}</tbody></table>` : '<p class="statistics-empty">No matches.</p>';
+    if (focusedColumn) overview.querySelector<HTMLButtonElement>(`[data-sort-column="${focusedColumn}"]`)?.focus({ preventScroll: true });
+  }
+  function renderMatchups(): void {
+    if (!stats) return;
     const names = new Map(stats.aggregates.map(row => [row.character, row.name]));
-    element('[data-matchups]').innerHTML = stats.matchups.length ? `<table><thead><tr><th>Character</th><th>Opponent</th><th>Games</th><th>Wins</th><th>Winrate</th></tr></thead><tbody>${stats.matchups.map(row => `<tr><th>${characterLabel(row.character, names.get(row.character) ?? row.character)}</th><td>${characterLabel(row.opponent, names.get(row.opponent) ?? row.opponent)}</td><td>${row.games}</td><td>${row.wins}</td><td>${percent(row.wins, row.games)}</td></tr>`).join('')}</tbody></table>` : '<p class="statistics-empty">No matchups.</p>';
+    const rows = pairMatchups(stats.matchups).sort((a, b) => b.games - a.games);
+    element('[data-matchups]').innerHTML = rows.length ? `<table><thead><tr><th>Character</th><th>Opponent</th><th>Games</th><th>Character wins</th><th>Opponent wins</th></tr></thead><tbody>${rows.map(row => {
+      const opponentResult = row.opponentWins === undefined ? '—' : `${row.opponentWins} (${percent(row.opponentWins, row.games)})`;
+      return `<tr><th>${characterLabel(row.character, names.get(row.character) ?? row.character)}</th><td>${characterLabel(row.opponent, names.get(row.opponent) ?? row.opponent)}</td><td>${row.games}</td><td>${row.wins} (${percent(row.wins, row.games)})</td><td>${opponentResult}</td></tr>`;
+    }).join('')}</tbody></table>` : '<p class="statistics-empty">No matchups.</p>';
   }
   function pageParams(): URLSearchParams {
     const result = new URLSearchParams(params); result.set('limit', String(HISTORY_PAGE_SIZE));
@@ -115,7 +150,7 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
       const [newStats, history] = await Promise.all([get<Stats>(`/stats?${params}`), get<History>(`/history?${pageParams()}`)]);
       if (revision !== current) return;
       stats = newStats; element('[data-total]').textContent = String(stats.matches);
-      renderAggregates(); renderPage(history);
+      renderAggregates(); renderMatchups(); renderPage(history);
       if (!history.records.length && paging.previous()) await loadPage();
       status.textContent = '';
     } catch (error) {
@@ -157,6 +192,17 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
   form.addEventListener('submit', event => { event.preventDefault(); void refresh(); });
   form.addEventListener('reset', () => queueMicrotask(() => void refresh()));
   element('[data-metric]').addEventListener('change', renderAggregates);
+  overview.addEventListener('click', event => {
+    const column = (event.target as Element).closest<HTMLButtonElement>('[data-sort-column]')?.dataset.sortColumn;
+    if (!column) return;
+    if (column === sortColumn) {
+      sortDirection = sortDirection === 'ascending' ? 'descending' : 'ascending';
+    } else {
+      sortColumn = column;
+      sortDirection = column === 'name' ? 'ascending' : 'descending';
+    }
+    renderAggregates();
+  });
   element('[data-next]').addEventListener('click', () => void movePage(true));
   element('[data-previous]').addEventListener('click', () => void movePage(false));
   element('[data-preview]').addEventListener('click', async () => {

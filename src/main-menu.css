@@ -74,10 +74,10 @@
 .lobby .menu-room-actions button, .lobby .lobby-back-button { border: 1px solid var(--edge); background: #302f27; color: var(--ivory); font-size: 13px; }
 .lobby .menu-room-actions button:hover, .lobby .lobby-back-button:hover { border-color: var(--brass); background: #413b2f; }
 
-.lobby :is(.online-waiting,.character-browser) {
+.lobby .online-waiting {
   border-color: var(--edge); background: linear-gradient(145deg, #262a24, #131916 78%); color: var(--ivory);
 }
-.lobby :is(.online-waiting,.character-browser-heading) h2 {
+.lobby .online-waiting h2 {
   font: 500 clamp(28px, 4vw, 42px)/1.1 var(--display); text-transform: none;
 }
 .lobby .online-waiting > .eyebrow { color: var(--brass); }
@@ -114,6 +114,8 @@
 .map-key i { width: 14px; height: 14px; }
 .shell > .connection { display: none; }
 .shell > .connection.reconnecting, .shell > .connection.disconnected { display: block; position: fixed; z-index: 80; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 9px 14px; border: 1px solid #496359; border-radius: 5px; background: #091610f2; font-size: 11px; }
+.shell:has(> .lobby:not(.hidden) > .character-browser:not(.hidden)) { min-height: 100dvh; padding-block: 12px; }
+.shell > .lobby:has(> .character-browser:not(.hidden)) { min-height: calc(100dvh - 24px); padding-block: 0; }
 @media (max-width: 650px) {
   .shell > .lobby { padding: 20px 0; gap: 20px; }
   .lobby .mode-grid, .lobby .character-choices:has([data-format]), .lobby .arena-choices { grid-template-columns: 1fr; }

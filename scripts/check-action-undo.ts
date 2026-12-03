@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, canUndoLastAction, canUndoMovement, createMultiplayerState, perkUseEventForTransition, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, canUndoLastAction, canUndoMovement, createMultiplayerState, createTrenchTestState, movementPath, perkUseEventForTransition, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function setup(cardId: CardTypeId = 'swiftform'): GameState {
   const state = createMultiplayerState({ P1: 'shinobi', P2: 'shinobi', P3: 'shinobi' });
@@ -29,6 +29,37 @@ function gameplay(state: GameState) {
   copy.log = [];
   for (const player of Object.values(copy.players)) { delete player.visualMovement; delete player.visualMovementCause; }
   return copy;
+}
+
+{
+  const initial = createTrenchTestState(false, 'merylin', 'dummy');
+  const start = { x: 3, y: 2 }; // C3, High Ground
+  const slideSquare = { x: 3, y: 3 }; // C4, Trench Slide
+  const landing = { x: 3, y: 4 }; // C5
+  const end = { x: 4, y: 4 }; // D5
+  initial.phase = 'active';
+  initial.activePlayerId = 'P1';
+  initial.objects = [];
+  initial.players.P1.position = start;
+  initial.players.P2.position = { x: 8, y: 7 };
+  initial.players.P1.freeMoveUsed = true;
+  initial.players.P1.movementRemaining = 6;
+
+  const slid = step(initial, move(slideSquare.x, slideSquare.y));
+  assert.deepEqual(slid.players.P1.visualMovement?.path, [slideSquare, landing]);
+  const walked = step(slid, move(end.x, end.y));
+  assert.notDeepEqual(movementPath(walked, walked.players.P1, start), [landing, slideSquare, start],
+    'Ordinary movement cannot retrace the ascent from the Trench Slide.');
+  for (const command of [cancel, undo]) {
+    const restored = step(walked, command);
+    assert.deepEqual(gameplay(restored), gameplay(initial));
+    assert.deepEqual(restored.players.P1.visualMovement, {
+      from: end, path: [landing, slideSquare, start], slideEffectsIgnored: true,
+    });
+  }
+  delete walked.movementUndo!.route;
+  assert.deepEqual(step(walked, undo).players.P1.visualMovement?.path, [start],
+    'Older checkpoints without a recorded route can still restore the position.');
 }
 
 // Both requested shortcut sequences restore every gameplay field, not just position.

@@ -265,7 +265,7 @@ export const CARDS: readonly Card[] = [
   { id: 'mana-barrage', name: 'Mana Barrage', kind: 'attack', value: 3, effectText: 'During combat, you may spend 1 Mana Point to deal 1 Damage to the target.', consumeText: 'Consume: Deal 2 guaranteed Damage after combat instead.' },
   { id: 'grimoire-cleanse', name: 'Grimoire Cleanse', kind: 'attack', value: 3, effectText: 'If you win combat, force the target to Discard 2 Cards.', consumeText: 'Consume: Gain +1 MOV per Card discarded.' },
   { id: 'spellblock', name: 'SpellBlock', kind: 'defend', value: 2, effectText: 'Before combat: cancel the Attack Card effect. Generate Mana Points equal to the amount of Damage blocked in combat.' },
-  { id: 'mana-shield', name: 'Mana Shield', kind: 'defend', value: 2, effectText: 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. Using Shizzle removes this effect.' },
+  { id: 'mana-shield', name: 'Mana Shield', kind: 'defend', value: 2, effectText: 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. The shield breaks after absorbing any Perk Damage. Using Shizzle or Dash removes the shield.' },
   { id: 'arcane-barrier', name: 'Arcane Barrier', kind: 'defend', value: 2, effectText: "Push the adjacent Attacker 1 Square away. Deal 1 Damage if they can't be pushed." },
   { id: 'counterspell', name: 'Counterspell', kind: 'defend', value: 3, effectText: "If Logan has any stored Mana Points, deal 1 Damage to the attacking Player. Place a Headache Card on top of the enemy's Deck." },
   { id: 'blink', name: 'Blink', kind: 'defend', value: 0, effectText: 'Before combat, remove all Mana Points. If you have none, discard another Card from your Hand instead. If neither cost can be paid, Blink has no effect. Otherwise, choose a currently visible empty Square, then teleport there after the combat window closes. The Attack misses: prevent all Damage and negative effects on Logan. Other after-combat effects still resolve.' },
@@ -284,7 +284,7 @@ export const CARDS: readonly Card[] = [
   { id: 'force-pull', name: 'Force Pull', kind: 'perk', value: 1, levelEffects: ['Pull an enemy or Object within Range 3 one Square toward Shinobi', 'Increase Pull distance and Range by 1 Square', 'Apply 1 -MOV stack to the target'] },
   { id: 'swiftform', name: 'Swiftform', kind: 'perk', value: 1, levelEffects: ['Gain +1 MOV until your next turn. Can move through enemies', 'Gain +2 MOV instead', 'Apply 1 -MOV stack when moving through each enemy. Gain Lightsaber status at the end of the turn'] },
   { id: 'mind-tricks', name: 'Mind Tricks', kind: 'perk', value: 1, levelEffects: ['Shinobi may reveal 1 Card; then each enemy discards 1 Card', "Shuffle a Headache Card into each enemy's Deck", 'May reveal up to 2 Cards; then each enemy discards up to 2 Cards'] },
-  { id: 'arkane-arow', name: 'ARKANE AROW', kind: 'perk', value: 1, levelEffects: ['Target a Square within Range 3 and throw your Shield at it. Deal 1 Damage to an exposed enemy on collision. Hitting a Tomb destroys it and exposes its occupant unharmed', '+1 collision Damage', "Push an enemy 1 Square on collision. Deal 1 additional Damage if the enemy cannot be pushed"] },
+  { id: 'arkane-arow', name: 'ARKANE AROW', kind: 'perk', value: 1, levelEffects: ['Target a Square within Range 3 and throw your Shield at it. Deal 1 Damage to an exposed enemy on collision', '+1 collision Damage', "Push an enemy 1 Square on collision. Deal 1 additional Damage if the enemy cannot be pushed"] },
   { id: 'arm-da-wiz', name: 'Arm da Wiz', kind: 'perk', value: 1, levelEffects: ['Recall a chosen Shield from anywhere on the Gaming Board or create a new one without removing existing Shields. Equip the Shield. Destroy each Tomb the Shield passes through and pull each enemy passed through 1 Square toward Da Orkk', 'Deal 1 Damage if the Shield passes through an enemy during the Recall', 'Gain 1 Rage Stack and +2 Rage Stacks for each crossed enemy'] },
   { id: 'encourage', name: 'EncouRAGE', kind: 'perk', value: 1, levelEffects: ['Draw a Card from your Deck', 'Gain 1 Rage stack', 'Set Rage to 3, if below. Also draw 1 random Card from your Discard'] },
   { id: 'kyk', name: 'Kyk', kind: 'perk', value: 1, levelEffects: ['Push an adjacent Object or enemy 3 Squares. Enemy collisions deal 1 Damage; remaining movement transfers to the collided target when possible', 'Increase the push distance by 1 Square', 'Deal 3 Damage on collision, but destroy the pushed Object'] },
@@ -449,7 +449,7 @@ export type GamePhase = 'choosing-ray-of-fire-square' | 'choosing-fyrestarter-da
 export type CombatReveal = { counterspell?: { empowered: boolean }; attackCardId: CardTypeId; defendCardId: CardTypeId | null; attackBase: number; attackTotal: number; defendBase: number; defendTotal: number; attackModifiers?: CombatModifier[]; defendModifiers?: CombatModifier[]; combatWinnerId?: PlayerId; combatDamage?: number; afterCombatAttackDamage?: number; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; soulStrikeResult?: SoulStrikeResult; expiresAt: number; acknowledged: PlayerId[]; deferredAfterCombatState?: string; exhaust?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; attached: PlayerId[]; defenderMockery: number }; viciousMockery?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; applied: PlayerId[]; appliedValues: Partial<Record<PlayerId, number>> }; manaBarrage?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingLight?: { defenseCommand: Extract<GameCommand, { type: 'defend' }>; playerId: PlayerId }; blessingMight?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingFaith?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; mythrilHelmet?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId } };
 export type DamageLogEntry = { eventType: 'damage' | 'healing'; turn: number; targetId: PlayerId; sourceId: PlayerId; sourceKind: 'attack' | 'perk' | 'defense' | 'other'; amount: number; hpAfter: number; collision: boolean };
 export type PerkTargetingUndo = { deck: CardInstance[]; hand: CardInstance[]; discard: CardInstance[]; spellEcho: [CardInstance | null, CardInstance | null, CardInstance | null]; actionsRemaining: number; perkUsed: boolean; manaPoints: number; dakkothRangeBonus?: number; spellsingerExtraPerkUses?: number };
-export type GameState = SquareModificationState & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack } } & { appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; lensSelection?: LensAttackSelection; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean } | null; dashCancellation: { previousMovementRemaining: number; discardedCard: CardInstance | null } | null; danceThrough: { breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
+export type GameState = SquareModificationState & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack } } & { appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; lensSelection?: LensAttackSelection; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean; route?: Cell[] } | null; dashCancellation: { previousMovementRemaining: number; discardedCard: CardInstance | null } | null; danceThrough: { breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
 
 // Keep ready for saved-state compatibility; Base DEF depends only on ownership and position.
 export type KamelotChange = { label: string; ownerId: PlayerId; value: 1 | 2 | 3; ready: boolean };
@@ -3675,12 +3675,12 @@ function breezyPreventsDamage(state: GameState, target: PlayerState): boolean {
   return Boolean(combat?.breezyNegatesDamage && combat.defenderId === target.id);
 }
 
-function absorbManaShieldDamage(state: GameState, target: PlayerState, amount: number): number {
+function absorbManaShieldDamage(state: GameState, target: PlayerState, amount: number, kind: 'combat' | 'perk' = 'combat'): number {
   const capacity = target.manaShieldAbsorption ?? 0;
   if (amount <= 0 || capacity <= 0 || target.hp <= 0) return amount;
   const absorbed = Math.min(amount, capacity);
-  target.manaShieldAbsorption = capacity - absorbed;
-  state.log.unshift(`Mana Shield absorbed ${absorbed} Damage for ${target.name} (${target.manaShieldAbsorption} remaining).`);
+  target.manaShieldAbsorption = kind === 'perk' ? 0 : capacity - absorbed;
+  state.log.unshift(`Mana Shield absorbed ${absorbed} Damage for ${target.name}${kind === 'perk' ? ' and broke' : ` (${target.manaShieldAbsorption} remaining)`}.`);
   return amount - absorbed;
 }
 
@@ -3731,6 +3731,7 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
     state.log.unshift(`${target.name}'s Shadow Cloak negated ${resolvedAmount} Perk Damage.`);
     return 0;
   }
+<<<<<<< Updated upstream
   if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
   if (resolvedAmount > 0 && tombCombatHit && state.objects.some((object) => object.id === pending!.defenderTombId && object.kind === 'tomb')) {
     destroyObject(state, pending!.defenderTombId!, sourceId, effect ? 'Attack Card effect Damage' : 'combat Damage');
@@ -3738,6 +3739,11 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
     recordCombatDamageBlocked(state, target, 1);
     state.log.unshift(`${target.name}'s Tomb absorbed 1 Damage and broke; ${resolvedAmount} Damage rolled over to Hit Points.`);
   }
+||||||| Stash base
+  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
+=======
+  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount, 'perk');
+>>>>>>> Stashed changes
   const lichProtected = target.character === 'wreckna' && !target.traitBlocked && state.objects.some((object) => object.phylacteryOwnerId === target.id && object.phylacteryType);
   const dealt = Math.min(Math.max(0, target.hp - (lichProtected ? 1 : 0)), resolvedAmount);
   const creditedDamage = lichProtected ? resolvedAmount : dealt;
@@ -4370,7 +4376,15 @@ function captureMovementUndo(state: GameState, player: PlayerState) {
   if (state.movementUndo?.playerId === player.id) return;
   const snapshot = structuredClone(state);
   snapshot.movementUndo = null;
-  state.movementUndo = { playerId: player.id, stateJson: JSON.stringify(snapshot), actionsRemaining: player.actionsRemaining, perkUsed: player.perkUsed };
+  state.movementUndo = { playerId: player.id, stateJson: JSON.stringify(snapshot), actionsRemaining: player.actionsRemaining, perkUsed: player.perkUsed, route: [{ ...player.position }] };
+}
+
+export function movementCancellationPath(state: GameState, playerId: PlayerId, target: Cell): Cell[] {
+  const route = state.movementUndo?.route;
+  const from = state.players[playerId].position;
+  if (!route?.length || cellLabel(route[0]) !== cellLabel(target)
+    || cellLabel(route[route.length - 1]) !== cellLabel(from)) return [{ ...target }];
+  return route.slice(0, -1).reverse();
 }
 
 function cancelMovement(state: GameState, playerId: PlayerId): CommandResult {
@@ -4382,7 +4396,9 @@ function cancelMovement(state: GameState, playerId: PlayerId): CommandResult {
   const restored = JSON.parse(undo.stateJson) as GameState;
   restored.movementUndo = null;
   restored.perkUndoRevision = state.perkUndoRevision;
-  restored.players[playerId].visualMovementCause = 'movement-cancelled';
+  const restoredPlayer = restored.players[playerId];
+  restoredPlayer.visualMovementCause = 'movement-cancelled';
+  restoredPlayer.visualMovement = { from: { ...player.position }, path: movementCancellationPath(state, playerId, restoredPlayer.position), slideEffectsIgnored: true };
   restored.log.unshift(`${restored.players[playerId].name} cancelled their movement and returned to the position before movement began.`);
   return ok(restored);
 }
@@ -4872,6 +4888,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     const previousUnderfoot = player.swiftformEnemyUnderfoot;
     const movementOrigin = { ...player.position };
     captureMovementUndo(state, player);
+    if (state.phase === 'dashing' || player.fyrestarter?.stage === 'active') removeManaShield(state, player, 'Dash');
     // Walking and Dash can cross the pickup squares without stopping on them.
     for (const cell of path) collectHotPotato(state, player.id, cell);
     recordQuestMovement(state, player.id, cost, false, command.to);
@@ -4893,6 +4910,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     }
     const slideEnteredFrom = path.length > 1 ? path[path.length - 2] : movementOrigin;
     applySlideSquare(state, player, slideEnteredFrom, true);
+    state.movementUndo?.route?.push(...player.visualMovement.path);
     const tetherMovementCells = path.map((cell) => ({ ...cell }));
     if (tetherMovementCells.length === 0 || cellLabel(tetherMovementCells[tetherMovementCells.length - 1]) !== cellLabel(player.position)) tetherMovementCells.push({ ...player.position });
     resolveRelocateTetherMovementDamage(state, player, movementOrigin, tetherMovementCells);
@@ -9767,10 +9785,10 @@ function resolveKykDirection(state: GameState, playerId: PlayerId, to: Cell): Co
   state.log.unshift(`Kyk pushed ${object.name} up to ${kyk.distance} Squares.`);
   return ok(state);
 }
-function removeManaShieldForShizzle(state: GameState, player: PlayerState): void {
+function removeManaShield(state: GameState, player: PlayerState, action: 'Shizzle' | 'Dash'): void {
   if ((player.manaShieldAbsorption ?? 0) <= 0) return;
   player.manaShieldAbsorption = 0;
-  state.log.unshift(`Shizzle removed ${player.name}'s Mana Shield.`);
+  state.log.unshift(`${action} removed ${player.name}'s Mana Shield.`);
 }
 
 function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cell): CommandResult {
@@ -9788,7 +9806,7 @@ function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cel
   if (state.objects.some((object) => object.position.x === to.x && object.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   if (Object.values(state.players).some((entry) => entry.id !== playerId && entry.hp > 0 && entry.position.x === to.x && entry.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   const passedEnemies = shizzle.level >= 2 ? enemyBodies(state, playerId).filter((entry) => path.slice(0, -1).some((cell) => cell.x === entry.position.x && cell.y === entry.position.y)) : [];
-  removeManaShieldForShizzle(state, player);
+  removeManaShield(state, player, 'Shizzle');
   recordQuestMovement(state, player.id, steps, false, to);
   const enteredFrom = path.length > 1 ? path[path.length - 2] : { ...player.position };
   player.visualMovement = { from: { ...player.position }, path: path.map((cell) => ({ ...cell })), sourceCardId: 'shizzle' };
@@ -9812,7 +9830,7 @@ function moveShizzle(state: GameState, player: PlayerState, to: Cell): CommandRe
   if (targetObject && shizzle.stepsRemaining <= 1) return fail(state, 'Shizzle must finish on an empty Square.');
   const targetEnemy = enemyBodyAt(state, player.id, to);
   if (targetEnemy && shizzle.stepsRemaining <= 1) return fail(state, 'Shizzle must finish on an empty Square.');
-  if (!shizzle.started) removeManaShieldForShizzle(state, player);
+  if (!shizzle.started) removeManaShield(state, player, 'Shizzle');
   const shizzleBodies = shizzle as typeof shizzle & { bodyUnderfoot?: CharacterBody | null };
   const passedEnemy = shizzleBodies.bodyUnderfoot ?? (shizzle.enemyUnderfoot ? characterBody(state, 'player', shizzle.enemyUnderfoot) : null);
   const enteredFrom = { ...player.position };
@@ -10656,7 +10674,14 @@ function spendMovementRandomly(state: GameState, player: PlayerState, effectName
 }
 
 function resolveBurningDash(state: GameState, player: PlayerState): GameState {
+<<<<<<< Updated upstream
   const burningCards = player.hand.filter((card) => isBurningCard(card));
+||||||| Stash base
+  const burningCards = player.hand.filter((card) => card.cardId === 'burning');
+=======
+  removeManaShield(state, player, 'Dash');
+  const burningCards = player.hand.filter((card) => card.cardId === 'burning');
+>>>>>>> Stashed changes
   player.rageGainLocked = false;
   const damage = resolveBurningDamage(state, player, burningCards);
   const burningIds = burningCards.map((card) => card.instanceId);

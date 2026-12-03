@@ -181,6 +181,7 @@ import {
   isCardRevealedToOpponents,
   kamelotChanges,
   movementPath,
+  movementCancellationPath,
   movementCost,
   orkkActionEventForCommand,
   perkUseEventForTransition,
@@ -1807,7 +1808,11 @@ function dispatch(command: GameCommand, fromBot = false) {
       debugRecorder.event('command.rejected', { command, error: 'Waiting for seat assignment' });
       return notify('Waiting for your seat assignment.');
     }
-    if (movementCancellationTarget) beginObiWanCancellationReturn(command.playerId, movementCancellationTarget);
+    if (movementCancellationTarget) {
+      const path = movementCancellationPath(gameState, command.playerId, movementCancellationTarget);
+      beginObiWanCancellationReturn(command.playerId, movementCancellationTarget,
+        movementCancellationVisualPath(command.playerId, gameState.players[command.playerId].position, path));
+    }
     if (command.type === 'move' && gameState.phase === 'dance-through'
       && gameState.players[command.playerId]?.character === 'shinobi') {
       pendingOnlineDanceSteps.set(command.playerId, gameState.danceThrough?.stepsRemaining ?? 0);
@@ -1833,7 +1838,6 @@ function dispatch(command: GameCommand, fromBot = false) {
   const perkUseEvent = perkUseEventForTransition(previousGameState, command, gameState);
   selection.send({ type: 'CLEAR' });
   if (command.type === 'cancel-targeting' && previousGameState.lensSelection && gameState.phase === 'active') selection.send({ type: 'SELECT_ATTACK', cardInstanceId: previousGameState.lensSelection.cardInstanceId });
-  if (movementCancellationTarget) beginObiWanCancellationReturn(command.playerId, movementCancellationTarget);
   if (orkkVisualIntent) applyOrkkVisualIntent(orkkVisualIntent);
   renderAll();
   if (perkUseEvent) spawnPerkUseLabel(perkUseEvent);
@@ -2781,7 +2785,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const evocationDraws = Math.max(0, player.evocationNextAttackDraws ?? 0);
     const evocationIcon = player.hp > 0 && (evocationRange > 0 || evocationDraws > 0) ? `<div class="status-icon" tabindex="0" aria-label="Evocation: +${evocationRange} Range, ${evocationDraws} queued draw${evocationDraws === 1 ? '' : 's'}">${gameIcon('spellbook')}${evocationDraws > 0 ? `<b>${evocationDraws}</b>` : ''}<span class="status-tooltip"><strong>Evocation</strong>${evocationRange > 0 ? `+${evocationRange} Attack Range until the end of this turn. ` : ''}${evocationDraws > 0 ? `Draw ${evocationDraws} Card${evocationDraws === 1 ? '' : 's'} after your next Attack. This draw remains pending across turns until used.` : ''}</span></div>` : '';
     const reserve = Math.max(0, player.manaShieldAbsorption ?? 0);
-    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: ${reserve} absorption remaining">${gameIcon('mana-shield-reserve')}<b>${reserve}</b><span class="status-tooltip"><strong>Mana Shield</strong>Absorbs up to ${reserve} more combat or Perk Damage. Using Shizzle removes the shield.</span></div>` : '';
+    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: ${reserve} absorption remaining">${gameIcon('mana-shield-reserve')}<b>${reserve}</b><span class="status-tooltip"><strong>Mana Shield</strong>Absorbs up to ${reserve} more combat or Perk Damage. The first Perk hit breaks the shield after absorption. Using Shizzle or Dash removes the shield.</span></div>` : '';
     const stacks = pinnedCount(player);
     const headacheInHand = player.hand.filter((card) => card.cardId === 'headache').length;
     const headacheInDiscard = player.discard.filter((card) => card.cardId === 'headache').length;
@@ -5053,7 +5057,7 @@ const impactAnimations = new Map<PlayerId, number>();
 const damageNumbers: { sprite: THREE.Sprite; playerId: PlayerId; lane: number; startedAt: number; origin: THREE.Vector3 }[] = [];
 const statEffectBubbles: { element: HTMLDivElement; playerId: PlayerId; slot: number; startedAt: number }[] = [];
 const lastVisualCells = new Map<PlayerId, string>();
-type CharacterMovementAnimation = { pyrodash?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideSegmentIndex?: number; slideStartsAtMs?: number };
+type CharacterMovementAnimation = { pyrodash?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideSegmentIndex?: number; slideStartsAtMs?: number };
 const movementAnimations = new Map<PlayerId, CharacterMovementAnimation>();
 const pendingOnlineDanceSteps = new Map<PlayerId, number>();
 
@@ -6598,6 +6602,7 @@ function updateCharacterMovement(time: number) {
         eased = THREE.MathUtils.lerp(slideRouteStart, 1, slideProgress);
       }
     }
+    animation.routeProgress = eased;
     dashPreviousPosition.copy(group.position);
     const hasMovementDirection = moveAlongAnimationRoute(group.position, animation.from, animation.to, animation.path, eased, characterMovementDirection);
     if (animation.pyrodash && animation.animationId) {
@@ -10324,23 +10329,37 @@ function obiWanMovementCancellationTarget(state: GameState, playerId: PlayerId):
   }
 }
 
-function beginObiWanCancellationReturn(playerId: PlayerId, targetCell: Cell) {
+function movementCancellationVisualPath(playerId: PlayerId, fromCell: Cell, cells: Cell[]) {
+  const path = cells.map(worldPosition);
+  const forward = movementAnimations.get(playerId);
+  if (!forward?.path?.length || forward.obiWanReturn || !forward.to.equals(worldPosition(fromCell))) return path;
+  const forwardPath = forward.path;
+  if (forwardPath.length > path.length
+    || !forwardPath.slice(0, -1).every((point, index) => point.equals(path[forwardPath.length - 2 - index]))) return path;
+  // Start at the current animation segment if the forward move is still playing.
+  const untraveled = Math.max(0, forwardPath.length - 1 - Math.floor((forward.routeProgress ?? 0) * forwardPath.length));
+  return path.slice(untraveled);
+}
+
+function beginObiWanCancellationReturn(playerId: PlayerId, targetCell: Cell, path: THREE.Vector3[]) {
   const group = dummyGroups.get(playerId);
   if (!group) return;
   const target = worldPosition(targetCell);
   const from = group.position.clone();
-  const travelSquares = distanceFromWorld(from, target);
+  const travelSquares = path.length || distanceFromWorld(from, target);
   pendingMovementCancellationTargets.set(playerId, cellLabel(targetCell));
   movementAnimations.set(playerId, {
     from,
     to: target,
     startedAt: performance.now(),
     duration: Math.max(120, obiWanRunningDuration(travelSquares)),
+    path,
     travelSquares,
     obiWanReturn: true,
   });
-  const dx = target.x - from.x;
-  const dz = target.z - from.z;
+  const firstStep = path[0] ?? target;
+  const dx = firstStep.x - from.x;
+  const dz = firstStep.z - from.z;
   if (Math.abs(dx) + Math.abs(dz) > 0.0001) group.rotation.y = characterFacingRotation(group, dx, dz);
   const state = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
   if (!state) return;
@@ -11546,26 +11565,26 @@ function syncBoard() {
       faceCharacterTowardNearestOpponent(group, id);
     } else if (previousKey !== targetKey || (recordedMovement?.sourceCardId === 'pyrodash' && recordedMovement.animationId !== group.userData.lastPyrodashAnimationId)) {
       fadePerkUseLabelForMovement(id, targetKey, gameState.players[id].visualMovementCause, gameState.players[id].visualMovement?.sourceCardId);
-      const cancellationReturn = character === 'shinobi' && (
-        gameState.players[id].visualMovementCause === 'movement-cancelled'
-        || pendingMovementCancellationTargets.get(id) === targetKey
-      );
-      if (cancellationReturn) {
+      const movementCancelled = gameState.players[id].visualMovementCause === 'movement-cancelled';
+      const previousCell = { x: previousKey.charCodeAt(0) - 64, y: Number(previousKey.slice(1)) - 1 };
+      const recordedPathMatches = recordedMovement
+        && cellLabel(recordedMovement.from) === previousKey
+        && recordedMovement.path.length > 0
+        && cellLabel(recordedMovement.path[recordedMovement.path.length - 1]) === targetKey;
+      const cancellationPath = movementCancelled && recordedPathMatches
+        ? movementCancellationVisualPath(id, previousCell, recordedMovement.path)
+        : [];
+      if (character === 'shinobi' && (movementCancelled || pendingMovementCancellationTargets.get(id) === targetKey)) {
         const existingReturn = movementAnimations.get(id);
         if (existingReturn?.obiWanReturn) existingReturn.to.copy(target);
-        else beginObiWanCancellationReturn(id, cell);
+        else beginObiWanCancellationReturn(id, cell, cancellationPath);
         pendingMovementCancellationTargets.delete(id);
         delete gameState.players[id].visualMovementCause;
       } else {
         const from = group.position.clone();
-        const previousCell = { x: previousKey.charCodeAt(0) - 64, y: Number(previousKey.slice(1)) - 1 };
-        const recordedPathMatches = recordedMovement
-          && cellLabel(recordedMovement.from) === previousKey
-          && recordedMovement.path.length > 0
-          && cellLabel(recordedMovement.path[recordedMovement.path.length - 1]) === targetKey;
-        const shouldFollowWalkingPath = id === gameState.activePlayerId && (gameState.phase === 'active' || gameState.phase === 'dashing');
+        const shouldFollowWalkingPath = !movementCancelled && id === gameState.activePlayerId && (gameState.phase === 'active' || gameState.phase === 'dashing');
         const walkingPath = recordedPathMatches ? recordedMovement.path : shouldFollowWalkingPath ? movementPath(gameState, { ...gameState.players[id], position: previousCell }, cell) : [];
-        const visualPath = walkingPath.map(worldPosition);
+        const visualPath = movementCancelled ? cancellationPath : walkingPath.map(worldPosition);
         const travelSquares = Math.max(1, visualPath.length || distanceFromWorld(from, target));
         const slideSegmentIndex = recordedPathMatches && recordedMovement ? automaticSlideSegmentIndex(recordedMovement) : undefined;
         const forced = gameState.players[id].visualMovementCause === 'enemy-ability';
@@ -13530,8 +13549,16 @@ function renderCharacterBrowserCards() {
     const valueCopy = card.kind === 'attack' ? 'ATTACK VALUE' : card.kind === 'defend' ? 'BLOCK VALUE' : card.kind === 'combat' ? '' : card.kind === 'status' ? 'CARD VALUE' : 'PERK VALUE';
     const extraInfo = card.extraInfo ? cardTextHtml(card.extraInfo) : '';
     const perkFooter = [effectText ? cardTextHtml(effectText) : '', extraInfo].filter(Boolean).join('<br>');
+<<<<<<< Updated upstream
     const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
     return `<article class="character-perk-card ${cardVisualClass(card)}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
+||||||| Stash base
+    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description${consumeText || specialText ? ' has-consume' : ''}">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
+    return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
+=======
+    const rules = card.kind === 'perk' ? `<div class="character-perk-levels">${levelCopy}</div>${perkFooter ? `<p class="character-perk-extra">${perkFooter}</p>` : ''}` : `<p class="character-perk-extra character-card-description">${cardTextHtml(effectText || 'No additional effect.')}</p>${consumeText ? `<p class="character-perk-extra character-consume-description">${cardTextHtml(consumeText)}</p>` : ''}${specialText ? `<p class="character-perk-extra character-consume-description"><em>${cardTextHtml(specialText)}</em></p>` : ''}${extraInfo ? `<p class="character-perk-extra">${extraInfo}</p>` : ''}`;
+    return `<article class="character-perk-card ${card.kind}" data-browser-perk="${index}"><span>${typeCopy}</span><h4>${cardNameHtml(card)}</h4>${card.kind === 'combat' ? '' : `<small>${card.value} ${valueCopy}</small>`}${rules}</article>`;
+>>>>>>> Stashed changes
   }).join('');
   byId('perkBrowserTrack').scrollLeft = 0;
   updatePerkBrowserControls();
@@ -13542,7 +13569,7 @@ function showBrowserPerk(index: number) {
   const cards = track.querySelectorAll<HTMLElement>('.character-perk-card');
   if (!cards.length) return;
   browserPerkIndex = THREE.MathUtils.clamp(index, 0, cards.length - 1);
-  cards[browserPerkIndex].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
+  track.scrollTo({ left: cards[browserPerkIndex].offsetLeft - cards[0].offsetLeft, behavior: 'smooth' });
   updatePerkBrowserControls();
 }
 

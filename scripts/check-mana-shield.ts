@@ -88,13 +88,14 @@ for (const stack of [false, true]) {
 }
 
 for (const [cardId, targetCommand] of [['arcane-missle', 'arcane-missle-target'], ['fireball', 'fireball-target']] as const) {
-  let state = setup(false, 0, 1);
+  let state = setup(false, 0, cardId === 'arcane-missle' ? 3 : 1);
   state.players.P1.character = 'magician';
   state.players.P1.hand = [{ instanceId: 'perk', cardId }];
   state = step(state, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'perk', destination: 'direct' });
   state = step(state, { type: targetCommand, playerId: 'P1', targetId: 'P2' });
-  assert.equal(state.players.P2.manaShieldAbsorption, 0);
-  assert.equal(state.players.P2.hp, cardId === 'fireball' ? 29 : 30);
+  assert.equal(state.players.P2.manaShieldAbsorption, 0, 'Any Perk hit breaks the shield, including a fully absorbed hit.');
+  assert.equal(state.players.P2.hp, cardId === 'fireball' ? 29 : 30, 'The breaking hit still uses the available absorption.');
+  assert.equal(dealDamage(state, state.players.P2, 1, false, 'P1', 'perk'), 1, 'A following Perk hit reaches HP.');
 }
 for (const mode of ['generate', 'consume'] as const) {
   let state = setup(false, 3);
@@ -113,6 +114,8 @@ for (const mode of ['generate', 'consume'] as const) {
 const hazard = setup(false, 0, 2);
 assert.equal(dealDamage(hazard, hazard.players.P2, 1), 1);
 assert.equal(hazard.players.P2.manaShieldAbsorption, 2, 'Other damage does not deplete the shield.');
+assert.equal(dealDamage(hazard, hazard.players.P2, 0, false, 'P1', 'perk'), 0);
+assert.equal(hazard.players.P2.manaShieldAbsorption, 2, 'Zero Perk Damage leaves the shield intact.');
 
 for (const manaMode of ['generate', 'consume'] as const) {
   let state = setup(false, 0, 2);
@@ -126,6 +129,22 @@ for (const manaMode of ['generate', 'consume'] as const) {
   state = step(targeting, { type: manaMode === 'consume' ? 'move' : 'shizzle-destination', playerId: 'P2', to: { x: 4, y: 2 } });
   assert.equal(state.players.P2.manaShieldAbsorption, 0);
 }
+for (const cost of ['attack-2', 'burning'] as const) {
+  let state = setup(false, 0, 2);
+  state.activePlayerId = 'P2';
+  state.players.P2.freeMoveUsed = true;
+  state.players.P2.hand = [{ instanceId: 'cost', cardId: cost }];
+  state = step(state, { type: 'dash', playerId: 'P2' });
+  if (cost === 'attack-2') {
+    state = step(state, { type: 'discard-card', playerId: 'P2', cardInstanceId: 'cost' });
+    assert.equal(state.players.P2.manaShieldAbsorption, 2);
+    const cancelled = step(state, { type: 'cancel-dash', playerId: 'P2' });
+    assert.equal(cancelled.players.P2.manaShieldAbsorption, 2, 'Cancelling Dash before movement preserves the shield.');
+    state = step(state, { type: 'move', playerId: 'P2', to: { x: 4, y: 2 } });
+  }
+  assert.equal(state.players.P2.manaShieldAbsorption, 0, 'Dash removes the shield.');
+}
+
 // The bubble has no timeout while stored, follows movement, and frees GPU resources.
 const scene = new THREE.Scene();
 const effect = new ManaShieldVisual(scene, new THREE.Vector3(), 0);
@@ -146,4 +165,4 @@ assert.equal(reusableShield.root.children[0], shell);
 assert.equal(reusableShield.root.visible, true);
 assert.equal(reusableShield.update(600_000), true, 'A reused shield must clear its previous burst');
 reusableShield.dispose();
-console.log('Mana Shield checks passed: combat and Perk absorption, turn persistence, cancellation, Shizzle, and bubble lifecycle.');
+console.log('Mana Shield checks passed: combat and Perk absorption, turn persistence, cancellation, Shizzle, Dash, and bubble lifecycle.');
