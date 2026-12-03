@@ -27,40 +27,32 @@ export class LoganAttackVisual {
   private readonly head = new THREE.Group();
   private readonly impactRoot = new THREE.Group();
   private readonly rings: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
-  private readonly motes: THREE.InstancedMesh;
+  private readonly motes: THREE.InstancedMesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
   private readonly dummy = new THREE.Object3D();
-  private readonly axis: THREE.Vector3;
-  private readonly side: THREE.Vector3;
-  private readonly up: THREE.Vector3;
+  private readonly axis = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
   private readonly point = new THREE.Vector3();
-  private readonly from: THREE.Vector3;
-  private readonly to: THREE.Vector3;
+  private readonly from = new THREE.Vector3();
+  private readonly to = new THREE.Vector3();
   private readonly energy: THREE.ShaderMaterial;
-  private readonly core: THREE.Mesh;
+  private readonly shell: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private readonly core: THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshBasicMaterial>;
   private readonly seal: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  private readonly flight: number;
-  private readonly size: number;
+  private flight = 0;
+  private size = 0;
+  private startedAt = 0;
+  private spell: LoganSpell = 'arcane-bolt';
+  private onImpact?: () => void;
   private impacted = false;
   private disposed = false;
   private readonly charge = 180;
 
   constructor(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3,
-    private readonly spell: LoganSpell, consume: boolean,
-    private readonly startedAt: number, private readonly onImpact: () => void) {
-    this.from = from.clone();
-    this.to = to.clone();
-    this.flight = spell === 'mana-blast' ? 540 : 420;
-    this.size = (spell === 'mana-blast' ? 0.36 : 0.21) * (consume ? 1.3 : 1);
-    this.axis = to.clone().sub(from).normalize();
-    if (this.axis.lengthSq() < 0.001) this.axis.set(0, 0, 1);
-    this.side = new THREE.Vector3().crossVectors(this.axis, new THREE.Vector3(0, 1, 0));
-    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
-    this.side.normalize();
-    this.up = new THREE.Vector3().crossVectors(this.side, this.axis).normalize();
-    const color = new THREE.Color(spell === 'arcane-bolt' ? 0x9854ff : spell === 'mana-barrage' ? 0x696bff : 0x26bfff);
-    const pale = new THREE.Color(spell === 'arcane-bolt' ? 0xf2caff : 0xbaffff);
+    spell: LoganSpell, consume: boolean,
+    startedAt: number, onImpact: () => void, private readonly reusable = false) {
     this.energy = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 }, alpha: { value: 1 }, tint: { value: color } },
+      uniforms: { time: { value: 0 }, alpha: { value: 1 }, tint: { value: new THREE.Color() } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       vertexShader: `varying vec3 vNormal, vView, vLocal;
         void main() {
@@ -79,47 +71,74 @@ export class LoganAttackVisual {
             (0.06 + rim * 0.65 + filament * 0.35) * alpha);
         }`,
     });
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), this.energy);
-    shell.scale.setScalar(this.size * 1.9);
-    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(this.size * 0.6, 2),
-      new THREE.MeshBasicMaterial({ color: pale, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    this.head.add(shell, this.core);
-    this.head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.axis);
-    if (spell !== 'mana-blast') this.head.scale.z = 1.8;
-    const ringMaterial = () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0,
+    this.shell = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), this.energy);
+    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2),
+      new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.head.add(this.shell, this.core);
+    const ringMaterial = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     this.seal = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 64, 1, 0, Math.PI * 1.8), ringMaterial());
-    this.seal.position.copy(from);
-    this.seal.quaternion.copy(this.head.quaternion);
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 72), ringMaterial());
-      if (i === 0) ring.rotation.x = -Math.PI / 2;
-      else { ring.quaternion.copy(this.head.quaternion); ring.rotateY((i - 1) * 0.7); }
       this.rings.push(ring);
       this.impactRoot.add(ring);
     }
-    this.impactRoot.position.copy(to);
     this.motes = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
-      new THREE.MeshBasicMaterial({ color: pale, transparent: true, opacity: 0.85,
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 72);
     this.motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.motes.frustumCulled = false;
-    this.root.name = spell === 'arcane-bolt' ? 'ArcaneBoltCast' : spell === 'mana-barrage' ? 'ManaBarrageCast' : 'ManaBlastCast';
     this.root.add(this.head, this.seal, this.impactRoot, this.motes);
     this.root.traverse(part => { part.raycast = () => {}; });
+    this.start(scene, from, to, spell, consume, startedAt, onImpact);
+  }
+
+  start(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3, spell: LoganSpell, consume: boolean,
+    startedAt: number, onImpact: () => void) {
+    this.spell = spell;
+    this.startedAt = startedAt;
+    this.onImpact = onImpact;
+    this.impacted = false;
+    this.from.copy(from);
+    this.to.copy(to);
+    this.flight = spell === 'mana-blast' ? 540 : 420;
+    this.size = (spell === 'mana-blast' ? 0.36 : 0.21) * (consume ? 1.3 : 1);
+    this.axis.subVectors(to, from).normalize();
+    if (this.axis.lengthSq() < 0.001) this.axis.set(0, 0, 1);
+    this.side.crossVectors(this.axis, new THREE.Vector3(0, 1, 0));
+    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
+    this.side.normalize();
+    this.up.crossVectors(this.side, this.axis).normalize();
+    const color = spell === 'arcane-bolt' ? 0x9854ff : spell === 'mana-barrage' ? 0x696bff : 0x26bfff;
+    const pale = spell === 'arcane-bolt' ? 0xf2caff : 0xbaffff;
+    this.energy.uniforms.tint.value.setHex(color);
+    this.shell.scale.setScalar(this.size * 1.9);
+    this.core.scale.setScalar(this.size * 0.6);
+    this.core.material.color.setHex(pale);
+    this.motes.material.color.setHex(pale);
+    this.head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.axis);
+    this.seal.position.copy(from);
+    this.seal.material.color.setHex(color);
+    this.rings.forEach((ring, i) => {
+      ring.material.color.setHex(color);
+      if (i === 0) ring.rotation.set(-Math.PI / 2, 0, 0);
+      else { ring.quaternion.copy(this.head.quaternion); ring.rotateY((i - 1) * 0.7); }
+    });
+    this.impactRoot.position.copy(to);
+    this.root.name = spell === 'arcane-bolt' ? 'ArcaneBoltCast' : spell === 'mana-barrage' ? 'ManaBarrageCast' : 'ManaBlastCast';
     scene.add(this.root);
     this.update(startedAt);
   }
 
   update(time: number): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || !this.root.parent) return false;
     const age = Math.max(0, time - this.startedAt);
     const progress = THREE.MathUtils.clamp((age - this.charge) / this.flight, 0, 1);
     const burst = Math.max(0, age - this.charge - this.flight) / 1000;
     const hit = age >= this.charge + this.flight;
     if (burst >= 0.85) {
-      if (!this.impacted) { this.impacted = true; this.onImpact(); }
-      this.dispose(); return false;
+      if (!this.impacted) { this.impacted = true; this.onImpact?.(); }
+      this.stop(); return false;
     }
     this.energy.uniforms.time.value = age / 1000;
     this.energy.uniforms.alpha.value = hit ? Math.max(0, 1 - burst * 7) : Math.min(1, age / this.charge);
@@ -165,14 +184,21 @@ export class LoganAttackVisual {
     }
     this.motes.instanceMatrix.needsUpdate = true;
     // Run after placing the flash so damage and destruction share its hit frame.
-    if (hit && !this.impacted) { this.impacted = true; this.onImpact(); }
+    if (hit && !this.impacted) { this.impacted = true; this.onImpact?.(); }
     return true;
+  }
+
+  stop() {
+    this.root.removeFromParent();
+    this.onImpact = undefined;
+    if (!this.reusable) this.dispose();
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
     this.root.removeFromParent();
+    this.onImpact = undefined;
     this.root.traverse(part => {
       if (!(part instanceof THREE.Mesh)) return;
       part.geometry.dispose();

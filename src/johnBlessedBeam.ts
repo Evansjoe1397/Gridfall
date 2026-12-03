@@ -19,9 +19,9 @@ export function johnBeamPhase(elapsedMs: number, travelMs: number) {
 /** A travelling front becomes a sustained beam, anchored to the moving staff socket. */
 export class JohnBlessedBeam {
   readonly group = new THREE.Group();
-  readonly travelMs: number;
-  readonly endsAt: number;
-  private hit = false;
+  travelMs = 0;
+  private elapsedMs: number | undefined;
+  private onImpact: (() => void) | undefined;
   private readonly halo = new THREE.Group();
   private readonly impact = new THREE.Group();
   private readonly beams: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -35,9 +35,7 @@ export class JohnBlessedBeam {
   private readonly yAxis = new THREE.Vector3(0, 1, 0);
   private readonly zAxis = new THREE.Vector3(0, 0, 1);
 
-  constructor(readonly startedAt: number, distance: number, private readonly onImpact: () => void, style: 'light' | 'might' = 'light') {
-    this.travelMs = johnBeamTravelMs(distance);
-    this.endsAt = startedAt + this.travelMs + JOHN_BEAM_HOLD_MS + JOHN_BEAM_FADE_MS;
+  constructor(readonly style: 'light' | 'might') {
     this.group.name = style === 'might' ? 'JohnBlessedMightBeam' : 'JohnBlessedLightBeam';
     this.halo.name = 'StaffHeadLightHalo';
     this.impact.name = 'BlessedBeamImpact';
@@ -84,8 +82,17 @@ export class JohnBlessedBeam {
     this.impact.visible = false;
   }
 
-  update(time: number, origin: THREE.Vector3, target: THREE.Vector3): boolean {
-    const elapsed = Math.max(0, time - this.startedAt);
+  start(distance: number, onImpact: () => void) {
+    this.travelMs = johnBeamTravelMs(distance);
+    this.elapsedMs = undefined;
+    this.onImpact = onImpact;
+  }
+
+  update(frameDeltaMs: number, origin: THREE.Vector3, target: THREE.Vector3): boolean {
+    // Start at the staff on the release frame. After a stall, advance by at
+    // most the same 50 ms used by the character mixer.
+    const elapsed = this.elapsedMs === undefined ? 0 : this.elapsedMs + THREE.MathUtils.clamp(frameDeltaMs, 0, 50);
+    this.elapsedMs = elapsed;
     const phase = johnBeamPhase(elapsed, this.travelMs);
     this.direction.subVectors(target, origin).normalize();
     this.front.lerpVectors(origin, target, phase.reach);
@@ -121,18 +128,24 @@ export class JohnBlessedBeam {
     this.impactLight.position.copy(target);
     this.impactLight.intensity = phase.arrived ? 4 * phase.opacity : 0;
     for (const entry of this.materials) entry.material.opacity = entry.opacity * phase.opacity;
-    if (phase.arrived && !this.hit) {
-      this.hit = true;
-      this.onImpact();
+    if (phase.arrived && this.onImpact) {
+      const onImpact = this.onImpact;
+      this.onImpact = undefined;
+      onImpact();
     }
     return phase.finished;
   }
 
   dispose() {
-    this.group.removeFromParent();
+    this.stop();
     const geometries = new Set<THREE.BufferGeometry>();
     this.group.traverse((object) => { if (object instanceof THREE.Mesh) geometries.add(object.geometry); });
     geometries.forEach((geometry) => geometry.dispose());
     this.materials.forEach(({ material }) => material.dispose());
+  }
+
+  stop() {
+    this.group.removeFromParent();
+    this.onImpact = undefined;
   }
 }

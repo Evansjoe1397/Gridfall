@@ -254,7 +254,7 @@ export const CARDS: readonly Card[] = [
   { id: 'mana-barrage', name: 'Mana Barrage', kind: 'attack', value: 3, effectText: 'During combat, you may spend 1 Mana Point to deal 1 Damage to the target.', consumeText: 'Consume: Deal 2 guaranteed Damage after combat instead.' },
   { id: 'grimoire-cleanse', name: 'Grimoire Cleanse', kind: 'attack', value: 3, effectText: 'If you win combat, force the target to Discard 2 Cards.', consumeText: 'Consume: Gain +1 MOV per Card discarded.' },
   { id: 'spellblock', name: 'SpellBlock', kind: 'defend', value: 2, effectText: 'Before combat: cancel the Attack Card effect. Generate Mana Points equal to the amount of Damage blocked in combat.' },
-  { id: 'mana-shield', name: 'Mana Shield', kind: 'defend', value: 0, effectText: 'Defend Value is equal to the amount of Stored Mana points. Remove 1 Mana Point if any Damage was blocked in this combat. Unused defend block will improve the Defend Value of the card in next combat.' },
+  { id: 'mana-shield', name: 'Mana Shield', kind: 'defend', value: 2, effectText: 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. Using Shizzle removes this effect.' },
   { id: 'arcane-barrier', name: 'Arcane Barrier', kind: 'defend', value: 2, effectText: "Push the adjacent Attacker 1 Square away. Deal 1 Damage if they can't be pushed." },
   { id: 'counterspell', name: 'Counterspell', kind: 'defend', value: 3, effectText: "If Logan has any stored Mana Points, deal 1 Damage to the attacking Player. Place a Headache Card on top of the enemy's Deck." },
   { id: 'blink', name: 'Blink', kind: 'defend', value: 0, effectText: 'Before combat, remove all Mana Points. If you have none, discard another Card from your Hand instead. If neither cost can be paid, Blink has no effect. Otherwise, choose a currently visible empty Square, then teleport there after the combat window closes. The Attack misses: prevent all Damage and negative effects on Logan. Other after-combat effects still resolve.' },
@@ -273,8 +273,8 @@ export const CARDS: readonly Card[] = [
   { id: 'force-pull', name: 'Force Pull', kind: 'perk', value: 1, levelEffects: ['Pull an enemy or Object within Range 3 one Square toward Shinobi', 'Increase Pull distance and Range by 1 Square', 'Apply 1 -MOV stack to the target'] },
   { id: 'swiftform', name: 'Swiftform', kind: 'perk', value: 1, levelEffects: ['Gain +1 MOV until your next turn. Can move through enemies', 'Gain +2 MOV instead', 'Apply 1 -MOV stack when moving through each enemy. Gain Lightsaber status at the end of the turn'] },
   { id: 'mind-tricks', name: 'Mind Tricks', kind: 'perk', value: 1, levelEffects: ['Shinobi may reveal 1 Card; then each enemy discards 1 Card', "Shuffle a Headache Card into each enemy's Deck", 'May reveal up to 2 Cards; then each enemy discards up to 2 Cards'] },
-  { id: 'arkane-arow', name: 'ARKANE AROW', kind: 'perk', value: 1, levelEffects: ['Target a Square within Range 3 and throw your Shield at it. Deal 1 Damage if it collides with an enemy', '+1 collision Damage', "Push an enemy 1 Square on collision. Deal 1 additional Damage if the enemy cannot be pushed"] },
-  { id: 'arm-da-wiz', name: 'Arm da Wiz', kind: 'perk', value: 1, levelEffects: ['Recall a chosen Shield from anywhere on the Gaming Board or create a new one without removing existing Shields. Equip the Shield. Pull each enemy passed through 1 Square toward Da Orkk', 'Deal 1 Damage if the Shield passes through an enemy during the Recall', 'Gain 1 Rage Stack and +2 Rage Stacks for each crossed enemy'] },
+  { id: 'arkane-arow', name: 'ARKANE AROW', kind: 'perk', value: 1, levelEffects: ['Target a Square within Range 3 and throw your Shield at it. Deal 1 Damage to an exposed enemy on collision. Hitting a Tomb destroys it and exposes its occupant unharmed', '+1 collision Damage', "Push an enemy 1 Square on collision. Deal 1 additional Damage if the enemy cannot be pushed"] },
+  { id: 'arm-da-wiz', name: 'Arm da Wiz', kind: 'perk', value: 1, levelEffects: ['Recall a chosen Shield from anywhere on the Gaming Board or create a new one without removing existing Shields. Equip the Shield. Destroy each Tomb the Shield passes through and pull each enemy passed through 1 Square toward Da Orkk', 'Deal 1 Damage if the Shield passes through an enemy during the Recall', 'Gain 1 Rage Stack and +2 Rage Stacks for each crossed enemy'] },
   { id: 'encourage', name: 'EncouRAGE', kind: 'perk', value: 1, levelEffects: ['Draw a Card from your Deck', 'Gain 1 Rage stack', 'Set Rage to 3, if below. Also draw 1 random Card from your Discard'] },
   { id: 'kyk', name: 'Kyk', kind: 'perk', value: 1, levelEffects: ['Push an adjacent Object or enemy 3 Squares. Enemy collisions deal 1 Damage; remaining movement transfers to the collided target when possible', 'Increase the push distance by 1 Square', 'Deal 3 Damage on collision, but destroy the pushed Object'] },
   { id: 'consume-rage', name: 'Consume Rage', kind: 'perk', value: 1, levelEffects: ['Consume 1 Rage Stack to heal 1 HP', 'Consume 1 additional Rage Stack to heal 1 additional HP', "Add an Exhaust Card to each adjacent enemy's Hand. Remove all negative Status Cards"] },
@@ -372,7 +372,7 @@ export type PlayerState = {
   fyrestarter?: { level: number; stage: 'offered' | 'paying' | 'active'; ignorePenalties?: boolean; patchesCreated: number; savedMovement: number };
   fyrestarterBurningProtection?: boolean;
   rayOfFire?: { level: number };
-  manaShieldUnusedBlock?: number;
+  manaShieldAbsorption?: number;
   perkMode?: { remaining: CardTypeId[]; pendingChoices: number };
   id: PlayerId; name: string; character: HotseatCharacterId | 'dummy'; hp: number; maxHp: number; moveRange: number; attackRange: number; position: Cell;
   /** Narrative effects use these turn-start records. */
@@ -423,7 +423,7 @@ export type PlayerState = {
 export type MatchStats = { squaresMoved: number; attackDamage: number; perkDamage: number; defensiveRetaliationDamage: number; totalDamage: number; hitPointsHealed: number; combatDamageBlocked: number; objectsDestroyed: number };
 export type CombatModifier = { value: number; source: string; kind?: 'extra-damage'; timing?: 'during combat' | 'after combat' };
 export type SoulStrikeResult = { cardId?: CardTypeId; outcome: 'damage' | 'discarded-perk' | 'forced-attack' | 'forced-defend' | 'no-eligible' | 'prevented'; damage?: number };
-export type PendingAttack = { breezyNegatesDamage?: boolean; counterflameBefore?: PlayerState; counterflameDefenseInstanceId?: string; counterflameNegative?: boolean; lensBurning?: boolean; lensAttack?: LensAttackRoute; pyrodashOrigin?: Cell; fyrePoints?: number; manaShieldUnusedBlock?: number; attackerId: PlayerId; defenderId: PlayerId; cardId: CardTypeId; cardInstanceId: string; attackValue: number; attackModifiers?: CombatModifier[]; returnToHandAfterCombat: boolean; barbarianHeadache?: boolean; attackerPosition?: Cell; defenderPosition?: Cell; attackerBody?: 'character' | 'replica'; defenderBody?: 'character' | 'replica'; attackerReplicaId?: string; defenderReplicaId?: string; boneChillSteal?: number; defenderTombId?: string; graveyardDefenseBonus?: number; wrecknaMightApplied?: boolean; shieldEquippedAtStart?: boolean; rageSpent?: number; generatesMana?: boolean; attackerUsedManaConsume?: boolean; attackerWasInSpiritForm?: boolean; defenderWasInSpiritForm?: boolean; grimoireDiscardsRemaining?: number; manaBarrageManaApplied?: boolean; blessingLightApplied?: boolean; blessingMightApplied?: boolean; blessingShieldApplied?: boolean; blessingShieldPlayerId?: PlayerId; blessingShieldPlayerIds?: PlayerId[]; blessingShieldStatusPlayerIds?: PlayerId[]; blessingFaithApplied?: boolean; blessingFaithDecidedPlayerIds?: PlayerId[]; blessedBlockResolved?: boolean; blessedSwiftnessResolved?: boolean; blessingShieldHeldBeforeBlessedBlock?: boolean; feedSpiritOffered?: boolean; feedSpiritCombatDamage?: number; resurrectionNegatesDamage?: boolean; immortalityNegatesDamage?: boolean; mythrilHelmetApplied?: boolean; devourProtectionPlayerId?: PlayerId; soulStrikeResolved?: boolean; soulStrikeResult?: SoulStrikeResult; redirect?: { usedObjectIds: string[]; effectDamageRedirected: boolean; statusRedirected: boolean }; combatStackResolved?: boolean; combatStackPreCombatResolved?: boolean; combatStackDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; combatStackDefenderAttachedExhaust?: boolean; combatStackDefenderMockery?: number; combatStackDefenderBanner?: boolean; combatStackDefenderHelmet?: boolean; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; combatResolutionCommitted?: boolean; heatedDebateStackOnly?: boolean; heatedDebatePlayerIds?: PlayerId[]; mockingjayResolved?: boolean; mockingjayDefenseCommand?: Extract<GameCommand, { type: 'defend' }>; mockingjayDefenseDiscarded?: boolean; mockingjayDrawAfterCombat?: boolean; mockingjayBannerResolved?: boolean };
+export type PendingAttack = { breezyNegatesDamage?: boolean; counterflameBefore?: PlayerState; counterflameDefenseInstanceId?: string; counterflameNegative?: boolean; lensBurning?: boolean; lensAttack?: LensAttackRoute; pyrodashOrigin?: Cell; fyrePoints?: number; manaShieldCreated?: boolean; attackerId: PlayerId; defenderId: PlayerId; cardId: CardTypeId; cardInstanceId: string; attackValue: number; attackModifiers?: CombatModifier[]; returnToHandAfterCombat: boolean; barbarianHeadache?: boolean; attackerPosition?: Cell; defenderPosition?: Cell; attackerBody?: 'character' | 'replica'; defenderBody?: 'character' | 'replica'; attackerReplicaId?: string; defenderReplicaId?: string; boneChillSteal?: number; defenderTombId?: string; graveyardDefenseBonus?: number; wrecknaMightApplied?: boolean; shieldEquippedAtStart?: boolean; rageSpent?: number; generatesMana?: boolean; attackerUsedManaConsume?: boolean; attackerWasInSpiritForm?: boolean; defenderWasInSpiritForm?: boolean; grimoireDiscardsRemaining?: number; manaBarrageManaApplied?: boolean; blessingLightApplied?: boolean; blessingMightApplied?: boolean; blessingShieldApplied?: boolean; blessingShieldPlayerId?: PlayerId; blessingShieldPlayerIds?: PlayerId[]; blessingShieldStatusPlayerIds?: PlayerId[]; blessingFaithApplied?: boolean; blessingFaithDecidedPlayerIds?: PlayerId[]; blessedBlockResolved?: boolean; blessedSwiftnessResolved?: boolean; blessingShieldHeldBeforeBlessedBlock?: boolean; feedSpiritOffered?: boolean; feedSpiritCombatDamage?: number; resurrectionNegatesDamage?: boolean; immortalityNegatesDamage?: boolean; mythrilHelmetApplied?: boolean; devourProtectionPlayerId?: PlayerId; soulStrikeResolved?: boolean; soulStrikeResult?: SoulStrikeResult; redirect?: { usedObjectIds: string[]; effectDamageRedirected: boolean; statusRedirected: boolean }; combatStackResolved?: boolean; combatStackPreCombatResolved?: boolean; combatStackDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; combatStackDefenderAttachedExhaust?: boolean; combatStackDefenderMockery?: number; combatStackDefenderBanner?: boolean; combatStackDefenderHelmet?: boolean; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; combatResolutionCommitted?: boolean; heatedDebateStackOnly?: boolean; heatedDebatePlayerIds?: PlayerId[]; mockingjayResolved?: boolean; mockingjayDefenseCommand?: Extract<GameCommand, { type: 'defend' }>; mockingjayDefenseDiscarded?: boolean; mockingjayDrawAfterCombat?: boolean; mockingjayBannerResolved?: boolean };
 type PendingAttackWithCalmness = PendingAttack & { calmnessNegatesDamage?: boolean };
 export type PhylacteryType = 'might' | 'wisdom' | 'ritual';
 export type BoardObject = { id: string; name: string; hp: number; maxHp: number; position: Cell; lensFacing?: Cell; kind?: 'wooden-box' | 'lens' | 'orkk-shield' | 'wall-pillar' | 'spirit-guardian' | 'spectre-replica' | 'tomb' | 'pipe-button'; ownerId?: PlayerId; guardianLevel?: number; heavy?: boolean; phylacteryType?: PhylacteryType; phylacteryOwnerId?: PlayerId; spectreOnBoxId?: string | null; respawnEligible?: boolean };
@@ -3663,7 +3663,16 @@ function breezyPreventsDamage(state: GameState, target: PlayerState): boolean {
   return Boolean(combat?.breezyNegatesDamage && combat.defenderId === target.id);
 }
 
-export function dealDamage(state: GameState, target: PlayerState, amount: number, collision = false, sourceId: PlayerId = state.activePlayerId, sourceKind: 'attack' | 'perk' | 'defense' | 'other' = 'other', effect = false, bypassTombProtection = false, rageGainCap = Infinity, attribution?: { playerId: PlayerId; kind: 'attack' | 'perk' | 'defense' | 'other' }): number {
+function absorbManaShieldDamage(state: GameState, target: PlayerState, amount: number): number {
+  const capacity = target.manaShieldAbsorption ?? 0;
+  if (amount <= 0 || capacity <= 0 || target.hp <= 0) return amount;
+  const absorbed = Math.min(amount, capacity);
+  target.manaShieldAbsorption = capacity - absorbed;
+  state.log.unshift(`Mana Shield absorbed ${absorbed} Damage for ${target.name} (${target.manaShieldAbsorption} remaining).`);
+  return amount - absorbed;
+}
+
+export function dealDamage(state: GameState, target: PlayerState, amount: number, collision = false, sourceId: PlayerId = state.activePlayerId, sourceKind: 'attack' | 'perk' | 'defense' | 'other' = 'other', effect = false, bypassTombProtection = false, rageGainCap = Infinity, attribution?: { playerId: PlayerId; kind: 'attack' | 'perk' | 'defense' | 'other'; isPerkDamage?: boolean }): number {
   let resolvedAmount = Math.max(0, amount);
   const damageStatKind = attribution?.kind ?? sourceKind;
   const damageStatSourceId = attribution?.playerId ?? sourceId;
@@ -3710,6 +3719,7 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
     state.log.unshift(`${target.name}'s Shadow Cloak negated ${resolvedAmount} Perk Damage.`);
     return 0;
   }
+  if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
   const lichProtected = target.character === 'wreckna' && !target.traitBlocked && state.objects.some((object) => object.phylacteryOwnerId === target.id && object.phylacteryType);
   const dealt = Math.min(Math.max(0, target.hp - (lichProtected ? 1 : 0)), resolvedAmount);
   const creditedDamage = lichProtected ? resolvedAmount : dealt;
@@ -3860,7 +3870,7 @@ function absorbBlessingShieldDamage(state: GameState, target: PlayerState, amoun
   return amount - 1;
 }
 
-function dealCombatCardEffectDamage(state: GameState, target: PlayerState, amount: number, sourceId: PlayerId, sourceKind: 'attack' | 'defense', collision = false, bypassTombProtection = false): number {
+function dealCombatCardEffectDamage(state: GameState, target: PlayerState, amount: number, sourceId: PlayerId, sourceKind: 'attack' | 'defense', collision = false, bypassTombProtection = false, combatDamage = false): number {
   const pending = state.pendingAttack;
   let adjusted = amount;
   if (adjusted > 0 && breezyPreventsDamage(state, target)) {
@@ -3908,6 +3918,11 @@ function dealCombatCardEffectDamage(state: GameState, target: PlayerState, amoun
       damageRedirectObject(state, object, sourceId, 'effect Damage');
       recordCombatDamageBlocked(state, target, 1);
     }
+  }
+  if (combatDamage && !pending?.defenderTombId) {
+    const remaining = absorbManaShieldDamage(state, target, adjusted);
+    recordCombatDamageBlocked(state, target, adjusted - remaining);
+    adjusted = remaining;
   }
   return dealDamage(state, target, adjusted, collision, sourceId, sourceKind, true, bypassTombProtection);
 }
@@ -6041,6 +6056,7 @@ function resolveManaBarrageDecision(state: GameState, playerId: PlayerId, use: b
 
 function blessedMightCancelsDefenseCard(pending: PendingAttack, defenseCardId: CardTypeId | null, stage: 'before-combat' | 'after-combat' = 'before-combat'): boolean {
   if (!defenseCardId) return false;
+  if (defenseCardId === 'mana-shield' && (pending.cardId === 'blessed-might' || pending.cardId === 'feint')) return true;
   // Defend pre-combat effects resolve before Attack pre-combat effects.
   // Blessed Might cannot undo their damage, modifiers, or prepared protection.
   if (pending.cardId === 'blessed-might') return stage === 'after-combat' && !attackEffectsBlockedBy(defenseCardId);
@@ -6062,12 +6078,6 @@ function occupiedWrecknaTomb(state: GameState, player: PlayerState): BoardObject
 export function canDefendInsideTomb(player: PlayerState, instance: CardInstance): boolean {
   const card = cardDefinition(instance);
   return card.kind === 'defend' && Boolean(player.necronomiconTombDefenseActive || card.canDefendInsideTomb);
-}
-
-/** The selected combat caches the bonus before consuming the status. Previews read it without spending it. */
-export function storedManaShieldDefenseBonus(state: GameState, player: PlayerState): number {
-  const pending = state.pendingAttack;
-  return Math.max(0, (pending?.defenderId === player.id ? pending.manaShieldUnusedBlock : undefined) ?? player.manaShieldUnusedBlock ?? 0);
 }
 
 function canDefendOccupiedTomb(player: PlayerState): boolean {
@@ -6201,6 +6211,7 @@ function combatOptionalCardWouldHelp(state: GameState, playerId: PlayerId, cardI
     const withProtection = run(true);
     if (!without || !withProtection) return true;
     const preventsDamage = (id: PlayerId) => (without.damage[id] ?? 0) > (withProtection.damage[id] ?? 0);
+    if (cardId === 'mythril-helmet') return preventsDamage(playerId);
     // Protection can also save an Object that Redirect would otherwise spend.
     const preservesObject = preview.objects.some((object) => (withProtection.objectHp[object.id] ?? 0) > (without.objectHp[object.id] ?? 0));
     if (valueModifier) return without.winnerId !== withProtection.winnerId
@@ -6263,10 +6274,9 @@ function beginMultiplayerCombatStack(state: GameState, command: Extract<GameComm
   const defendDefinition = defendCard ? cardDefinition(defendCard) : null;
   const revealedDefendTotal = defendDefinition
     ? (defendDefinition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : defendDefinition.value
-      + (defendDefinition.id === 'mana-shield' ? defender.manaPoints : 0)
       + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0)
       + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0))
-      + (graveyardDefenseBonus(pending, defendDefinition.id) + storedManaShieldDefenseBonus(state, defender))
+      + graveyardDefenseBonus(pending, defendDefinition.id)
       + defenseCardValueBonus(defender, defendDefinition.id, blessedMightCancelsDefenseCard(pending, defendDefinition.id), state)
       + ownedDefenseBonus(defender, state)
       + spiritGuardianDefenseBonus(state, defender)
@@ -6285,7 +6295,6 @@ function beginMultiplayerCombatStack(state: GameState, command: Extract<GameComm
     defendTotal: Math.max(0, revealedDefendTotal),
     defendModifiers: [
       ...(defendDefinition && tacticianDefenseBonus(state, defender, defendDefinition.id, defender.position, blessedMightCancelsDefenseCard(pending, defendDefinition.id)) ? [tacticianDefenseModifier(state, defender.position)] : []),
-      ...(defendDefinition && storedManaShieldDefenseBonus(state, defender) ? [{ value: storedManaShieldDefenseBonus(state, defender), source: 'Mana Shield · unused block' }] : []),
     ],
     expiresAt: Date.now() + 86_400_000,
     acknowledged: [],
@@ -6413,6 +6422,14 @@ function attackEffectsBlockedBy(defenseCardId: CardTypeId | null): boolean {
   return defenseCardId !== null && ['block', 'da-blokk', 'spellblock', 'blessed-block', 'tomb-block', 'decisive-block', 'block-with-flames'].includes(defenseCardId);
 }
 
+function consumeAttackRage(attacker: PlayerState, pending: PendingAttack): number {
+  // An occupied Tomb remains an Object target even when its occupant defends.
+  if (attacker.character !== 'orkk' || pending.defenderTombId) return 0;
+  const rageSpent = pending.rageSpent ?? 0;
+  attacker.rageStacks = Math.max(0, attacker.rageStacks - rageSpent);
+  return rageSpent;
+}
+
 // Intrinsic choices resume here, before Reveal and optional Combat Cards.
 function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>): CommandResult | null {
   const pending = state.pendingAttack as OrderedPreCombatAttack;
@@ -6425,6 +6442,13 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
   const attackerCombatPosition = pending.attackerPosition ?? attacker.position;
   if (!pending.defensePreCombatResolved) {
     pending.defensePreCombatResolved = true;
+    if (defenseCardId === 'mana-shield' && !defenseEffectsCancelled && defender.manaPoints > 0) {
+      const mana = defender.manaPoints;
+      defender.manaPoints = 0;
+      defender.manaShieldAbsorption = (defender.manaShieldAbsorption ?? 0) + mana;
+      pending.manaShieldCreated = true;
+      state.log.unshift(`Mana Shield converted ${mana} Mana into Damage absorption for ${defender.name} (${defender.manaShieldAbsorption} total).`);
+    }
     if (defenseCardId === 'breezy' && !defenseEffectsCancelled) {
       const burning = defender.hand.some((card) => card.cardId === 'burning') ? defender
         : attacker.hand.some((card) => card.cardId === 'burning') ? attacker : null;
@@ -6447,7 +6471,7 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
         }
         resolveEvocationAttackDraw(state, attacker);
         if (pending.generatesMana) gainManaFromResolvedSpell(state, attacker);
-        if (attacker.character === 'orkk') attacker.rageStacks = Math.max(0, attacker.rageStacks - (pending.rageSpent ?? 0));
+        consumeAttackRage(attacker, pending);
         state.pendingAttack = null;
         state.phase = state.winner ? 'finished' : 'active';
         return ok(state);
@@ -6495,7 +6519,7 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
         }
         resolveEvocationAttackDraw(state, attacker);
         if (pending.generatesMana) gainManaFromResolvedSpell(state, attacker);
-        if (attacker.character === 'orkk') attacker.rageStacks = Math.max(0, attacker.rageStacks - (pending.rageSpent ?? 0));
+        consumeAttackRage(attacker, pending);
         state.pendingAttack = null;
         state.phase = state.winner ? 'finished' : 'active';
         return ok(state);
@@ -6605,7 +6629,7 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
       }
       resolveEvocationAttackDraw(state, attacker);
       if (pending.generatesMana) gainManaFromResolvedSpell(state, attacker);
-      if (attacker.character === 'orkk') attacker.rageStacks = Math.max(0, attacker.rageStacks - (pending.rageSpent ?? 0));
+      consumeAttackRage(attacker, pending);
       state.pendingAttack = null;
       state.phase = state.winner ? 'finished' : 'active';
       return ok(state);
@@ -6956,7 +6980,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       state.combatReveal = {
         attackCardId: pending.cardId, defendCardId: selectedDefense.cardId,
         attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue,
-        defendBase: cardBaseValue(selectedDefense), defendTotal: cardBaseValue(selectedDefense) + defenseCardValueBonus(defender, selectedDefense.cardId, false, state) + storedManaShieldDefenseBonus(state, defender) + (selectedDefense.cardId === 'mana-shield' ? defender.manaPoints : 0),
+        defendBase: cardBaseValue(selectedDefense), defendTotal: cardBaseValue(selectedDefense) + defenseCardValueBonus(defender, selectedDefense.cardId, false, state),
         expiresAt: Date.now() + 86_400_000, acknowledged: [],
       };
       state.log.unshift(`${defender.name} must discard the chosen Defend Card or let Kazka draw after combat for Mockingjay.`);
@@ -7078,7 +7102,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       const defenseInstance = command.type === 'defend' ? defender.hand.find((card) => card.instanceId === command.cardInstanceId)! : null;
       const defendCardId = defenseInstance?.cardId ?? null;
       const defendBase = defenseInstance ? cardBaseValue(defenseInstance) : 0;
-      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + (graveyardDefenseBonus(pending, defendCardId) + storedManaShieldDefenseBonus(state, defender) + (defendCardId === 'mana-shield' ? defender.manaPoints : 0)), expiresAt: Date.now() + 86_400_000, acknowledged: [], blessingFaith: { defenseCommand: command, playerId: faithPlayer.id } };
+      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + graveyardDefenseBonus(pending, defendCardId), expiresAt: Date.now() + 86_400_000, acknowledged: [], blessingFaith: { defenseCommand: command, playerId: faithPlayer.id } };
       state.phase = 'choosing-blessing-faith';
       state.log.unshift(`${faithPlayer.name} may apply Blessing: Faith to negate all Damage dealt to both sides in this combat.`);
       return ok(state);
@@ -7104,7 +7128,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         const instance = defender.hand.find((card) => card.instanceId === command.cardInstanceId)!;
         defendCardId = instance.cardId; defendBase = cardBaseValue(instance);
       }
-      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + (graveyardDefenseBonus(pending, defendCardId) + storedManaShieldDefenseBonus(state, defender) + (defendCardId === 'mana-shield' ? defender.manaPoints : 0)), expiresAt: Date.now() + 86_400_000, acknowledged: [], blessingMight: { defenseCommand: command, playerId: attacker.id } };
+      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + graveyardDefenseBonus(pending, defendCardId), expiresAt: Date.now() + 86_400_000, acknowledged: [], blessingMight: { defenseCommand: command, playerId: attacker.id } };
       state.phase = 'choosing-blessing-might';
       state.log.unshift(`${attacker.name} may apply Blessing: Might for +2 ATT.`);
       return ok(state);
@@ -7122,7 +7146,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         defendCardId = instance.cardId;
         defendBase = cardBaseValue(instance);
       }
-      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + (graveyardDefenseBonus(pending, defendCardId) + storedManaShieldDefenseBonus(state, defender) + (defendCardId === 'mana-shield' ? defender.manaPoints : 0)), expiresAt: Date.now() + 86_400_000, acknowledged: [], mythrilHelmet: { defenseCommand: command, playerId: shieldPlayer.id } };
+      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + graveyardDefenseBonus(pending, defendCardId), expiresAt: Date.now() + 86_400_000, acknowledged: [], mythrilHelmet: { defenseCommand: command, playerId: shieldPlayer.id } };
       state.phase = 'choosing-mythril-helmet';
       state.log.unshift(`${shieldPlayer.name} may apply Blessing: Shield to absorb 1 Damage from an Attack or Defend Card effect.`);
       return ok(state);
@@ -7139,7 +7163,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         defendCardId = instance.cardId;
         defendBase = cardBaseValue(instance);
       }
-      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + (graveyardDefenseBonus(pending, defendCardId) + storedManaShieldDefenseBonus(state, defender) + (defendCardId === 'mana-shield' ? defender.manaPoints : 0)), expiresAt: Date.now() + 86_400_000, acknowledged: [], mythrilHelmet: { defenseCommand: command, playerId: defender.id } };
+      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + graveyardDefenseBonus(pending, defendCardId), expiresAt: Date.now() + 86_400_000, acknowledged: [], mythrilHelmet: { defenseCommand: command, playerId: defender.id } };
       state.phase = 'choosing-mythril-helmet';
       state.log.unshift(`${defender.name} may apply Mythril Helmet to negate all Damage in this combat.`);
       return ok(state);
@@ -7156,7 +7180,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         defendCardId = instance.cardId;
         defendBase = cardBaseValue(instance);
       }
-      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + (graveyardDefenseBonus(pending, defendCardId) + storedManaShieldDefenseBonus(state, defender) + (defendCardId === 'mana-shield' ? defender.manaPoints : 0)), expiresAt: Date.now() + 86_400_000, acknowledged: [], manaBarrage: { defenseCommand: command, playerId: pending.attackerId } };
+      state.combatReveal = { attackCardId: pending.cardId, defendCardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase, defendTotal: defendBase + defenseCardValueBonus(defender, defendCardId, blessedMightCancelsDefenseCard(pending, defendCardId), state) + graveyardDefenseBonus(pending, defendCardId), expiresAt: Date.now() + 86_400_000, acknowledged: [], manaBarrage: { defenseCommand: command, playerId: pending.attackerId } };
       state.phase = 'choosing-mana-barrage';
       state.log.unshift(`${attackerForManaBarrage.name} may spend 1 Mana Point to make Mana Barrage deal 1 Damage during combat.`);
       return ok(state);
@@ -7169,7 +7193,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     if (blessing && combatAttackBoostApplicable(state, command) && combatOptionalCardWouldHelp(state, attacker.id, 'blessing-light', command, defenderMockery)) {
       const instance = defender.hand.find((card) => card.instanceId === command.cardInstanceId)!;
       const definition = cardDefinition(instance);
-      const previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (definition.id === 'mana-shield' ? defender.manaPoints : 0) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + (graveyardDefenseBonus(pending, definition.id) + storedManaShieldDefenseBonus(state, defender)) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender) + tacticianDefenseBonus(state, defender, definition.id, defenderCombatPosition, blessedMightCancelsDefenseCard(pending, definition.id)) + (definition.id === 'double-jump' ? pinnedCount(attacker) : 0) + mythrilHelmetDefenseBonus(defender) - Number(defender.hand.some((card) => card.cardId === 'exhaust')) - (defender.spectreShadowDefensePenalty ?? 0);
+      const previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + graveyardDefenseBonus(pending, definition.id) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender) + tacticianDefenseBonus(state, defender, definition.id, defenderCombatPosition, blessedMightCancelsDefenseCard(pending, definition.id)) + (definition.id === 'double-jump' ? pinnedCount(attacker) : 0) + mythrilHelmetDefenseBonus(defender) - Number(defender.hand.some((card) => card.cardId === 'exhaust')) - (defender.spectreShadowDefensePenalty ?? 0);
       state.combatReveal = { attackCardId: pending.cardId, defendCardId: instance.cardId, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase: cardBaseValue(instance), defendTotal: Math.max(0, previewDefenseTotal), expiresAt: Date.now() + 86_400_000, acknowledged: [], blessingLight: { defenseCommand: command, playerId: attacker.id } };
       state.phase = 'choosing-blessing-light';
       state.log.unshift(`${attacker.name} may apply Blessing: Light to reduce the enemy Defend Card by 1.`);
@@ -7187,7 +7211,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       if (command.type === 'defend') {
         const instance = defender.hand.find((card) => card.instanceId === command.cardInstanceId)!; const definition = cardDefinition(instance);
         previewDefenseCard = instance.cardId; previewDefenseBase = cardBaseValue(instance);
-        previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (definition.id === 'mana-shield' ? defender.manaPoints : 0) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + (graveyardDefenseBonus(pending, definition.id) + storedManaShieldDefenseBonus(state, defender)) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender) + tacticianDefenseBonus(state, defender, definition.id, defenderCombatPosition, blessedMightCancelsDefenseCard(pending, definition.id)) + (definition.id === 'double-jump' ? pinnedCount(attacker) : 0) + mythrilHelmetDefenseBonus(defender) + (defender.merylinSummonActive ? defender.merylinSummonedDefenseBonus ?? 0 : 0) - Number(defender.hand.some((card) => card.cardId === 'exhaust')) - (defender.spectreShadowDefensePenalty ?? 0);
+        previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + graveyardDefenseBonus(pending, definition.id) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender) + tacticianDefenseBonus(state, defender, definition.id, defenderCombatPosition, blessedMightCancelsDefenseCard(pending, definition.id)) + (definition.id === 'double-jump' ? pinnedCount(attacker) : 0) + mythrilHelmetDefenseBonus(defender) + (defender.merylinSummonActive ? defender.merylinSummonedDefenseBonus ?? 0 : 0) - Number(defender.hand.some((card) => card.cardId === 'exhaust')) - (defender.spectreShadowDefensePenalty ?? 0);
       }
       state.combatReveal = { attackCardId: pending.cardId, defendCardId: previewDefenseCard, attackBase: cardDefinition({ instanceId: '', cardId: pending.cardId }).value, attackTotal: pending.attackValue, defendBase: previewDefenseBase, defendTotal: Math.max(0, previewDefenseTotal), expiresAt: Date.now() + 86_400_000, acknowledged: [], viciousMockery: { defenseCommand: command, eligible, decided: [], applied: [], appliedValues: {} } };
       state.phase = 'choosing-vicious-mockery';
@@ -7204,7 +7228,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       const instance = defender.hand.find((card) => card.instanceId === command.cardInstanceId);
       if (!instance || cardDefinition(instance).kind !== 'defend') return fail(state, 'That Defend card is not in the hand.');
       const definition = cardDefinition(instance); previewDefenseCard = instance.cardId; previewDefenseBase = cardBaseValue(instance);
-      previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (definition.id === 'mana-shield' ? defender.manaPoints : 0) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + (graveyardDefenseBonus(pending, definition.id) + storedManaShieldDefenseBonus(state, defender)) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender)
+      previewDefenseTotal = (definition.id === 'mana-baryer' && defender.shieldEquipped ? 5 : cardBaseValue(instance) + defenseCardValueBonus(defender, instance.cardId, blessedMightCancelsDefenseCard(pending, instance.cardId), state) + (defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0) + (defender.character === 'orkk' && defender.shieldEquipped ? 1 : 0)) + graveyardDefenseBonus(pending, definition.id) + ownedDefenseBonus(defender, state, defenderCombatPosition) + spiritGuardianDefenseBonus(state, defender) - spiritGuardianEnemyPenalty(state, defender)
         + tacticianDefenseBonus(state, defender, definition.id, defenderCombatPosition, blessedMightCancelsDefenseCard(pending, definition.id)) + (definition.id === 'double-jump' ? pinnedCount(attacker) : 0) + (defender.hand.some((card) => card.cardId === 'banner') ? 1 : 0) + mythrilHelmetDefenseBonus(defender) + (defender.merylinSummonActive ? defender.merylinSummonedDefenseBonus ?? 0 : 0) - Number(defender.hand.some((card) => card.cardId === 'exhaust')) - (defender.spectreShadowDefensePenalty ?? 0);
       if (previewDefenseTotal + defenderMockery > 0 && defender.hand.some((card) => card.cardId === 'exhaust')) eligible.push(defender.id);
     }
@@ -7229,9 +7253,6 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     defenseCardId = instance.cardId;
     const defenseCard = cardDefinition(instance);
     const defenseEffectsCancelled = blessedMightCancelsDefenseCard(pending, defenseCardId);
-    pending.manaShieldUnusedBlock ??= Math.max(0, defender.manaShieldUnusedBlock ?? 0);
-    const unusedBlockBonus = pending.manaShieldUnusedBlock;
-    defender.manaShieldUnusedBlock = 0;
     defenseBaseValue = cardBaseValue(instance);
     const doubleJumpBonus = defenseCard.id === 'double-jump' && !defenseEffectsCancelled ? pinnedCount(state.players[pending.attackerId]) : 0;
     const simultaneousCombatStack = Boolean((state as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack);
@@ -7240,7 +7261,6 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       : defender.hand.find((card) => card.cardId === 'banner');
     const bannerDefenseBonus = defenderBanner ? 1 : 0;
     const helmetDefenseBonus = pending.combatStackDefenderHelmet ? 2 : 0;
-    const manaShieldBonus = defenseCard.id === 'mana-shield' && !defenseEffectsCancelled ? defender.manaPoints : 0;
     const conditionalDefenseBonus = defenseCardValueBonus(defender, defenseCard.id, defenseEffectsCancelled, state);
     const lightsaberDefenseBonus = defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0;
     const equippedShieldBonus = defender.character === 'orkk' && shieldEquippedAtDefenseStart && defenseCard.id !== 'mana-baryer' ? 1 : 0;
@@ -7254,13 +7274,11 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const tacticianBonus = tacticianDefenseBonus(state, defender, defenseCard.id, defenderCombatPosition, defenseEffectsCancelled);
     const graveyardBonus = graveyardDefenseBonus(pending, defenseCard.id);
     tacticianEmpowered = tacticianBonus > 0;
-    defenseValue = Math.max(0, cardBaseValue(instance) + unusedBlockBonus + conditionalDefenseBonus + graveyardBonus + manaBaryerTransformation + manaShieldBonus + lightsaberDefenseBonus + equippedShieldBonus + baseDefenseBonus + guardianDefenseBonus + doubleJumpBonus + bannerDefenseBonus + helmetDefenseBonus + mythrilHelmetDefenseBonus(defender) + carianStanceDefenseBonus + tacticianBonus + defenderMockery - guardianEnemyPenalty - heldExhaustPenalty - shadowDaggerDefensePenalty - (defenderAttachedExhaust ? 2 : 0) - (pending.blessingLightApplied ? 1 : 0));
+    defenseValue = Math.max(0, cardBaseValue(instance) + conditionalDefenseBonus + graveyardBonus + manaBaryerTransformation + lightsaberDefenseBonus + equippedShieldBonus + baseDefenseBonus + guardianDefenseBonus + doubleJumpBonus + bannerDefenseBonus + helmetDefenseBonus + mythrilHelmetDefenseBonus(defender) + carianStanceDefenseBonus + tacticianBonus + defenderMockery - guardianEnemyPenalty - heldExhaustPenalty - shadowDaggerDefensePenalty - (defenderAttachedExhaust ? 2 : 0) - (pending.blessingLightApplied ? 1 : 0));
     defendModifiers = [
-      unusedBlockBonus && { value: unusedBlockBonus, source: 'Mana Shield · unused block' },
       conditionalDefenseBonus && { value: conditionalDefenseBonus, source: defenseCard.id === 'wall-of-fire' ? 'Wall of Fire · High Ground against Low Ground' : defenseCard.id === 'fire-shield' ? 'Fire Shield · Burning' : 'Feed the Spirit · Spirit Form' },
       graveyardBonus && { value: graveyardBonus, source: 'Graveyard adjacent to or inside a Tomb' },
       manaBaryerTransformation && { value: manaBaryerTransformation, source: 'Mana Baryer with equipped Shield' },
-      manaShieldBonus && { value: manaShieldBonus, source: `${manaShieldBonus} stored Mana Point${manaShieldBonus === 1 ? '' : 's'}` },
       lightsaberDefenseBonus && { value: lightsaberDefenseBonus, source: 'Lightsaber status' },
       equippedShieldBonus && { value: equippedShieldBonus, source: 'equipped Shield' },
       baseDefenseBonus && { value: baseDefenseBonus, source: 'own Base' },
@@ -7320,6 +7338,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       damageRedirectObject(state, object, pending.attackerId, 'combat Damage');
     }
   }
+  if (!pending.defenderTombId) damage = absorbManaShieldDamage(state, defender, damage);
   if (defenseCardId === 'double' && !defenseBeforeCombatEffectsCancelled) {
     defender.doubleRageUntilEnemyTurnEnd = true;
     state.log.unshift(`Double! will double all Rage ${defender.name} receives until the end of ${state.players[pending.attackerId].name}'s turn.`);
@@ -7349,9 +7368,8 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   recordCombatDamageBlocked(state, defender, pending.attackValue - damage);
   state.log.unshift(`${defender.name} ${defenseCardId ? `discarded ${cardDefinition({ instanceId: '', cardId: defenseCardId }).name} (${defenseValue})` : 'declined to defend'}${pending.defenderTombId ? `; the attacked Tomb ${state.objects.some((object) => object.id === pending.defenderTombId) ? 'survived combat' : 'was destroyed'}` : ` and received ${damage} damage`}.`);
   const attackerAfterCombat = state.players[pending.attackerId];
-  const rageSpent = pending.rageSpent ?? 0;
-  if (attackerAfterCombat.character === 'orkk' && rageSpent > 0) {
-    attackerAfterCombat.rageStacks = Math.max(0, attackerAfterCombat.rageStacks - rageSpent);
+  const rageSpent = consumeAttackRage(attackerAfterCombat, pending);
+  if (rageSpent > 0) {
     state.log.unshift(`${attackerAfterCombat.name} consumed all ${rageSpent} Rage Stack${rageSpent === 1 ? '' : 's'} applied to the Attack (${attackerAfterCombat.rageStacks} remaining).`);
   }
   const stateBeforeAfterCombatEffects = structuredClone(state);
@@ -7397,7 +7415,9 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     state.log.unshift(`Devour prevented all Damage and negative effects from this combat and added Headache to the shared Hand${devourReplicas.length === 1 ? ', automatically destroying the only replica' : ''}.`);
   }
   if (blinkMissed) state.log.unshift(`Blink made the Attack miss ${defender.name}: all Damage and negative effects on the defender were prevented, while other combat effects continued.`);
-  if (defenseEffectsCancelled) state.log.unshift(`${cardDefinition({ instanceId: '', cardId: pending.cardId }).name} cancelled ${cardDefinition({ instanceId: '', cardId: defenseCardId! }).name}'s remaining Defend Card effects${pending.cardId === 'blessed-might' ? '; its pre-combat effects already resolved' : '; its printed Defend Value still applied'}.`);
+  if (defenseCardId === 'mana-shield' && defenseBeforeCombatEffectsCancelled) {
+    state.log.unshift(`${cardDefinition({ instanceId: '', cardId: pending.cardId }).name} cancelled Mana Shield's effect. Its printed Defend Value still applied.`);
+  } else if (defenseEffectsCancelled) state.log.unshift(`${cardDefinition({ instanceId: '', cardId: pending.cardId }).name} cancelled ${cardDefinition({ instanceId: '', cardId: defenseCardId! }).name}'s remaining Defend Card effects${pending.cardId === 'blessed-might' ? '; its pre-combat effects already resolved' : '; its printed Defend Value still applied'}.`);
   if (defenseCardId === 'tomb-block' && !defensePostCombatEffectsCancelled) applyTombBlockAfterCombat(state, defender);
   if (defenseCardId === 'block-with-flames' && !defensePostCombatEffectsCancelled) {
     const attacker = state.players[pending.attackerId];
@@ -7411,14 +7431,6 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const blockedDamage = Math.max(0, Math.min(pending.attackValue, defenseValue));
     const gainedMana = grantMana(defender, blockedDamage);
     state.log.unshift(`SpellBlock blocked ${blockedDamage} Damage and generated ${gainedMana} Mana for ${defender.name} (${defender.manaPoints}/3).`);
-  }
-  if (defenseCardId === 'mana-shield' && !defensePostCombatEffectsCancelled) {
-    const blockedDamage = Math.max(0, Math.min(pending.attackValue, defenseValue));
-    const spentMana = blockedDamage > 0 ? Math.min(defender.manaPoints, 1) : 0;
-    defender.manaPoints -= spentMana;
-    defender.manaShieldUnusedBlock = Math.max(0, defenseValue - pending.attackValue);
-    state.log.unshift(`Mana Shield blocked ${blockedDamage} Damage and removed ${spentMana} Mana after combat (${defender.manaPoints}/3 remaining).`);
-    if (defender.manaShieldUnusedBlock > 0) state.log.unshift(`Mana Shield stored ${defender.manaShieldUnusedBlock} unused block for ${defender.name}'s next Defend Card.`);
   }
   if (defenseCardId === 'da-blokk' && damage > 0) {
     defender.rageStacks += 1;
@@ -7655,8 +7667,8 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       recordCombatDamageBlocked(state, defender, 1);
       state.log.unshift(`${defenseCardId ? cardDefinition({ instanceId: '', cardId: defenseCardId }).name : 'the Defence effect'} prevented Mana Barrage's 1 Mana-powered Damage.`);
     } else {
-      manaBarrageCombatDamage = dealCombatCardEffectDamage(state, defender, 1, pending.attackerId, 'attack');
-      state.log.unshift(`Mana Barrage dealt 1 Damage from the Mana Point applied during combat.`);
+      manaBarrageCombatDamage = dealCombatCardEffectDamage(state, defender, 1, pending.attackerId, 'attack', false, false, true);
+      state.log.unshift(`Mana Barrage dealt ${manaBarrageCombatDamage} Damage from the Mana Point applied during combat.`);
     }
   }
   if (pending.cardId === 'mana-barrage') {
@@ -8643,7 +8655,9 @@ function resolveFireballTarget(state: GameState, playerId: PlayerId, targetId: s
   const animationId = `${state.turn}-${source}-${++instanceSequence}`;
   const baseDamage = source === 'fireball' ? 2 : 1;
   const damage = baseDamage + meleeHighGroundDamageBonus(state, caster, body.position);
-  const dealt = damageCharacterBody(state, body, damage, false, playerId, source === 'fireball' ? 'other' : 'perk');
+  const dealt = source === 'fireball'
+    ? dealDamage(state, target, damage, false, playerId, 'other', false, false, Infinity, { playerId, kind: 'other', isPerkDamage: true })
+    : damageCharacterBody(state, body, damage, false, playerId, 'perk');
   if (target.hp > 0) addForcedStatusCard(state, target, 'burning', 'hand', playerId, source === 'fireball' ? 'other' : 'perk', true);
   state.spellProjectiles.push({ id: animationId, casterId: playerId, targetId: body.id, from: { ...caster.position }, to: { ...body.position }, path: [{ ...caster.position }, { ...body.position }], count: 1, damage: dealt, style: source });
   for (const event of state.objectPushAnimations.slice(firstVisualEvent)) {
@@ -9259,27 +9273,48 @@ export function armDaWizPreview(state: GameState, shieldId: string) {
   const path = armDaWizPath(state, shield, state.players[arm.casterId].position, arm.range);
   if (!path.length) return null;
   const copy = structuredClone(state);
-  const hits: { cell: Cell; pathIndex: number; damage: number; pulls: boolean }[] = [];
-  const seen = new Set<string>();
   const sequence = instanceSequence;
   combatForecastDepth++;
   try {
-    for (const [pathIndex, cell] of path.entries()) {
-      const enemy = enemyBodyAt(copy, arm.casterId, cell);
-      if (!enemy || seen.has(`${enemy.kind}:${enemy.id}`)) continue;
-      seen.add(`${enemy.kind}:${enemy.id}`);
-      const amount = 1 + meleeHighGroundDamageBonus(copy, copy.players[arm.casterId], enemy.position, shield.position);
-      const damage = arm.level >= 2 ? damageCharacterBody(copy, enemy, amount, true, arm.casterId, 'perk') : 0;
-      hits.push({ cell: { ...cell }, pathIndex, damage, pulls: true });
-    }
-    return { path, hits };
+    return { path, hits: applyArmDaWizPasses(copy, shield, arm.casterId, path, arm.level) };
   } finally {
     instanceSequence = sequence;
     combatForecastDepth--;
   }
 }
 
-export function armDaWizPath(state: GameState, shield: BoardObject, orkkCell: Cell, range: number): Cell[] {
+function applyArmDaWizPasses(state: GameState, shield: BoardObject, playerId: PlayerId, path: Cell[], level: number, animationId?: string) {
+  const hits: { cell: Cell; pathIndex: number; damage: number; pulls: boolean; destroysTomb: boolean }[] = [];
+  const seen = new Set<string>();
+  const orkk = state.players[playerId];
+  for (const [pathIndex, cell] of path.entries()) {
+    const firstEvent = state.objectPushAnimations.length;
+    const tomb = state.objects.find((object) => object.kind === 'tomb' && object.position.x === cell.x && object.position.y === cell.y);
+    if (tomb) destroyObject(state, tomb.id, playerId, "Arm da Wiz's Shield");
+    const enemy = enemyBodyAt(state, playerId, cell);
+    const enemyKey = enemy && `${enemy.kind}:${enemy.id}`;
+    const pulls = enemyKey !== undefined && !seen.has(enemyKey);
+    if (enemyKey) seen.add(enemyKey);
+    if (!tomb && !pulls) continue;
+    let damage = 0;
+    if (enemy && pulls && level >= 2) {
+      const amount = 1 + meleeHighGroundDamageBonus(state, orkk, enemy.position, shield.position);
+      damage = damageCharacterBody(state, enemy, amount, true, playerId, 'perk');
+      if (damage) state.log.unshift(`Arm da Wiz's Shield passed through ${enemy.name}'s Square and dealt ${damage} Damage.`);
+    }
+    if (animationId) {
+      const trigger = { triggerAnimationId: animationId, triggerRouteProgress: (pathIndex + 1) / path.length };
+      for (const event of state.objectPushAnimations.slice(firstEvent)) {
+        if (event.destroy && event.objectId === tomb?.id) Object.assign(event, trigger);
+        if (event.damage?.collision) Object.assign(event.damage, trigger);
+      }
+    }
+    hits.push({ cell: { ...cell }, pathIndex, damage, pulls, destroysTomb: Boolean(tomb) });
+  }
+  return hits;
+}
+
+export function armDaWizPath(state: GameState, shield: BoardObject, orkkCell: Cell, range: number, { breaksTombs = true } = {}): Cell[] {
   const key = (cell: Cell) => `${cell.x},${cell.y}`;
   type RecallRoute = { cell: Cell; path: Cell[]; diagonalSteps: number; enemiesCrossed: number; turns: number; lineDeviation: number };
   const enemyAt = (cell: Cell) => Boolean(shield.ownerId && enemyBodyAt(state, shield.ownerId, cell));
@@ -9306,6 +9341,7 @@ export function armDaWizPath(state: GameState, shield: BoardObject, orkkCell: Ce
         if (next.x < 1 || next.x > boardWidth(state) || next.y < 0 || next.y >= boardHeight(state)) continue;
         const isOrkk = next.x === orkkCell.x && next.y === orkkCell.y;
         const blockedByObject = state.objects.some((entry) => entry.id !== shield.id
+          && !(breaksTombs && entry.kind === 'tomb')
           && !(entry.kind === 'spectre-replica' && entry.ownerId !== shield.ownerId)
           && entry.position.x === next.x && entry.position.y === next.y);
         if (blockedByObject && !isOrkk) continue;
@@ -9342,7 +9378,7 @@ function nearestRecallableOrkkShield(state: GameState, ownerId: PlayerId, orkkCe
   return state.objects
     .filter((entry) => entry.kind === 'orkk-shield' && entry.ownerId === ownerId)
     .map((shield) => {
-      const path = armDaWizPath(state, shield, orkkCell, range);
+      const path = armDaWizPath(state, shield, orkkCell, range, { breaksTombs: false });
       return { shield, path, enemiesCrossed: shieldRecallEnemyCount(state, ownerId, path) };
     })
     .filter((entry) => entry.path.length > 0)
@@ -9444,27 +9480,8 @@ function resolveArmDaWizTarget(state: GameState, playerId: PlayerId, objectId: s
   const path = armDaWizPath(state, shield, orkk.position, arm.range);
   if (path.length === 0) return fail(state, 'That Shield has no valid recall path to Da Orkk.');
   const recallAnimationId = `${state.turn}-arm-da-wiz-${shield.id}-${state.objectPushAnimations.length}`;
-  // Arm da Wiz is resolved entirely from board occupancy: an enemy is affected
-  // when any Square in the Shield's calculated recall path contains that enemy.
-  // No mesh, animation, timing, or physics collision is consulted.
-  const shieldPasses: { body: CharacterBody; pathIndex: number }[] = [];
-  for (const [pathIndex, cell] of path.entries()) {
-    const enemy = enemyBodyAt(state, playerId, cell);
-    if (!enemy || shieldPasses.some((entry) => entry.body.kind === enemy.kind && entry.body.id === enemy.id)) continue;
-    shieldPasses.push({ body: enemy, pathIndex });
-    if (arm.level >= 2) {
-      const damage = 1 + meleeHighGroundDamageBonus(state, orkk, enemy.position, shield.position);
-      const damageAnimationStart = state.objectPushAnimations.length;
-      damageCharacterBody(state, enemy, damage, true, playerId, 'perk');
-      for (const event of state.objectPushAnimations.slice(damageAnimationStart)) {
-        if (!event.damage?.collision) continue;
-        event.damage.triggerAnimationId = recallAnimationId;
-        event.damage.triggerRouteProgress = (pathIndex + 1) / path.length;
-      }
-      state.log.unshift(`Arm da Wiz's Shield passed through ${enemy.name}'s occupied Square and dealt ${damage} damage${damage > 1 ? ' including +1 from High Ground' : ''}.`);
-    }
-  }
-  pullEnemiesAlongShieldRecall(state, shield, playerId, path, 'Arm da Wiz');
+  const hits = applyArmDaWizPasses(state, shield, playerId, path, arm.level, recallAnimationId);
+  pullEnemiesAlongShieldRecall(state, shield, playerId, path, 'Arm da Wiz', recallAnimationId);
   state.objectPushAnimations.push({
     id: recallAnimationId,
     objectId: shield.id,
@@ -9481,9 +9498,10 @@ function resolveArmDaWizTarget(state: GameState, playerId: PlayerId, objectId: s
   orkk.shieldEquipped = true;
   state.log.unshift(`${orkk.name} recalled and equipped his Shield.`);
   if (arm.level >= 3) {
-    const rageGained = 1 + shieldPasses.length * 2;
+    const crossedEnemies = hits.filter((hit) => hit.pulls).length;
+    const rageGained = 1 + crossedEnemies * 2;
     orkk.rageStacks += rageGained;
-    state.log.unshift(`Arm da Wiz generated ${rageGained} Rage Stack${rageGained === 1 ? '' : 's'}: 1 base and ${shieldPasses.length * 2} from crossed enemies (${orkk.rageStacks} total).`);
+    state.log.unshift(`Arm da Wiz generated ${rageGained} Rage Stack${rageGained === 1 ? '' : 's'}: 1 base and ${crossedEnemies * 2} from crossed enemies (${orkk.rageStacks} total).`);
   }
   state.armDaWiz = null; state.phase = 'active';
   return ok(state);
@@ -9500,9 +9518,9 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
     || state.objects.some((entry) => entry.position.x === cell.x && entry.position.y === cell.y));
   const collisionCell = collisionIndex >= 0 ? path[collisionIndex] : target;
   const travelledPath = collisionIndex >= 0 ? path.slice(0, collisionIndex + 1) : path;
-  const enemy = enemyBodyAt(state, playerId, collisionCell);
-  const obstacle = state.objects.find((entry) => entry.position.x === collisionCell.x && entry.position.y === collisionCell.y && entry.id !== (enemy?.kind === 'replica' ? enemy.id : ''));
-  const collision = Boolean(enemy || obstacle);
+  const targetEnemy = enemyBodyAt(state, playerId, collisionCell);
+  const obstacle = state.objects.find((entry) => entry.position.x === collisionCell.x && entry.position.y === collisionCell.y && entry.id !== (targetEnemy?.kind === 'replica' ? targetEnemy.id : ''));
+  const collision = Boolean(targetEnemy || obstacle);
   const shieldId = `${playerId}-iron-shield-${state.turn}-${++instanceSequence}`;
   const shieldAnimationId = `${state.turn}-arkane-arow-${shieldId}`;
   const damageAnimationStart = state.objectPushAnimations.length;
@@ -9525,6 +9543,12 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
       shieldLanding = approaches[0];
     }
   }
+  const tomb = obstacle?.kind === 'tomb' ? obstacle : undefined;
+  if (tomb) {
+    destroyObject(state, tomb.id, playerId, 'ARKANE AROW');
+    Object.assign(state.objectPushAnimations.at(-1)!, { triggerAnimationId: shieldAnimationId, triggerRouteProgress: 1 });
+  }
+  const enemy = tomb ? undefined : targetEnemy;
   let pushed = false;
   if (enemy) {
     const baseCollisionDamage = throwState.level >= 2 ? 2 : 1;
@@ -9545,7 +9569,7 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
         state.log.unshift(`${enemy.name} could not be pushed and received 1 additional damage.`);
       }
     }
-  } else if (obstacle) state.log.unshift(`ARKANE AROW collided with ${obstacle.name}.`);
+  } else if (obstacle && !tomb) state.log.unshift(`ARKANE AROW collided with ${obstacle.name}.`);
   for (const event of state.objectPushAnimations.slice(damageAnimationStart)) {
     if (event.damage?.collision) event.damage.triggerAnimationId = shieldAnimationId;
   }
@@ -9651,6 +9675,12 @@ function resolveKykDirection(state: GameState, playerId: PlayerId, to: Cell): Co
   state.log.unshift(`Kyk pushed ${object.name} up to ${kyk.distance} Squares.`);
   return ok(state);
 }
+function removeManaShieldForShizzle(state: GameState, player: PlayerState): void {
+  if ((player.manaShieldAbsorption ?? 0) <= 0) return;
+  player.manaShieldAbsorption = 0;
+  state.log.unshift(`Shizzle removed ${player.name}'s Mana Shield.`);
+}
+
 function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cell): CommandResult {
   const shizzle = state.shizzle;
   if (state.phase !== 'choosing-shizzle-destination' || !shizzle || shizzle.casterId !== playerId) return fail(state, 'Shizzle is not waiting for a destination.');
@@ -9666,6 +9696,7 @@ function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cel
   if (state.objects.some((object) => object.position.x === to.x && object.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   if (Object.values(state.players).some((entry) => entry.id !== playerId && entry.hp > 0 && entry.position.x === to.x && entry.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   const passedEnemies = shizzle.level >= 2 ? enemyBodies(state, playerId).filter((entry) => path.slice(0, -1).some((cell) => cell.x === entry.position.x && cell.y === entry.position.y)) : [];
+  removeManaShieldForShizzle(state, player);
   recordQuestMovement(state, player.id, steps, false, to);
   const enteredFrom = path.length > 1 ? path[path.length - 2] : { ...player.position };
   player.visualMovement = { from: { ...player.position }, path: path.map((cell) => ({ ...cell })), sourceCardId: 'shizzle' };
@@ -9689,6 +9720,7 @@ function moveShizzle(state: GameState, player: PlayerState, to: Cell): CommandRe
   if (targetObject && shizzle.stepsRemaining <= 1) return fail(state, 'Shizzle must finish on an empty Square.');
   const targetEnemy = enemyBodyAt(state, player.id, to);
   if (targetEnemy && shizzle.stepsRemaining <= 1) return fail(state, 'Shizzle must finish on an empty Square.');
+  if (!shizzle.started) removeManaShieldForShizzle(state, player);
   const shizzleBodies = shizzle as typeof shizzle & { bodyUnderfoot?: CharacterBody | null };
   const passedEnemy = shizzleBodies.bodyUnderfoot ?? (shizzle.enemyUnderfoot ? characterBody(state, 'player', shizzle.enemyUnderfoot) : null);
   const enteredFrom = { ...player.position };
@@ -10431,7 +10463,7 @@ function burningDamage(state: GameState, player: PlayerState, sourceId: PlayerId
   }
   // Classification affects statistics only; Burning keeps its existing Damage protections.
   const damageStatKind = state.players[sourceId]?.character === 'fyrebanks' ? 'attack' : 'perk';
-  return dealDamage(state, player, 1, false, environmental ? player.id : sourceId, 'perk', false, false, 1, { playerId: sourceId, kind: damageStatKind });
+  return dealDamage(state, player, 1, false, environmental ? player.id : sourceId, 'perk', false, false, 1, { playerId: sourceId, kind: damageStatKind, isPerkDamage: false });
 }
 
 function resolveFinishingDiscard(state: GameState, playerId: PlayerId, cardInstanceId: string): CommandResult {

@@ -1,13 +1,36 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { assetsForScene } from './game-asset-catalog.ts';
+import { artworkForCharacters, assetsForScene } from './game-asset-catalog.ts';
 import { retryAssetLoad } from './retry-asset-load.ts';
 
 const models = new Map<string, Promise<GLTF>>();
 const textures = new Map<string, Promise<THREE.Texture>>();
-type AssetActivity = { pending: number; error?: unknown; progress?: AssetProgress; status?: string };
-let activity: AssetActivity = { pending: 0 };
+const artworkImages = new Map<string, Promise<HTMLImageElement>>();
+
+function prepareArtwork(url: string) {
+  let promise = artworkImages.get(url);
+  if (!promise) {
+    promise = retryAssetLoad(url, value => new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => image.decode().then(() => resolve(image), reject);
+      image.onerror = () => reject(new Error(`Could not load image ${value}`));
+      image.src = value;
+    })).catch(error => { artworkImages.delete(url); throw error; });
+    artworkImages.set(url, promise);
+  }
+  return promise;
+}
+
+/** Reuse the decoded startup image for in-world UI such as the Lich's tomb. */
+export async function loadGameArtworkTexture(url: string) {
+  const texture = new THREE.Texture(await prepareArtwork(url));
+  texture.needsUpdate = true;
+  return texture;
+}
+type AssetActivity = { pending: number; blocking: number; error?: unknown; progress?: AssetProgress; status?: string };
+let activity: AssetActivity = { pending: 0, blocking: 0 };
+const preparations = new Set<Promise<unknown>>();
 let activityListener: ((activity: AssetActivity) => void) | undefined;
 
 export function onGameAssetActivity(listener: (activity: AssetActivity) => void) {
@@ -20,18 +43,26 @@ export function setAssetPreparationStatus(status?: string) {
   activityListener?.(activity);
 }
 
-export function trackGameAssetPreparation<T>(promise: Promise<T>): Promise<T> {
-  activity = { ...activity, pending: activity.pending + 1 };
+export function trackGameAssetPreparation<T>(promise: Promise<T>, blocking = false): Promise<T> {
+  preparations.add(promise);
+  activity = { ...activity, pending: activity.pending + 1, blocking: activity.blocking + Number(blocking) };
   activityListener?.(activity);
   return promise.then(value => {
-    activity = { ...activity, pending: activity.pending - 1 };
+    preparations.delete(promise);
+    activity = { ...activity, pending: activity.pending - 1, blocking: activity.blocking - Number(blocking) };
     activityListener?.(activity);
     return value;
   }, error => {
-    activity = { pending: activity.pending - 1, error };
+    preparations.delete(promise);
+    activity = { pending: activity.pending - 1, blocking: activity.blocking - Number(blocking), error };
     activityListener?.(activity);
     throw error;
   });
+}
+
+/** Include nested attachments (weapons/forms) created by the previous batch. */
+export async function settleGameAssetPreparations() {
+  while (preparations.size) await Promise.all([...preparations]);
 }
 
 function assetKey(url: string) {
@@ -84,7 +115,11 @@ export function prepareGameResources(arena: string | undefined, characters: read
   const key = `${arena ?? 'archive'}:${roster.join(',')}`;
   let promise = preparedScenes.get(key);
   if (!promise) {
-    promise = trackGameAssetPreparation(prepareResources(arena, roster)).catch(error => {
+    promise = trackGameAssetPreparation(prepareResources(arena, roster).then(() => {
+      // Constructors request their own character; startup already completed those
+      // exact resources. Avoid restarting progress/attachment batches on hover.
+      if (!arena) for (const character of roster) preparedScenes.set(`archive:${character}`, Promise.resolve());
+    })).catch(error => {
       preparedScenes.delete(key);
       throw error;
     });
@@ -102,7 +137,7 @@ async function prepareResources(arena: string | undefined, characters: readonly 
   ], { eager: true, query: '?url', import: 'default' });
   const entries = [
     ...assetsForScene(arena, characters).map(path => ({ path, url: assetUrl(path), bytes: __GRIDFALL_ASSETS__[path].bytes })),
-    ...Object.entries(artwork).filter(([path]) => characters.some(character => path.split('/').at(-1)?.startsWith(`${character}.`)))
+    ...Object.entries(artwork).filter(([path]) => artworkForCharacters(path, characters))
       .map(([path, url]) => ({ path, url, bytes: __GRIDFALL_ARTWORK_BYTES__[path] })),
   ];
   const totalBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
@@ -112,18 +147,13 @@ async function prepareResources(arena: string | undefined, characters: readonly 
     activityListener?.(activity);
   };
   report('');
-  // Prepare only the current roster/arena; neither the menu nor statistics needs them.
+  // Startup passes the complete visible roster; only arena resources wait for a match.
   const results = await Promise.allSettled(Array.from({ length: 3 }, async () => {
     while (next < entries.length) {
       const { path, url, bytes } = entries[next++];
       if (path.endsWith('.glb')) await loadGameModel(`${import.meta.env.BASE_URL}${path}`);
       else if (path.startsWith('textures/')) await loadTextureSource(path);
-      else await retryAssetLoad(url, async value => {
-        const response = await fetch(value, { cache: 'force-cache', signal: AbortSignal.timeout(120_000) });
-        if (!response.ok) throw new Error(`Asset ${path}: HTTP ${response.status}`);
-        // Consume the body so preparation waits for the complete download.
-        await response.arrayBuffer();
-      });
+      else await prepareArtwork(url);
       completed++;
       loadedBytes += bytes;
       report(path);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { JohnBlessedBeam, JOHN_BEAM_HOLD_MS, johnBeamTravelMs } from '../src/johnBlessedBeam.ts';
+import { JohnBlessedBeam, JOHN_BEAM_FADE_MS, JOHN_BEAM_HOLD_MS, johnBeamTravelMs } from '../src/johnBlessedBeam.ts';
 import { JOHN_BLESSED_BEAM_RELEASE_SECONDS, johnAnimationAvailableInForm, johnAttackAnimation, johnAttackPlaybackRate, johnAttackReleaseSeconds, johnAttackUsesProjectile } from '../src/johnChristLocomotion.ts';
 
 for (const card of ['blessed-might', 'blessed-light']) {
@@ -14,42 +14,51 @@ for (const card of ['blessed-might', 'blessed-light']) {
 }
 
 for (const style of ['light', 'might'] as const) {
+  const effect = new JohnBlessedBeam(style);
+  const scene = new THREE.Scene();
+  const initialMeshes = effect.group.children.slice();
   for (const distance of [1.92, 5.76]) {
     const origin = new THREE.Vector3(0, 2.4, 0);
     const target = new THREE.Vector3(distance, 1.25, 0);
     let hits = 0;
-    const effect = new JohnBlessedBeam(1000, distance, () => hits++, style);
-    const scene = new THREE.Scene();
+    effect.start(distance, () => hits++);
     scene.add(effect.group);
-    assert.equal(effect.update(1000, origin, target), false);
-    effect.update(1000 + effect.travelMs - 0.01, origin, target);
+    assert.equal(effect.update(16, origin, target), false);
+    assert.equal(effect.update(833, origin, target), false, 'A stalled frame must not skip the beam flight.');
+    let remainingTravel = effect.travelMs - 50 - 0.01;
+    while (remainingTravel > 16) {
+      effect.update(16, origin, target);
+      remainingTravel -= 16;
+    }
+    effect.update(remainingTravel, origin, target);
     assert.equal(hits, 0, 'Damage cannot appear before the beam front reaches its target.');
     origin.add(new THREE.Vector3(0.2, 0.1, -0.1));
     target.z += 0.25;
-    effect.update(1000 + effect.travelMs, origin, target);
+    effect.update(0.02, origin, target);
     assert.equal(hits, 1);
     assert(effect.group.getObjectByName('StaffHeadLightHalo')!.position.equals(origin), 'Halo follows the staff socket.');
     assert(effect.group.getObjectByName('BlessedBeamImpact')!.position.equals(target), 'Impact follows the enemy model.');
-    effect.update(1000 + effect.travelMs + JOHN_BEAM_HOLD_MS / 2, origin, target);
+    assert.equal(effect.update(833, origin, target), false, 'A stall after impact must not skip the hold and fade.');
     assert.equal(hits, 1, 'Sustained beam must not deal repeated damage.');
-    assert.equal(effect.update(effect.endsAt + 500, origin, target), true, 'A delayed frame still finishes the effect.');
+    for (let elapsed = 50; elapsed < JOHN_BEAM_HOLD_MS + JOHN_BEAM_FADE_MS - 20; elapsed += 20) {
+      assert.equal(effect.update(20, origin, target), false);
+    }
+    assert.equal(effect.update(40, origin, target), true, 'The beam finishes after its visible hold and fade.');
     assert.equal(hits, 1);
     const lights: number[] = [];
     effect.group.traverse((part) => { if (part instanceof THREE.PointLight) lights.push(part.color.getHex()); });
     assert.deepEqual(lights, style === 'might' ? [0xff1838, 0xff4160] : [0xffdc87, 0xffefb8]);
-    const geometries = new Set<THREE.BufferGeometry>();
-    effect.group.traverse((part) => { if (part instanceof THREE.Mesh) geometries.add(part.geometry); });
-    let disposed = 0;
-    geometries.forEach((geometry) => geometry.addEventListener('dispose', () => disposed++));
-    effect.dispose();
-    assert.equal(effect.group.parent, null);
-    assert.equal(disposed, geometries.size, 'Shared spark geometry is disposed exactly once.');
+    assert.deepEqual(effect.group.children, initialMeshes, 'Repeated casts reuse the effect objects.');
+    effect.group.removeFromParent();
   }
+  const geometries = new Set<THREE.BufferGeometry>();
+  effect.group.traverse((part) => { if (part instanceof THREE.Mesh) geometries.add(part.geometry); });
+  let disposed = 0;
+  geometries.forEach((geometry) => geometry.addEventListener('dispose', () => disposed++));
+  scene.add(effect.group);
+  effect.dispose();
+  assert.equal(effect.group.parent, null);
+  assert.equal(disposed, geometries.size, 'Shared spark geometry is disposed exactly once.');
 }
 assert(johnBeamTravelMs(5.76) > johnBeamTravelMs(1.92));
-let lateHits = 0;
-const late = new JohnBlessedBeam(0, 2, () => lateHits++);
-assert.equal(late.update(late.endsAt + 100, new THREE.Vector3(), new THREE.Vector3(2, 1, 0)), true);
-assert.equal(lateHits, 1, 'Skipping the entire effect still releases the pending impact once.');
-late.dispose();
-console.log('Blessed beam routing, frame-25 timing, arrival, hold, color variants, and cleanup checks passed.');
+console.log('Blessed beam routing, frame-25 timing, stalls during flight and hold, repeated casts, colors, and cleanup checks passed.');

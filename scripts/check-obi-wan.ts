@@ -30,9 +30,9 @@ import {
   OBI_WAN_DANCE_THROUGH_STEP_SECONDS,
   OBI_WAN_DANCE_THROUGH_TURN_MS,
   isObiWanDanceThroughMovement,
-  obiWanDanceThroughTimeScale,
   obiWanDanceThroughInputLocked,
   obiWanDanceThroughFrame,
+  sampleObiWanDanceThroughPose,
   shouldHoldObiWanDanceThrough,
   shouldShowObiWanLightsaberDuringDance,
 } from '../src/obiWanDanceThroughAnimation.ts';
@@ -238,18 +238,28 @@ assert.equal(obiWanDanceThroughInputLocked(false, undefined, { holding: true }),
 assert.equal(obiWanDanceThroughInputLocked(false, undefined, undefined), false, 'Release after ending Dance Through or rejecting the online request');
 assert.equal(obiWanDanceThroughInputLocked(false, {}, undefined), false, 'Other movement is unaffected');
 const danceMixer = new THREE.AnimationMixer(asset.scene);
-const danceAction = danceMixer.clipAction(danceThrough).play();
-danceAction.paused = true;
+const danceAction = danceMixer.clipAction(danceThrough);
+const danceToe = asset.scene.getObjectByName('RightToeBase')!;
 for (const [startFrame, endFrame] of [[1,25], [25,50], [0,25]]) {
   const durationMs = 800;
   for (const elapsedMs of [0, 16, 150, 520, 799, 800, 1200]) {
     const frame = obiWanDanceThroughFrame(elapsedMs / durationMs, startFrame, endFrame);
-    danceAction.time = Math.min(danceThrough.duration - 1e-6, frame / OBI_WAN_DANCE_THROUGH_FPS);
-    danceMixer.update(0);
+    if (elapsedMs === 150) danceAction.stop();
+    if (elapsedMs === 520) {
+      danceAction.fadeOut(0.08);
+      danceMixer.update(0.1);
+      assert.equal(danceAction.enabled, false, 'An incoming clip can fade Dance Through out mid-step');
+    }
+    sampleObiWanDanceThroughPose(danceAction, frame);
     assert.ok(Math.abs(danceAction.time * OBI_WAN_DANCE_THROUGH_FPS - frame) < .001, 'Even a long render gap samples the tile clock directly');
     assert.equal(frame === endFrame, elapsedMs >= durationMs, 'Do not finish a single-tile clip early');
   }
 }
+sampleObiWanDanceThroughPose(danceAction, 7);
+const beforeInterruption = danceToe.quaternion.clone();
+danceAction.stop();
+sampleObiWanDanceThroughPose(danceAction, 19);
+assert.ok(danceToe.quaternion.angleTo(beforeInterruption) > .01, 'The rig moves after reactivating an interrupted dance clip');
 danceAction.stop();
 assert.ok(Math.abs(kick.duration - OBI_WAN_LEG_KICK_DURATION_SECONDS) < 1 / 1_000, 'Leg_Kick must end on frame 70');
 assert.ok(doubleSwing.duration > OBI_WAN_DOUBLE_SWING_HIT_SECONDS, 'Double_Swing must continue after its frame-21 hit');
@@ -258,8 +268,6 @@ assert.equal(OBI_WAN_DANCE_THROUGH_STEP_FRAMES, 25, 'Dance_Through must contain 
 assert.equal(OBI_WAN_DANCE_THROUGH_STEP_SECONDS, 25 / 24);
 assert.equal(OBI_WAN_DANCE_THROUGH_ENTRY_FRAME, 1, 'Dance Through must enter its ready pose before movement');
 assert.equal(OBI_WAN_DANCE_THROUGH_TURN_MS, 160, 'Dance Through must visibly turn before each tile movement');
-assert.ok(Math.abs(obiWanDanceThroughTimeScale(1000) - 25 / 24) < Number.EPSILON);
-assert.ok(Math.abs(obiWanDanceThroughTimeScale(1000, 24) - 1) < Number.EPSILON);
 assert.equal(OBI_WAN_LEG_KICK_HIT_SECONDS, 16 / 24);
 assert.equal(OBI_WAN_DOUBLE_SWING_HIT_SECONDS, 21 / 24);
 assert.ok(Math.abs(OBI_WAN_ATTACK_FACING_OFFSET_RADIANS[OBI_WAN_LEG_KICK_CLIP] - -71.4667 * Math.PI / 180) < Number.EPSILON);

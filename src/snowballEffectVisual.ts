@@ -13,23 +13,16 @@ export class SnowballEffectVisual {
   private readonly dummy = new THREE.Object3D();
   private readonly side = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
-  private readonly from: THREE.Vector3;
-  private readonly to: THREE.Vector3;
-  private readonly strength: number;
+  private readonly from = new THREE.Vector3();
+  private readonly to = new THREE.Vector3();
+  private strength = 1;
+  private startedAt = 0;
+  private onImpact?: () => void;
   private impacted = false;
   private disposed = false;
 
   constructor(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3, consume: boolean,
-    private readonly startedAt: number, private readonly onImpact: () => void) {
-    this.from = from.clone();
-    this.to = to.clone();
-    this.strength = consume ? 1.3 : 1;
-    const axis = to.clone().sub(from).normalize();
-    if (axis.lengthSq() < 0.001) axis.set(0, 0, 1);
-    this.side.crossVectors(axis, new THREE.Vector3(0, 1, 0));
-    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
-    this.side.normalize();
-    this.up.crossVectors(this.side, axis).normalize();
+    startedAt: number, onImpact: () => void, private readonly reusable = false) {
     this.snow = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshStandardMaterial({
       color: 0xe9faff, roughness: 0.85, metalness: 0, emissive: 0x6aaed4, emissiveIntensity: 0.3,
     }));
@@ -43,12 +36,6 @@ export class SnowballEffectVisual {
         color: i === 1 ? 0xf1fcff : 0x78d9ff, transparent: true, opacity: 0,
         depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
       }));
-      ring.position.copy(to);
-      if (i === 0) ring.rotation.x = -Math.PI / 2;
-      else {
-        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
-        ring.rotateY((i - 1.5) * 0.7);
-      }
       this.rings.push(ring);
       this.root.add(ring);
     }
@@ -63,6 +50,30 @@ export class SnowballEffectVisual {
     this.root.name = 'SnowballEffectCast';
     this.root.add(this.ball, this.flakes);
     this.root.traverse(part => { part.raycast = () => {}; });
+    this.start(scene, from, to, consume, startedAt, onImpact);
+  }
+
+  start(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3, consume: boolean, startedAt: number, onImpact: () => void) {
+    this.from.copy(from);
+    this.to.copy(to);
+    this.strength = consume ? 1.3 : 1;
+    this.startedAt = startedAt;
+    this.onImpact = onImpact;
+    this.impacted = false;
+    const axis = to.clone().sub(from).normalize();
+    if (axis.lengthSq() < 0.001) axis.set(0, 0, 1);
+    this.side.crossVectors(axis, new THREE.Vector3(0, 1, 0));
+    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
+    this.side.normalize();
+    this.up.crossVectors(this.side, axis).normalize();
+    this.rings.forEach((ring, i) => {
+      ring.position.copy(to);
+      if (i === 0) ring.rotation.set(-Math.PI / 2, 0, 0);
+      else {
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+        ring.rotateY((i - 1.5) * 0.7);
+      }
+    });
     scene.add(this.root);
     this.update(startedAt);
   }
@@ -73,12 +84,12 @@ export class SnowballEffectVisual {
   }
 
   update(time: number): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || !this.root.parent) return false;
     const age = Math.max(0, time - this.startedAt);
     const hit = age >= SnowballEffectVisual.impactMs;
     if (age >= SnowballEffectVisual.durationMs) {
-      if (!this.impacted) { this.impacted = true; this.onImpact(); }
-      this.dispose();
+      if (!this.impacted) { this.impacted = true; this.onImpact?.(); }
+      this.stop();
       return false;
     }
     const charge = THREE.MathUtils.smoothstep(age, 0, 240);
@@ -122,13 +133,20 @@ export class SnowballEffectVisual {
       this.flakes.setMatrixAt(i, this.dummy.matrix);
     }
     this.flakes.instanceMatrix.needsUpdate = true;
-    if (hit && !this.impacted) { this.impacted = true; this.onImpact(); }
+    if (hit && !this.impacted) { this.impacted = true; this.onImpact?.(); }
     return true;
+  }
+
+  stop() {
+    this.root.removeFromParent();
+    this.onImpact = undefined;
+    if (!this.reusable) this.dispose();
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.onImpact = undefined;
     this.root.removeFromParent();
     this.root.traverse(part => {
       if (!(part instanceof THREE.Mesh)) return;

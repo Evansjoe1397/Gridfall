@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { compileFadeVariants } from './material-warmup.ts';
 
 type Compiler = Pick<THREE.WebGLRenderer, 'compileAsync'>;
 const active = new WeakMap<Compiler, WeakMap<THREE.Scene, Promise<void>>>();
@@ -25,6 +26,7 @@ export function prewarmPointLightVariants(renderer: Compiler, scene: THREE.Scene
     const temporary: THREE.PointLight[] = [];
     try {
       await renderer.compileAsync(scene, camera);
+      await compileFadeVariants(renderer, scene, camera);
       for (let index = 0; index < extraLights; index++) {
         const light = new THREE.PointLight(0xffffff, 0, 1);
         light.name = 'ShaderWarmupLight';
@@ -32,6 +34,7 @@ export function prewarmPointLightVariants(renderer: Compiler, scene: THREE.Scene
         temporary.push(light);
         scene.add(light);
         await renderer.compileAsync(scene, camera);
+        await compileFadeVariants(renderer, scene, camera);
       }
     } finally {
       for (const light of temporary) { scene.remove(light); light.dispose(); }

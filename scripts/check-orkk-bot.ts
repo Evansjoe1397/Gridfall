@@ -177,4 +177,24 @@ state = step(state, develop); assert.equal(state.players.P2.spellEcho.filter(Boo
 state = setup(); state.players.P2.hp = 1; state.players.P1.hp = 1;
 state.players.P2.hand = [{ instanceId: 'win-now', cardId: 'fistbolt' }, { instanceId: 'lethal-burning', cardId: 'burning', sourcePlayerId: 'P1' }];
 assert.equal(choice(state).type, 'attack', 'A winning Attack takes priority over lethal Burning Dash or long-term development.');
+
+// November 29 dump, client 2210: safe-looking retreats fill the beam before
+// any adjacent square is considered, even with a winning Attack in Hand.
+state = setup();
+state.players.P1.position = { x: 5, y: 0 }; state.players.P1.hp = 2;
+state.players.P2.position = { x: 4, y: 3 }; state.players.P2.hp = 1;
+state.players.P2.movementRemaining = 3; state.players.P2.rageStacks = 4;
+state.players.P2.hand = [{ instanceId: 'finish', cardId: 'shield-bash' }, { instanceId: 'defense', cardId: 'arcane-shield' }];
+state.players.P2.spellEcho[0] = { instanceId: 'draw', cardId: 'encourage' };
+state.players.P2.deck = [{ instanceId: 'another-defense', cardId: 'double' }];
+cmd = choice(state); assert.equal(cmd.type, 'move');
+state = step(state, cmd);
+cmd = choice(state); assert.equal(cmd.type, 'attack'); assert.equal(cmd.targetId, 'P1');
+
+// November 29 dump, client 1893: taking a partial Dash step kept the
+// pre-decay Rage score, making neutral movement better than ending the turn.
+state = setup(); state.phase = 'dashing'; state.players.P2.position = { x: 2, y: 3 };
+state.players.P2.rageStacks = 1; state.players.P2.movementRemaining = 3;
+state.players.P2.actionsRemaining = 0;
+assert.equal(choice(state).type, 'end-turn', 'Stop on an equally good square instead of spending MOV for its own sake.');
 console.log('Da Orkk bot checks passed: dump regressions, Burning/finishing costs, Hand preservation, Echo development, urgent wins, Rage, Shield/Box discipline, targeting, privacy and RNG isolation.');

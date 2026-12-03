@@ -1,7 +1,7 @@
 import { loadGameModel, trackGameAssetPreparation } from './game-assets.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { updateJohnSpiritTransition } from './johnChristTransition.ts';
+import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from './johnChristTransition.ts';
 
 export const MEDITATION_IDLE_MS = 20_000;
 export const MEDITATION_SWITCH_SECONDS = 0.65;
@@ -46,6 +46,14 @@ function loadMeditation(...args: Parameters<typeof loadMeditationImpl>) {
   return trackGameAssetPreparation(loadMeditationImpl(...args));
 }
 
+/** Attach the alternate body while the character itself is being prepared. */
+export async function prepareObiWanMeditation(root: THREE.Group) {
+  prepareJohnSpiritTransition(root);
+  const normal = root.getObjectByName('ObiWanImportedModel');
+  const state = stateFor(root, performance.now());
+  if (normal && !state.model && !state.loading) await loadMeditation(root, state, normal);
+}
+
 async function loadMeditationImpl(root: THREE.Group, state: MeditationState, normal: THREE.Object3D) {
   state.loading = true;
   try {
@@ -80,7 +88,6 @@ export function updateObiWanMeditation(root: THREE.Group, delta: number, busy: b
   const normal = root.getObjectByName('ObiWanImportedModel');
   if (!normal) return;
   const state = stateFor(root, now);
-  if (!busy && !state.model && !state.loading && now >= state.retryAt && now - state.lastActivity >= 15_000) void loadMeditation(root, state, normal);
   const active = advanceMeditation(state, now, delta, busy, Boolean(state.model));
   // Swap under the particle burst; exit immediately so attacks/moves are never hidden.
   const showMeditation = active && state.blend >= 0.5;

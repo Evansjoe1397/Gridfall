@@ -53,10 +53,9 @@ let choosing = defend(attack(privateCards));
 assert.equal(choosing.phase, 'choosing-lightbringer-swap');
 assert.equal(choosing.players.P1.hp, 19);
 choosing = step(choosing, { type: 'lightbringer-swap-decision', playerId: 'P1', swap: false });
-assert.equal(choosing.phase, 'choosing-combat-stack');
-assert.equal(choosing.players.P1.hp, 19, 'Defensive pre-combat damage precedes optional Combat Cards');
-choosing = step(choosing, { type: 'combat-stack-choice', playerId: 'P1', cardInstanceId: 'combat' });
-assert.equal(choosing.players.P1.hp, 19, 'A later Mythril Helmet cannot retroactively prevent pre-combat damage');
+assert.ok(choosing.combatReveal?.deferredAfterCombatState, 'Mythril Helmet is skipped when its holder only took pre-combat Damage');
+assert.equal(final(choosing).players.P1.hp, 19);
+assert.ok(final(choosing).players.P1.hand.some((card) => card.instanceId === 'combat'));
 
 const replicaState = setup('lightbringer', 'block');
 replicaState.players.P1.character = 'spectre';

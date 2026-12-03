@@ -2,6 +2,10 @@ import * as THREE from 'three';
 
 const effects = new WeakMap<THREE.Object3D, ReturnType<typeof createTransition>>();
 
+export function prepareJohnSpiritTransition(root: THREE.Object3D) {
+  if (!effects.has(root)) effects.set(root, createTransition(root));
+}
+
 /** Local-space effects travel with John, including in the character preview. */
 function createTransition(root: THREE.Object3D) {
   const group = new THREE.Group();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerFadeVariant } from './material-warmup.ts';
 
 export type MerylinWeapon = 'frostmourne' | 'sting' | 'excalibur' | 'moonlight' | 'lightbringer';
 const MERYLIN_WEAPON_ORDER:MerylinWeapon[]=['frostmourne','sting','excalibur','moonlight','lightbringer'];
@@ -72,7 +73,10 @@ export class MerylinWeapons {
     this.lightbringerAttack=new THREE.Matrix4().fromArray(lightbringer.userData.lightbringer_attack_matrix);
     for(const root of [frost,sting,excalibur,moonlight,lightbringer]) root.traverse(o=>{
       if(!(o instanceof THREE.Mesh)) return;
-      for(const m of Array.isArray(o.material)?o.material:[o.material]) this.materials.set(m,{opacity:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite});
+      for(const m of Array.isArray(o.material)?o.material:[o.material]) {
+        this.materials.set(m,{opacity:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite});
+        registerFadeVariant(m, { transparent: true, alphaHash: m.alphaHash, alphaToCoverage: m.alphaToCoverage });
+      }
     });
     frost.visible=false; sting.visible=false; excalibur.visible=false; moonlight.visible=false; lightbringer.visible=false;
   }

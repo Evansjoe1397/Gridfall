@@ -2,7 +2,9 @@ import { interactionPlayer } from './interaction-player.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
 import { nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
 import { AppleObjects } from './apple-objects.ts';
-import { loadGameModel, prepareGameResources, setAssetPreparationStatus, trackGameAssetPreparation } from './game-assets.ts';
+import { loadGameArtworkTexture, loadGameModel, prepareGameResources, setAssetPreparationStatus, settleGameAssetPreparations, trackGameAssetPreparation } from './game-assets.ts';
+import { initializeSceneTextures } from './material-warmup.ts';
+import { STARTUP_CHARACTERS } from './game-asset-catalog.ts';
 import { OnlineSessions, trackOnlineSession } from './online-session.ts';
 import { clearSweetPotatoEffects, spawnSweetPotatoEffect, updateSweetPotatoEffects } from './sweetPotatoVisuals.ts';
 import { clearSwiftness, spawnSwiftness, updateSwiftness } from './swiftnessVisuals.ts';
@@ -12,7 +14,7 @@ import { CounterspellVisual } from './counterspellVisual.ts';
 import { SpellblockVisual, SPELLBLOCK_ASSEMBLY_MS } from './spellblockVisual.ts';
 import { ArchmageAnimation, ARCHMAGE_SCALE, ARCHMAGE_RAISE_SECONDS, archmageMovementDuration, type ArchmagePower } from './archmageAnimation.ts';
 import { OracleVisual } from './oracleVisual.ts';
-import { spawnArcaneBarrier, updateArcaneBarriers } from './arcaneBarrierVisuals.ts';
+import { arcaneBarriersActive, spawnArcaneBarrier, updateArcaneBarriers } from './arcaneBarrierVisuals.ts';
 import { isLoganSpell, LoganAttackVisual, startLoganBoltSequence, type LoganSpell } from './loganAttackVisuals.ts';
 import { ShizzleVisual, shizzleMovementDuration } from './shizzleVisual.ts';
 import { applyCharacterHologram } from './characterHologram.ts';
@@ -51,7 +53,7 @@ import { installCardReferencePopup } from './card-reference-popup.ts';
 import { debugRecorder } from './debug-recorder.ts';
 import { intersectBoardTargets } from './board-picking.ts';
 import { updateStoicShellAura } from './stoic-shell-aura.ts';
-import wrecknaLichIconSource from './assets/icons/skull.png?inline';
+import wrecknaLichIconSource from './assets/icons/skull.png?url';
 import * as THREE from 'three';
 import { installOrkkRageEyes } from './orkkRageEyes.ts';
 import { createQuestFlag, flutterQuestFlag, disposeQuestFlag } from './questFlagVisuals.ts';
@@ -70,7 +72,7 @@ import { attachJohnHealthAnchor } from './johnChristVisuals.ts';
 import { groundJohnBlessingClip } from './johnChristGrounding.ts';
 import { MerylinAnimation, MERYLIN_SCALE, MERYLIN_SWING_IMPACT_SECONDS, MERYLIN_MOONLIGHT_RELEASE_SECONDS, merylinMovementDuration, merylinRouteMotion } from './merylinAnimation.ts';
 import { OBI_WAN_ATTACK_FACING_OFFSET_RADIANS, OBI_WAN_ATTACK_HIT_SECONDS, OBI_WAN_DOUBLE_SWING_CLIP, OBI_WAN_CUT_THEM_LEGS_CLIP, OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS, OBI_WAN_LEG_KICK_CLIP, OBI_WAN_LEG_KICK_DURATION_SECONDS, obiWanAttackClip, obiWanLightsaberFrame, type ObiWanAttackClip } from './obiWanAttackAnimation.ts';
-import { OBI_WAN_DANCE_THROUGH_CLIP, OBI_WAN_DANCE_THROUGH_ENTRY_FRAME, OBI_WAN_DANCE_THROUGH_FPS, OBI_WAN_DANCE_THROUGH_STEP_FRAMES, OBI_WAN_DANCE_THROUGH_TURN_MS, isObiWanDanceThroughMovement, obiWanDanceThroughTimeScale, obiWanDanceThroughInputLocked, obiWanDanceThroughFrame, shouldHoldObiWanDanceThrough, shouldShowObiWanLightsaberDuringDance } from './obiWanDanceThroughAnimation.ts';
+import { OBI_WAN_DANCE_THROUGH_CLIP, OBI_WAN_DANCE_THROUGH_ENTRY_FRAME, OBI_WAN_DANCE_THROUGH_STEP_FRAMES, OBI_WAN_DANCE_THROUGH_TURN_MS, isObiWanDanceThroughMovement, obiWanDanceThroughInputLocked, obiWanDanceThroughFrame, sampleObiWanDanceThroughPose, shouldHoldObiWanDanceThrough, shouldShowObiWanLightsaberDuringDance } from './obiWanDanceThroughAnimation.ts';
 import { OBI_WAN_FLIP_CLIP, OBI_WAN_FLIP_FPS, OBI_WAN_FLIP_TURN_MS, isObiWanFlipMovement, obiWanFlipSegment, obiWanFlipFrame, obiWanFlipTravelProgress, prepareObiWanFlipClip, type ObiWanFlipSegment } from './obiWanFlipAnimation.ts';
 import { IdleAnimationHold, effectIdleHoldActive, type IdleAnimationState } from './idleAnimationHold.ts';
 import { FrostmourneEffects } from './frostmourneEffects.ts';
@@ -81,9 +83,10 @@ import { softenMerylinPreviewFace } from './merylinPreview.ts';
 import { johnSpiritMovementDuration, johnSpiritPlaybackRate } from './johnChristLocomotion.ts';
 import { JOHN_BLESSED_BEAM_FPS, JOHN_BLESSED_BEAM_HOLD_SECONDS, JOHN_BLESSED_BEAM_RECOVERY_SECONDS, JOHN_BLESSED_BEAM_SPEED, johnAttackPlaybackRate } from './johnChristLocomotion.ts';
 import { JohnBlessedBeam } from './johnBlessedBeam.ts';
+import { CombatVisualPool, withCombatVisualsForWarmup } from './combat-visual-pool.ts';
 import { createJohnSpiritIdle, setJohnSpiritTransparency, advanceSpiritBlend, applySpiritBlend, resolveSpiritVisualTarget, spiritVisualDesired } from './johnChristSpirit.ts';
-import { updateJohnSpiritTransition } from './johnChristTransition.ts';
-import { OBI_WAN_MODEL_SCALE, interruptObiWanMeditation, resetObiWanMeditation, updateObiWanMeditation } from './obiWanMeditation.ts';
+import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from './johnChristTransition.ts';
+import { OBI_WAN_MODEL_SCALE, prepareObiWanMeditation, interruptObiWanMeditation, resetObiWanMeditation, updateObiWanMeditation } from './obiWanMeditation.ts';
 import {
   createShadowDaggerProjectile,
   makeSpectreReplicaMaterialOpaque,
@@ -205,7 +208,6 @@ import {
   type GameStateWithMockingjay,
   narrativeCardsInHand,
   defenseCardValueBonus,
-  storedManaShieldDefenseBonus,
   type GameStateWithOnceUpon,
   type NarrativeEffect,
   type BestOfThreeMode,
@@ -329,19 +331,24 @@ let merylinBotTimer: ReturnType<typeof setTimeout> | undefined;
 let merylinBotRevision = 0;
 let merylinBotBusy = false;
 let merylinBotRequestedState: GameState | null = null;
+let merylinBotWaitingForPresentation = false;
 
 function scheduleMerylinBot() {
   if (merylinBotTimer) clearTimeout(merylinBotTimer);
-  if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
-  if (merylinBotBusy) return;
+  merylinBotTimer = undefined;
+  merylinBotWaitingForPresentation = false;
+  if (!merylinBotEnabled || mode !== 'hotseat' || merylinBotBusy || !merylinDecisionPending(gameState, 'P2')) return;
+  if (deferMerylinBotForPresentation()) return;
   merylinBotTimer = setTimeout(() => {
-    if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
+    merylinBotTimer = undefined;
+    if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2') || deferMerylinBotForPresentation()) return;
     if (!merylinBotWorker) {
       merylinBotWorker = new Worker(new URL('./merylin-bot-worker.ts', import.meta.url), { type: 'module' });
       merylinBotWorker.onmessage = (event: MessageEvent<{ revision: number; decision?: MerylinDecision; error?: string }>) => {
         if (event.data.revision !== merylinBotRevision) return;
         merylinBotBusy = false;
         if (merylinBotRequestedState !== gameState || !merylinBotEnabled || mode !== 'hotseat') { scheduleMerylinBot(); return; }
+        if (deferMerylinBotForPresentation()) return;
         if (event.data.error || !event.data.decision) {
           console.error('Bot decision failed', event.data.error ?? gameState.phase);
           notify('The bot could not complete this decision. Use Retry bot to try again.');
@@ -358,6 +365,15 @@ function scheduleMerylinBot() {
     merylinBotBusy = true; merylinBotRequestedState = gameState;
     merylinBotWorker.postMessage({ revision: ++merylinBotRevision, observation: observeMerylinMatch(gameState, 'P2') });
   }, gameState.combatReveal ? 750 : 450);
+}
+
+function deferMerylinBotForPresentation() {
+  merylinBotWaitingForPresentation = botActionPresentationActive(performance.now());
+  return merylinBotWaitingForPresentation;
+}
+
+function resumeMerylinBotAfterPresentation(time: number) {
+  if (merylinBotWaitingForPresentation && !botActionPresentationActive(time)) scheduleMerylinBot();
 }
 
 function showMerylinRetry() {
@@ -436,6 +452,7 @@ selection.subscribe((snapshot) => {
 
 const lobby = byId('lobby');
 const game = byId('game');
+const assetLoading = byId('assetLoading');
 const actionQuestPanel = document.createElement('aside');
 actionQuestPanel.id = 'actionQuestPanel'; actionQuestPanel.className = 'action-quest-panel';
 game.querySelector('.arena-frame')?.append(actionQuestPanel);
@@ -929,15 +946,17 @@ let activeCombatVisualAttackId: string | null = null;
 let completedCombatVisualAttackId: string | null = null;
 let merylinCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; weapon: MerylinWeapon } | null = null;
 let merylinCombatImpactPending = false;
-const merylinImpactWaits = new Map<PlayerId, { callbacks: Array<() => void>; fallbackAt: number }>();
+type AttackImpactWait = { callbacks: Array<() => void>; fallbackAt: number; deadline: number };
+const ATTACK_IMPACT_TIMEOUT_MS = 8000;
+const merylinImpactWaits = new Map<PlayerId, AttackImpactWait>();
 let obiWanCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; clip: ObiWanAttackClip } | null = null;
 let obiWanCombatImpactPending = false;
-const obiWanAttackImpactWaits = new Map<PlayerId, { callbacks: Array<() => void>; fallbackAt: number }>();
+const obiWanAttackImpactWaits = new Map<PlayerId, AttackImpactWait>();
 type OrkkCombatAttack = { attackerId: PlayerId; defenderId: PlayerId; cardId: CardTypeId; shieldEquippedAtStart: boolean };
 let orkkCombatAttacker: OrkkCombatAttack | null = null;
 let deferredOrkkCombatAttack: (OrkkCombatAttack & { recallAnimationId: string }) | null = null;
 let orkkCombatImpactPending = false;
-const orkkAttackImpactWaits = new Map<PlayerId, { callbacks: Array<() => void>; fallbackAt: number }>();
+const orkkAttackImpactWaits = new Map<PlayerId, AttackImpactWait>();
 let johnCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: CardTypeId; attackerWasInSpiritForm: boolean } | null = null;
 let johnCombatImpactPending = false;
 let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; secondBolt: boolean; target: THREE.Vector3 } | null = null;
@@ -970,7 +989,10 @@ function resetCombatSummary() {
   loganPowerWaits.clear();
   loganCombatAttacker = null;
   loganCombatImpactPending = false;
-  for (const visual of loganAttackVisuals.splice(0)) visual.dispose();
+  for (const visual of loganAttackVisuals.splice(0)) {
+    if (visual instanceof PreparationVisual) visual.dispose();
+    else visual.stop();
+  }
   pendingCounterspell = null;
   heldCounterspell = null;
   for (const visual of counterspellVisuals.splice(0)) visual.dispose();
@@ -984,9 +1006,9 @@ function resetCombatSummary() {
   spellblockVisual?.effect.dispose();
   spellblockVisual = null;
   pendingManaShield = null;
-  manaShieldVisual?.effect.dispose();
+  manaShieldVisual?.effect.stop();
   manaShieldVisual = null;
-  for (const effect of storedManaShieldVisuals.values()) effect.dispose();
+  for (const effect of storedManaShieldVisuals.values()) effect.stop();
   storedManaShieldVisuals.clear();
   activeCombatSummary = false;
   combatSummaryHidden = false;
@@ -1029,7 +1051,7 @@ function resetCombatSummary() {
   repentFireAnimations.forEach(({ fire }) => fire.dispose());
   repentFireAnimations.length = 0;
   completedAttackEffectAnimations.clear();
-  for (const beam of johnBlessedBeams) beam.effect.dispose();
+  for (const { effect } of johnBlessedBeams) effect.stop();
   johnBlessedBeams.length = 0;
   pendingMindBlastCastEvents.clear();
 }
@@ -1082,7 +1104,7 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   fyrebanks: { name: 'Fyrebanks', title: 'Fire Mage', hp: 18, movement: 2, attackRange: 2, trait: 'Focus Lens · Pyro Charges', traitIcon: 'focus-lens', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION}` },
 };
 const ONLINE_CHARACTER_ORDER: OnlineCharacter[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks'];
-const CHARACTER_BROWSER_ORDER: SelectableCharacter[] = [...ONLINE_CHARACTER_ORDER, 'kazka'];
+const CHARACTER_BROWSER_ORDER: SelectableCharacter[] = [...STARTUP_CHARACTERS];
 function characterSelectButton(character: HotseatCharacter, dataAttribute: 'data-hotseat-character' | 'data-character', disabled = false, selectionFrames = ''): string {
   const info = CHARACTER_SELECT_INFO[character];
   const portrait = characterProfile(character);
@@ -1186,7 +1208,7 @@ function startHotseatState(state: GameState, bot = false) {
   void trackGameAssetPreparation(prepareGameResources(
     (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
     Object.values(state.players).map(player => player.character),
-  ).then(() => enterHotseatState(state, bot))).catch(error => reportDiagnosticError('Could not prepare match resources.', error));
+  ).then(() => enterHotseatState(state, bot)), true).catch(error => reportDiagnosticError('Could not prepare match resources.', error));
 }
 
 function enterHotseatState(state: GameState, bot = false) {
@@ -1323,7 +1345,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       if (loading.token < matchLoadToken) return;
       matchLoadToken = loading.token;
       if (loading.pendingSeats.length > 0 && !releaseMatchWait) {
-        void trackGameAssetPreparation(new Promise<void>(resolve => { releaseMatchWait = resolve; }));
+        void trackGameAssetPreparation(new Promise<void>(resolve => { releaseMatchWait = resolve; }), true);
       } else if (loading.pendingSeats.length === 0) {
         setAssetPreparationStatus();
         releaseMatchWait?.();
@@ -1331,6 +1353,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       }
     });
     const applyOnlineState = (state: GameState) => {
+      const stateStartedAt = performance.now();
       const enteringBattle = game.classList.contains('hidden');
       if (enteringBattle) disposeLobbyModelPreviews();
       const previousArenaId = visualArena().id;
@@ -1375,6 +1398,8 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
         resize();
         fitCameraToArena(visualBoardWidth(), visualBoardHeight(), true);
       });
+      const totalMs = performance.now() - stateStartedAt;
+      if (totalMs >= 12) debugRecorder.event('network.state-work', { totalMs: Math.round(totalMs * 100) / 100 });
     };
     const resourceSelection = (state: GameState) => ({
       arena: (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
@@ -1406,7 +1431,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
         acknowledgedLoadToken = matchLoadToken;
         if (matchLoadToken) connectedRoom.send('assets-ready', { token: matchLoadToken });
         if (releaseMatchWait) setAssetPreparationStatus('Waiting for other Players to finish loading…');
-      })()).catch(error => reportDiagnosticError('Could not prepare online match resources.', error)).finally(() => { preparingState = false; });
+      })(), true).catch(error => reportDiagnosticError('Could not prepare online match resources.', error)).finally(() => { preparingState = false; });
     });
     room.onMessage('error', (message: string) => {
       debugRecorder.event('network.command-rejected', { message });
@@ -1812,16 +1837,25 @@ function applyRecordedCommand(state: GameState, command: GameCommand) {
 }
 
 function renderAll() {
+  const started = performance.now();
   if (!byId('endTurnReminder').classList.contains('hidden')) closeEndTurnReminder();
   // Latch a closing Merylin summary before syncBoard consumes damage events.
   renderCombatReveal();
   quickAttackEligibilityCache = null;
   if (pendingQuickAttackTargetId) closeQuickAttackPopup();
+  const boardStarted = performance.now();
   syncBoard();
+  const boardMs = performance.now() - boardStarted;
   updateCharacterHealthBars(true);
+  const uiStarted = performance.now();
   renderUI();
   scheduleMerylinBot();
   renderPipeButtonControls();
+  const totalMs = performance.now() - started;
+  if (totalMs >= 12) debugRecorder.event('render.state-work', {
+    totalMs: Math.round(totalMs * 100) / 100, boardMs: Math.round(boardMs * 100) / 100,
+    uiMs: Math.round((performance.now() - uiStarted) * 100) / 100,
+  });
 }
 
 function renderRequiredDiscardNotice() {
@@ -2739,8 +2773,8 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const evocationRange = Math.max(0, player.evocationRangeBonus ?? 0);
     const evocationDraws = Math.max(0, player.evocationNextAttackDraws ?? 0);
     const evocationIcon = player.hp > 0 && (evocationRange > 0 || evocationDraws > 0) ? `<div class="status-icon" tabindex="0" aria-label="Evocation: +${evocationRange} Range, ${evocationDraws} queued draw${evocationDraws === 1 ? '' : 's'}">${gameIcon('spellbook')}${evocationDraws > 0 ? `<b>${evocationDraws}</b>` : ''}<span class="status-tooltip"><strong>Evocation</strong>${evocationRange > 0 ? `+${evocationRange} Attack Range until the end of this turn. ` : ''}${evocationDraws > 0 ? `Draw ${evocationDraws} Card${evocationDraws === 1 ? '' : 's'} after your next Attack. This draw remains pending across turns until used.` : ''}</span></div>` : '';
-    const reserve = Math.max(0, player.manaShieldUnusedBlock ?? 0);
-    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: ${reserve} unused block">${gameIcon('mana-shield-reserve')}<b>+${reserve}</b><span class="status-tooltip"><strong>Mana Shield · Unused Block</strong>+${reserve} DEF on your next Defend Card. Stored block equals the previous Mana Shield's total DEF minus the attacker's total ATT, including all bonuses and penalties. This bonus remains through turns, attacks and hits taken without a Defend Card, then is consumed when you play a Defend Card.</span></div>` : '';
+    const reserve = Math.max(0, player.manaShieldAbsorption ?? 0);
+    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: ${reserve} absorption remaining">${gameIcon('mana-shield-reserve')}<b>${reserve}</b><span class="status-tooltip"><strong>Mana Shield</strong>Absorbs up to ${reserve} more combat or Perk Damage. Using Shizzle removes the shield.</span></div>` : '';
     const stacks = pinnedCount(player);
     const headacheInHand = player.hand.filter((card) => card.cardId === 'headache').length;
     const headacheInDiscard = player.discard.filter((card) => card.cardId === 'headache').length;
@@ -2822,7 +2856,7 @@ function renderHand() {
   const hasHeldExhaust = actualViewer.hand.some((instance) => instance.cardId === 'exhaust');
   const handValueHtml = (instance: typeof viewer.hand[number]) => {
     const card = cardDefinition(instance);
-    const baseValue = (card.id === 'mana-shield' ? viewer.manaPoints : cardBaseValue(instance)) + defenseCardValueBonus(viewer, instance.cardId, false, gameState) + (card.kind === 'defend' ? storedManaShieldDefenseBonus(gameState, viewer) : 0);
+    const baseValue = cardBaseValue(instance) + defenseCardValueBonus(viewer, instance.cardId, false, gameState);
     if (card.id === 'immolate-improved') return `<b title="FP from this Attack + Pyro Charges gained this turn; pre-combat absorption can increase this total">FP + ${viewer.pyroChargesGainedThisTurn ?? 0}${hasHeldExhaust ? ' − 1' : ''}</b>`;
     const reduced = hasHeldExhaust && (card.kind === 'attack' || card.kind === 'defend');
     return reduced
@@ -3405,11 +3439,11 @@ function renderCombatReveal() {
         pendingCounterspell = null;
       }
       if (pendingManaShield) {
-        manaShieldVisual?.effect.dispose();
+        manaShieldVisual?.effect.stop();
         const { defenderId, replicaId, position } = pendingManaShield;
         const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
         const height = target ? Math.max(2.2, visibleCharacterTop(target) - target.position.y + 0.2) : 2.8;
-        manaShieldVisual = { effect: new ManaShieldVisual(scene, target?.position ?? position, performance.now(), height), defenderId, replicaId };
+        manaShieldVisual = { effect: startManaShieldVisual(target?.position ?? position, performance.now(), height), defenderId, replicaId };
         pendingManaShield = null;
       }
       if (pendingSpellblock) {
@@ -3613,7 +3647,7 @@ function renderCombatReveal() {
       to: worldPosition(gameState.players[pendingSwing.attackerId].position).add(new THREE.Vector3(0, 1.6, 0)),
       empowered: reveal.counterspell.empowered }
     : null;
-  pendingManaShield = pendingSwing && reveal.defendCardId === 'mana-shield'
+  pendingManaShield = pendingSwing?.manaShieldCreated && reveal.defendCardId === 'mana-shield'
     ? { defenderId: pendingSwing.defenderId, replicaId: pendingSwing.defenderReplicaId,
       position: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) }
     : null;
@@ -4019,7 +4053,7 @@ function showCardPreview(cardId: string, pointer?: PointerEvent) {
   const card = CARDS.find((candidate) => candidate.id === cardId);
   if (!card) return;
   const preview = byId('cardHoverPreview');
-  preview.innerHTML = `<article class="card ${cardVisualClass(card)}"><span>${card.kind === 'attack' ? 'ACTION · DISCARD ON USE' : card.kind === 'perk' ? 'ACTION: PERK · ONCE PER TURN' : 'REACTION · DISCARD ON USE'}</span><strong>${cardNameHtml(card, true)}</strong><div><b>${card.id === 'mana-shield' ? 'MANA' : card.value}</b> ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></article>`;
+  preview.innerHTML = `<article class="card ${cardVisualClass(card)}"><span>${card.kind === 'attack' ? 'ACTION · DISCARD ON USE' : card.kind === 'perk' ? 'ACTION: PERK · ONCE PER TURN' : 'REACTION · DISCARD ON USE'}</span><strong>${cardNameHtml(card, true)}</strong><div><b>${card.value}</b> ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></article>`;
   preview.classList.remove('hidden');
   preview.classList.toggle('cursor-preview', Boolean(pointer));
   if (pointer) positionCardPreview(pointer);
@@ -4929,15 +4963,36 @@ const processedSpellProjectiles = new Set<string>();
 const completedAttackEffectAnimations = new Set<string>();
 const pendingMindBlastCastEvents = new Set<string>();
 const spellProjectileAnimations: { animationId: string; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number; duration: number; delay: number; casterId: PlayerId; boomerang?: boolean; shadowDagger?: boolean; arcane?: boolean; lightning?: boolean }[] = [];
-type JohnCastWait = { callbacks: Array<() => void>; target: THREE.Vector3; targetId?: PlayerId; fallbackReleaseAt: number; projectile: boolean; beam: false | 'light' | 'might'; beamEndAt?: number; released: boolean; spirit: boolean };
+type JohnCastWait = { callbacks: Array<() => void>; target: THREE.Vector3; targetId?: PlayerId; fallbackReleaseAt: number; projectile: boolean; beam: false | 'light' | 'might'; released: boolean; spirit: boolean };
 const johnCastWaits = new Map<PlayerId, JohnCastWait>();
+const johnBlessedBeamPools = {
+  light: new CombatVisualPool(() => new JohnBlessedBeam('light'), effect => effect.group),
+  might: new CombatVisualPool(() => new JohnBlessedBeam('might'), effect => effect.group),
+};
+const combatVisualStaging = new THREE.Scene();
+const effectWarmupOrigin = new THREE.Vector3();
+const effectWarmupTarget = new THREE.Vector3(1, 0, 0);
+const noVisualImpact = () => {};
+function createIdleVisual<T extends { stop(): void }>(create: () => T) {
+  const visual = create();
+  visual.stop();
+  return visual;
+}
+const loganBoltPool = new CombatVisualPool(() => createIdleVisual(() =>
+  new LoganAttackVisual(combatVisualStaging, effectWarmupOrigin, effectWarmupTarget, 'arcane-bolt', false, 0, noVisualImpact, true)), effect => effect.root);
+const grimoireCleansePool = new CombatVisualPool(() => createIdleVisual(() =>
+  new GrimoireCleanseVisual(combatVisualStaging, effectWarmupOrigin, effectWarmupTarget, false, 0, noVisualImpact, true)), effect => effect.root);
+const snowballPool = new CombatVisualPool(() => createIdleVisual(() =>
+  new SnowballEffectVisual(combatVisualStaging, effectWarmupOrigin, effectWarmupTarget, false, 0, noVisualImpact, true)), effect => effect.root);
+const manaShieldPool = new CombatVisualPool(() => createIdleVisual(() =>
+  new ManaShieldVisual(combatVisualStaging, effectWarmupOrigin, 0, 2.8, true)), effect => effect.root);
 const johnBlessedBeams: { playerId: PlayerId; wait: JohnCastWait; effect: JohnBlessedBeam }[] = [];
 const johnCastProjectiles: { playerId: PlayerId; group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; callbacks: Array<() => void> }[] = [];
 type BlessingPresentation = BlessingAnimation & { released: boolean; attackObserved: boolean };
 const processedBlessingAnimations = new Set<string>();
 const blessingPresentationQueues = new Map<PlayerId, BlessingPresentation[]>();
-const moonwaveAnimations: { animationId: string; casterId: PlayerId; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number | null; fallbackAt: number; duration: number }[] = [];
-const moonwaveRouteProgress = new Map<string, number>();
+const moonwaveAnimations: { animationId: string; casterId: PlayerId; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number | null; fallbackAt: number; deadline: number; duration: number }[] = [];
+const destructionRouteProgress = new Map<string, number>();
 const repentFireAnimations: { animationId: string; fire: JohnRepentFire }[] = [];
 const holyFireAnimations: { animationId: string; group: THREE.Group; flames: THREE.Mesh[]; ring?: THREE.Mesh; startedAt: number; duration: number; style: 'holy-fire' | 'cleanse-immolate' }[] = [];
 const processedStoicShellHeals = new Set<string>();
@@ -5011,10 +5066,7 @@ const visualBoardWidth = () => visualArena().width;
 const visualBoardHeight = () => gameState.boardSize;
 const placementState = () => (gameState as GameState & { lordaeronPlacement?: { availableBaseIds: ('P1' | 'P2' | 'P3')[]; claims: Partial<Record<PlayerId, 'P1' | 'P2' | 'P3'>> } }).lordaeronPlacement;
 const boardGeometryKey = () => `${visualArena().id}-${visualBoardWidth()}x${visualBoardHeight()}-${JSON.stringify(placementState()?.claims ?? {})}-${JSON.stringify(gameState.pipeFloodUntil ?? {})}-${JSON.stringify(kamelotChanges(gameState))}`;
-rebuildBoardGeometry(visualBoardWidth(), visualBoardHeight());
-dummyGroups.set('P1', createDaOrkk(0x169bd3));
-dummyGroups.set('P2', createObiWanShinobi(0xff5d68));
-scene.add(dummyGroups.get('P1')!, dummyGroups.get('P2')!);
+// Arena geometry and live character roots are created on match entry by syncBoard.
 
 renderer.domElement.addEventListener('pointerdown', onCameraRotateStart, { capture: true });
 let cameraWheelControlHeld = false;
@@ -5218,7 +5270,7 @@ const developerPanel = createDeveloperPanel(() => {
 let lastLongFrameEventAt = -Infinity;
 frameWorkProfiler.observeLongFrames(
   () => !document.hidden && !game.classList.contains('hidden') && !isScenePrewarming(scene)
-    && document.getElementById('assetLoading')?.hidden !== false && (developerPanel.visible || debugRecorder.recordingEnabled),
+    && assetLoading.hidden && (developerPanel.visible || debugRecorder.recordingEnabled),
   frame => {
     const now = performance.now();
     if (now - lastLongFrameEventAt < 1000) return;
@@ -5325,11 +5377,12 @@ let previousFrameTime = performance.now();
 const patchOfFlamesVisuals = new PatchOfFlamesVisuals();
 scene.add(patchOfFlamesVisuals.group);
 renderer.setAnimationLoop((time) => {
-  const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
-  const deltaSeconds = Math.min((time - previousFrameTime) / 1000, 0.05);
+  const frameDeltaMs = time - previousFrameTime;
+  const deltaSeconds = Math.min(frameDeltaMs / 1000, 0.05);
   previousFrameTime = time;
-  // Menus and the archive have their own renderers. Do not also render the arena.
-  if (document.hidden || game.classList.contains('hidden') || isScenePrewarming(scene)) return;
+  // Loading owns the first render, including the time before prewarming begins.
+  if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene)) return;
+  const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
   patchOfFlamesVisuals.update(gameState, time, worldPosition, !game.classList.contains('hidden'));
   if (nagrandOuterRingGroup.visible) updateNagrandBrazierFire(time);
@@ -5403,7 +5456,7 @@ renderer.setAnimationLoop((time) => {
       movementAnimations.delete(id);
       if (group.userData.character === 'magician') updateWizardAnimation(group, false, deltaSeconds);
       if (group.userData.character === 'orkk') updateOrkkAnimation(group, id, false, deltaSeconds);
-      if (group.userData.character === 'shinobi') updateObiWanAnimation(group, id, false, deltaSeconds);
+      if (group.userData.character === 'shinobi') updateObiWanAnimation(group, id, false, deltaSeconds, time);
       if (group.userData.character === 'john-christ') updateJohnAnimation(group, id, deltaSeconds);
       if (group.userData.character === 'merylin') updateMerylinAnimation(group, id, deltaSeconds, true);
       if (group.userData.character === 'kazka') updateKazkaAnimation(group, time, 'idle');
@@ -5430,14 +5483,14 @@ renderer.setAnimationLoop((time) => {
     const moving = Boolean(movement);
     const locomoting = moving && !movement?.teleport && !isCharacterSliding(movement, time);
     updateWizardAnimation(group, locomoting, deltaSeconds);
-    updateObiWanAnimation(group, id, locomoting, deltaSeconds);
+    updateObiWanAnimation(group, id, locomoting, deltaSeconds, time);
     if (group.userData.character === 'shinobi') {
       updateSwiftformVisual(group, obiWanHologramActive(group, id));
       updateObiWanLightsaberAnimation(group, deltaSeconds);
       updateObiWanLightsaberLightPosition(group);
     }
     const forcedMovement = movementAnimations.get(id)?.forced === true;
-    if (group.userData.character === 'orkk' && !forcedMovement) updateOrkkAnimation(group, id, locomoting, deltaSeconds);
+    if (group.userData.character === 'orkk') updateOrkkAnimation(group, id, locomoting && !forcedMovement, deltaSeconds);
     if (group.userData.character === 'spectre') updateSpectreAnimation(group, id, deltaSeconds);
     if (group.userData.character === 'john-christ') updateJohnAnimation(group, id, deltaSeconds);
     if (group.userData.character === 'merylin') {
@@ -5523,7 +5576,7 @@ renderer.setAnimationLoop((time) => {
   updateObiWanAttackImpacts(time);
   updateOrkkAttackImpacts(time);
   updateBlessingPresentationQueues(time);
-  updateJohnCastProjectiles(time);
+  updateJohnCastProjectiles(time, frameDeltaMs);
   if (manaShieldVisual) {
     const { effect, defenderId, replicaId } = manaShieldVisual;
     const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
@@ -5566,6 +5619,7 @@ renderer.setAnimationLoop((time) => {
   const programsBefore = renderer.info.programs?.length ?? 0;
   const renderStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
   renderer.render(scene, camera);
+  resumeMerylinBotAfterPresentation(time);
   if (debugFrameStartedAt !== undefined) {
     const work = frameWorkProfiler.record(hudMs, performance.now() - renderStartedAt, programsBefore, renderer.info.programs?.length ?? 0);
     if (work.programGrowth && time - lastShaderGrowthEventAt >= 1000) {
@@ -5866,26 +5920,32 @@ function showMissedCombatCallout() {
   spawnCharacterCalloutBubble(missed.defenderId, 'Missed', worldPosition(missed.from).add(new THREE.Vector3(0, 2, 0)));
 }
 
+function startManaShieldVisual(position: THREE.Vector3, time: number, height: number) {
+  const effect = manaShieldPool.acquire();
+  effect.start(scene, position, time, height);
+  return effect;
+}
+
 function updateStoredManaShieldVisuals(time: number) {
   for (const [id, effect] of storedManaShieldVisuals) {
     const player = gameState.players[id];
-    if (game.classList.contains('hidden') || !player || player.hp <= 0 || (player.manaShieldUnusedBlock ?? 0) <= 0) {
-      effect.dispose();
+    if (game.classList.contains('hidden') || !player || player.hp <= 0 || (player.manaShieldAbsorption ?? 0) <= 0) {
+      effect.stop();
       storedManaShieldVisuals.delete(id);
     }
   }
   if (game.classList.contains('hidden')) return;
   for (const player of Object.values(gameState.players)) {
-    if (player.hp <= 0 || (player.manaShieldUnusedBlock ?? 0) <= 0) continue;
+    if (player.hp <= 0 || (player.manaShieldAbsorption ?? 0) <= 0) continue;
     const target = dummyGroups.get(player.id);
     if (!target) continue;
     let effect = storedManaShieldVisuals.get(player.id);
     if (!effect) {
       const height = Math.max(2.2, visibleCharacterTop(target) - target.position.y + 0.2);
-      effect = new ManaShieldVisual(scene, target.position, time, height);
+      effect = startManaShieldVisual(target.position, time, height);
       storedManaShieldVisuals.set(player.id, effect);
     }
-    effect.root.visible = target.visible;
+    effect.root.visible = target.visible && manaShieldVisual?.defenderId !== player.id;
     effect.update(time, target.position);
   }
 }
@@ -6179,9 +6239,11 @@ function syncSpellProjectiles() {
           if (group) group.rotation.y = characterFacingRotation(group, points[0].x-group.position.x, points[0].z-group.position.z);
           playMerylinSwing(event.casterId, () => {}, 'frostmourne', points[0]);
         }
-        moonwaveRouteProgress.set(event.id, 0);
+        destructionRouteProgress.set(event.id, 0);
+        const queuedAt = performance.now();
         moonwaveAnimations.push({ animationId: event.id, casterId: event.casterId, mesh: wave, points, startedAt: null,
-          fallbackAt: performance.now() + MERYLIN_MOONLIGHT_RELEASE_SECONDS * 1000, duration: event.path.length > 1 ? 920 : 620 });
+          fallbackAt: queuedAt + MERYLIN_MOONLIGHT_RELEASE_SECONDS * 1000, deadline: queuedAt + ATTACK_IMPACT_TIMEOUT_MS,
+          duration: event.path.length > 1 ? 920 : 620 });
       }
       continue;
     }
@@ -6313,15 +6375,15 @@ function updateSpellProjectiles(time: number) {
     if (animation.startedAt === null) {
       const group = dummyGroups.get(animation.casterId);
       const state = group?.userData.merylinAnimation as MerylinAnimation | undefined;
-      if (state ? !state.hasMoonlightRelease && state.deathEndsAt === undefined
-        : (group && !group.userData.characterModelLoadSettled) || time < animation.fallbackAt) continue;
+      const canReachRelease = state ? state.isAttacking : group?.userData.characterModelLoadSettled === false;
+      if (shouldWaitForAttackImpact(animation, time, canReachRelease, state?.hasMoonlightRelease, state?.deathEndsAt)) continue;
       animation.startedAt = time;
       animation.mesh.visible = true;
     }
     const progress = Math.min(1, (time - animation.startedAt) / animation.duration);
     const easedProgress = THREE.MathUtils.smoothstep(progress, 0, 1);
-    const previousProgress = moonwaveRouteProgress.get(animation.animationId) ?? 0;
-    moonwaveRouteProgress.set(animation.animationId, easedProgress);
+    const previousProgress = destructionRouteProgress.get(animation.animationId) ?? 0;
+    destructionRouteProgress.set(animation.animationId, easedProgress);
     const queuedDamage = pendingDamageVisuals.get(animation.animationId) ?? [];
     const readyDamage = queuedDamage.filter(damage => (damage.triggerRouteProgress ?? 1) <= easedProgress);
     readyDamage.forEach(damage => spawnDamageVisual(damage.playerId, damage.amount, damage.collision, damage.fatal, damage.effect));
@@ -6701,6 +6763,16 @@ function updateObjectMovement(time: number) {
       });
     }
     if (animation.preserveQuaternion && animation.animationId) startImpactTriggeredCharacterMovement(animation.animationId, time, eased);
+    if (animation.animationId && destructionRouteProgress.has(animation.animationId)) {
+      const animationId = animation.animationId;
+      const previousProgress = destructionRouteProgress.get(animationId)!;
+      const routeProgress = animation.preserveQuaternion ? eased : flightProgress;
+      destructionRouteProgress.set(animationId, routeProgress);
+      if (gameState.objectPushAnimations.some((event) => {
+        const threshold = event.triggerRouteProgress ?? 1;
+        return event.destroy && event.triggerAnimationId === animationId && previousProgress < threshold && threshold <= routeProgress;
+      })) syncBoard();
+    }
     if (animation.parachute) group.position.lerpVectors(animation.from, animation.to, 1 - Math.pow(1 - progress, 2));
     else if (isReleasedShield) {
       if (animation.idleQuaternion && animation.visibleCenterLocal && animation.visibleCenterFrom && animation.visibleCenterTo) {
@@ -7536,18 +7608,18 @@ function playMerylinSwing(playerId: PlayerId, impact: () => void, weapon: Meryli
     state.attack(weapon);
     (group!.userData.merylinWeapons as MerylinWeapons).attack(weapon);
   } else if (group) group.userData.pendingMerylinBoxAttack = weapon;
-  merylinImpactWaits.set(playerId, { callbacks: [impact], fallbackAt: performance.now() + merylinHitSeconds(weapon) * 1000 });
+  const startedAt = performance.now();
+  merylinImpactWaits.set(playerId, { callbacks: [impact], fallbackAt: startedAt + merylinHitSeconds(weapon) * 1000, deadline: startedAt + ATTACK_IMPACT_TIMEOUT_MS });
 }
 
 function updateMerylinSwingImpacts(time: number) {
   for (const [id, wait] of merylinImpactWaits) {
     const group = dummyGroups.get(id);
     const state = group?.userData.merylinAnimation as MerylinAnimation | undefined;
-    // Follow the animation clock, including low FPS and late asset loading.
-    // If loading failed, retain a timed procedural fallback instead of hanging.
-    if (state ? !state.hasSwingImpact && state.deathEndsAt === undefined
-      : group && !group.userData.characterModelLoadSettled || time < wait.fallbackAt) continue;
+    const canReachImpact = state ? state.isAttacking : group?.userData.characterModelLoadSettled === false;
+    if (shouldWaitForAttackImpact(wait, time, canReachImpact, state?.hasSwingImpact, state?.deathEndsAt)) continue;
     merylinImpactWaits.delete(id);
+    if (group) delete group.userData.pendingMerylinBoxAttack;
     debugRecorder.event('animation.impact', { playerId: id, character: 'merylin' });
     for (const callback of wait.callbacks) callback();
   }
@@ -7566,9 +7638,11 @@ function playObiWanAttack(playerId: PlayerId, clip: ObiWanAttackClip, impact: ()
     group.userData.pendingObiWanAttack = clip;
     group.userData.obiWanAttackEndsAt = performance.now() + (clip === OBI_WAN_CUT_THEM_LEGS_CLIP ? OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS : OBI_WAN_LEG_KICK_DURATION_SECONDS) * 1000;
   }
+  const startedAt = performance.now();
   obiWanAttackImpactWaits.set(playerId, {
     callbacks: [impact],
-    fallbackAt: performance.now() + OBI_WAN_ATTACK_HIT_SECONDS[clip] * 1000,
+    fallbackAt: startedAt + OBI_WAN_ATTACK_HIT_SECONDS[clip] * 1000,
+    deadline: startedAt + ATTACK_IMPACT_TIMEOUT_MS,
   });
 }
 
@@ -7576,14 +7650,18 @@ function updateObiWanAttackImpacts(time: number) {
   for (const [id, wait] of obiWanAttackImpactWaits) {
     const group = dummyGroups.get(id);
     const state = group?.userData.obiWanAnimation as ObiWanAnimationState | undefined;
-    // Prefer the imported animation clock; fall back to authored timing if the
-    // asset is unavailable or still loading so presentation cannot deadlock.
-    if (state ? !state.attack?.impactReached && state.deathEndsAt === undefined
-      : (group && !group.userData.characterModelLoadSettled) || time < wait.fallbackAt) continue;
+    const canReachImpact = state ? Boolean(state.attack && !state.attack.finished) : group?.userData.characterModelLoadSettled === false;
+    if (shouldWaitForAttackImpact(wait, time, canReachImpact, state?.attack?.impactReached, state?.deathEndsAt)) continue;
     obiWanAttackImpactWaits.delete(id);
+    if (group) delete group.userData.pendingObiWanAttack;
     debugRecorder.event('animation.impact', { playerId: id, character: 'shinobi' });
     for (const callback of wait.callbacks) callback();
   }
+}
+
+function shouldWaitForAttackImpact(wait: Pick<AttackImpactWait, 'fallbackAt' | 'deadline'>, time: number, canReachImpact: boolean, reachedImpact?: boolean, deathEndsAt?: number) {
+  // Prefer the live clip. An unavailable or interrupted clip uses the authored timing.
+  return !reachedImpact && deathEndsAt === undefined && time < wait.deadline && (canReachImpact || time < wait.fallbackAt);
 }
 
 function startJohnCastAnimation(state: JohnAnimationState, animation: JohnAttackAnimationName = 'Attack') {
@@ -7701,7 +7779,7 @@ function launchJohnCastProjectile(playerId: PlayerId, wait: JohnCastWait, time: 
   wait.released = true;
 }
 
-function updateJohnCastProjectiles(time: number) {
+function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
   johnCastWaits.forEach((wait, playerId) => {
     if (wait.released) return;
     const state = dummyGroups.get(playerId)?.userData[wait.spirit ? 'johnSpiritAnimation' : 'johnNormalAnimation'] as JohnAnimationState | undefined;
@@ -7711,14 +7789,17 @@ function updateJohnCastProjectiles(time: number) {
     if (wait.beam) {
       const origin = johnBeamOrigin(playerId, wait.target);
       const target = johnBeamTarget(wait);
-      const effect = new JohnBlessedBeam(time, origin.distanceTo(target), () => {
+      const style = wait.beam;
+      const effect = johnBlessedBeamPools[style].acquire();
+      effect.start(origin.distanceTo(target), () => {
+        debugRecorder.event('animation.blessed-beam-impact', { playerId, style });
         for (const callback of wait.callbacks) callback();
         syncBoard();
-      }, wait.beam);
+      });
       wait.released = true;
-      wait.beamEndAt = effect.endsAt;
       johnBlessedBeams.push({ playerId, wait, effect });
       scene.add(effect.group);
+      debugRecorder.event('animation.blessed-beam-released', { playerId, style, travelMs: Math.round(effect.travelMs) });
       if (!state) {
         const group = dummyGroups.get(playerId);
         if (group) { delete group.userData.pendingJohnCast; delete group.userData.pendingJohnCastReleaseSeconds; }
@@ -7736,8 +7817,8 @@ function updateJohnCastProjectiles(time: number) {
   });
   for (let index = johnBlessedBeams.length - 1; index >= 0; index--) {
     const beam = johnBlessedBeams[index];
-    if (!beam.effect.update(time, johnBeamOrigin(beam.playerId, beam.wait.target), johnBeamTarget(beam.wait))) continue;
-    beam.effect.dispose();
+    if (!beam.effect.update(frameDeltaMs, johnBeamOrigin(beam.playerId, beam.wait.target), johnBeamTarget(beam.wait))) continue;
+    beam.effect.stop();
     johnBlessedBeams.splice(index, 1);
     if (johnCastWaits.get(beam.playerId) === beam.wait) johnCastWaits.delete(beam.playerId);
   }
@@ -7764,7 +7845,6 @@ function updateJohnCastProjectiles(time: number) {
 function johnBeamOrigin(playerId: PlayerId, fallback: THREE.Vector3) {
   const group = dummyGroups.get(playerId);
   const state = group?.userData.johnNormalAnimation as JohnAnimationState | undefined;
-  group?.updateWorldMatrix(true, true);
   return state?.staff?.getObjectByName('JohnChristScepterHeadSocket')?.getWorldPosition(new THREE.Vector3())
     ?? group?.localToWorld(new THREE.Vector3(0, 1.8, -0.5))
     ?? fallback.clone();
@@ -7903,11 +7983,16 @@ function playLoganSpell(playerId: PlayerId, cardId: LoganSpell, target: THREE.Ve
       const from = hand?.getWorldPosition(new THREE.Vector3())
         ?? (group?.position ?? worldPosition(gameState.players[playerId].position)).clone().add(new THREE.Vector3(0, 1.35, 0));
       from.addScaledVector(to.clone().sub(from).normalize(), 0.2);
-      loganAttackVisuals.push(cardId === 'grimoire-cleanse'
-        ? new GrimoireCleanseVisual(scene, from, to, consume, performance.now(), hit)
-        : cardId === 'snowball-effect'
-        ? new SnowballEffectVisual(scene, from, to, consume, performance.now(), hit)
-        : new LoganAttackVisual(scene, from, to, cardId, consume, performance.now(), hit));
+      const startedAt = performance.now();
+      if (cardId === 'grimoire-cleanse' || cardId === 'snowball-effect') {
+        const visual = (cardId === 'grimoire-cleanse' ? grimoireCleansePool : snowballPool).acquire();
+        visual.start(scene, from, to, consume, startedAt, hit);
+        loganAttackVisuals.push(visual);
+      } else {
+        const visual = loganBoltPool.acquire();
+        visual.start(scene, from, to, cardId, consume, startedAt, hit);
+        loganAttackVisuals.push(visual);
+      }
     }, (index, last) => {
       if (last) loganCastingPlayers.delete(playerId);
       impact(index, last);
@@ -7959,7 +8044,7 @@ function playOrkkOneShot(playerId: PlayerId, name: 'Encourage' | 'ShieldThrow' |
   }
   action.paused = false;
   action.enabled = true;
-  if (name === 'CharacterAttack') state.characterAttack = { impactReached: false };
+  state.characterAttack = name === 'CharacterAttack' ? { impactReached: false } : undefined;
   const effectiveTimeScale = Math.max(Math.abs(action.getEffectiveTimeScale()), Math.abs(action.timeScale), 0.001);
   state.oneShotUntil = performance.now() + action.getClip().duration * 1000 / effectiveTimeScale;
 }
@@ -7971,9 +8056,11 @@ function playOrkkCharacterAttack(playerId: PlayerId, impact: () => void = () => 
   const player = gameState.players[playerId];
   if (!player || player.character !== 'orkk') { impact(); return; }
   playOrkkOneShot(playerId, 'CharacterAttack');
+  const startedAt = performance.now();
   orkkAttackImpactWaits.set(playerId, {
     callbacks: [impact],
-    fallbackAt: performance.now() + ORKK_CHARACTER_ATTACK_IMPACT_FRAME / ORKK_CHARACTER_ATTACK_FPS * 1000,
+    fallbackAt: startedAt + ORKK_CHARACTER_ATTACK_IMPACT_FRAME / ORKK_CHARACTER_ATTACK_FPS * 1000,
+    deadline: startedAt + ATTACK_IMPACT_TIMEOUT_MS,
   });
 }
 
@@ -7981,10 +8068,12 @@ function updateOrkkAttackImpacts(time: number) {
   for (const [id, wait] of orkkAttackImpactWaits) {
     const group = dummyGroups.get(id);
     const state = group?.userData.orkkAnimation as OrkkAnimationState | undefined;
-    if (state ? !state.characterAttack?.impactReached && state.deathEndsAt === undefined
-      : (group && !group.userData.characterModelLoadSettled) || time < wait.fallbackAt) continue;
+    const reachedImpact = state?.characterAttack?.impactReached === true;
+    const canReachImpact = state ? state.current === 'CharacterAttack' : group?.userData.characterModelLoadSettled === false;
+    if (shouldWaitForAttackImpact(wait, time, canReachImpact, reachedImpact, state?.deathEndsAt)) continue;
     orkkAttackImpactWaits.delete(id);
-    debugRecorder.event('animation.impact', { playerId: id, character: 'orkk' });
+    if (group?.userData.pendingOrkkAnimation === 'CharacterAttack') delete group.userData.pendingOrkkAnimation;
+    debugRecorder.event('animation.impact', { playerId: id, character: 'orkk', fallback: !reachedImpact });
     for (const callback of wait.callbacks) callback();
   }
 }
@@ -8036,7 +8125,7 @@ function updateOrkkAnimation(group: THREE.Group, playerId: PlayerId, moving: boo
     }
     state.characterAttack = undefined;
   }
-  if (state.oneShotUntil && Number.isFinite(state.oneShotUntil) && performance.now() < state.oneShotUntil) return;
+  if (state.oneShotUntil !== undefined && state.actions[state.current].isRunning()) return;
   state.oneShotUntil = undefined;
   if (moving) {
     const movement = movementAnimations.get(playerId);
@@ -8122,7 +8211,7 @@ function resetPerkUndoVisuals() {
   impactTriggeredCharacterMovements.clear();
   pendingMovementCancellationTargets.clear();
   impactAnimations.clear();
-  moonwaveRouteProgress.clear();
+  destructionRouteProgress.clear();
   blessingPresentationQueues.clear();
   for (const { sprite } of damageNumbers.splice(0)) removeEffect(sprite);
   for (const { element } of statEffectBubbles.splice(0)) { overlayMeasurements.forget(element); element.remove(); }
@@ -8179,9 +8268,38 @@ function playAvailableDeathAnimation(playerId: PlayerId, startedAt: number) {
   return startedAt + duration;
 }
 
+function actionMovementAndEffectsActive() {
+  return fireboltAnimations.length > 0 || spellProjectileAnimations.length > 0 || johnCastProjectiles.length > 0
+    || johnBlessedBeams.length > 0 || moonwaveAnimations.length > 0 || holyFireAnimations.length > 0
+    || objectMovementAnimations.size > 0 || movementAnimations.size > 0 || objectImpactAnimations.size > 0 || impactAnimations.size > 0;
+}
+
+function botActionPresentationActive(time: number) {
+  // The reveal and Frostmourne choice must resolve before the queued hit can play.
+  if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
+  if (combatAnimationImpactPending() || (Number.isFinite(postCombatVisualNotBefore) && time < postCombatVisualNotBefore)
+    || actionMovementAndEffectsActive() || loganPowerWaits.size > 0 || loganAttackVisuals.length > 0
+    || merylinImpactWaits.size > 0 || orkkAttackImpactWaits.size > 0 || obiWanAttackImpactWaits.size > 0 || johnCastWaits.size > 0
+    || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0
+    || spellblockVisual || manaShieldVisual || oracleBlockVisual || counterspellVisuals.length > 0 || arcaneBarriersActive()) return true;
+  for (const group of dummyGroups.values()) {
+    const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
+    if (orkk?.oneShotUntil !== undefined) return true;
+    if ((group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
+    const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
+    if (obiWan?.attack && !obiWan.attack.finished) return true;
+    if (obiWan?.power && obiWan.power.phase !== 'holding') return true;
+    const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
+    if (wizard?.power && wizard.power.phase !== 'holding') return true;
+    if ((group.userData.spectreAnimation as SpectreAnimationState | undefined)?.oneShot) return true;
+    const john = group.userData.johnAnimation as JohnAnimationState | undefined;
+    if (john?.attack || john?.blessing) return true;
+  }
+  return false;
+}
+
 function finishingBlowVisualsActive(time: number) {
-  if (fireboltAnimations.length > 0 || spellProjectileAnimations.length > 0 || johnCastProjectiles.length > 0 || johnBlessedBeams.length > 0 || moonwaveAnimations.length > 0 || holyFireAnimations.length > 0) return true;
-  if (objectMovementAnimations.size > 0 || movementAnimations.size > 0 || objectImpactAnimations.size > 0 || impactAnimations.size > 0) return true;
+  if (actionMovementAndEffectsActive()) return true;
   if (damageNumbers.length > 0 || statEffectBubbles.length > 0 || stoicShellHealAnimations.length > 0 || manaConsumeAnimations.length > 0) return true;
   for (const group of dummyGroups.values()) {
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
@@ -8384,7 +8502,8 @@ function installOrkkRageCoreGlow(root: THREE.Group, model: THREE.Group) {
 }
 
 function updateOrkkRageCoreGlow(root: THREE.Group, rageStacks: number) {
-  (root.userData.orkkRageEyes as ReturnType<typeof installOrkkRageEyes> | undefined)?.setRage(rageStacks);
+  const eyeRage = root.userData.defeated === true ? 0 : rageStacks;
+  (root.userData.orkkRageEyes as ReturnType<typeof installOrkkRageEyes> | undefined)?.setRage(eyeRage);
   const cappedRage = THREE.MathUtils.clamp(rageStacks, 0, 8);
   const strength = cappedRage / 8;
   const effect = root.getObjectByName('OrkkRageCoreEffect') as THREE.Group | undefined;
@@ -9376,6 +9495,7 @@ function syncWrecknaPhylacteryVisuals(group: THREE.Group, playerId: PlayerId) {
   if (mantle) mantle.visible = ritual;
 }
 
+let wrecknaLichTexture: THREE.Texture | undefined;
 function createWrecknaTomb() {
   const root = new THREE.Group();
   const stone = new THREE.MeshStandardMaterial({ color: 0x59636b, roughness: 0.94 });
@@ -9387,8 +9507,7 @@ function createWrecknaTomb() {
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), bone); skull.position.set(0, 1.45, -0.39); skull.scale.set(0.85, 1, 0.62); skull.castShadow = true; root.add(skull);
   for (const side of [-1, 1]) { const boneBar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 7), bone); boneBar.position.set(0, 0.92, -0.39); boneBar.rotation.z = side * 0.78; root.add(boneBar); }
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.2, 0.74), darkStone); base.position.y = 0.11; base.castShadow = true; root.add(base);
-  const lichTexture = new THREE.TextureLoader().load(wrecknaLichIconSource);
-  lichTexture.colorSpace = THREE.SRGBColorSpace;
+  const lichTexture = wrecknaLichTexture!;
   const lichIcon = new THREE.Sprite(new THREE.SpriteMaterial({ map: lichTexture, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false }));
   lichIcon.name = 'WrecknaTombLichIcon';
   lichIcon.position.y = 3.05;
@@ -9560,6 +9679,11 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
       child.receiveShadow = false;
       child.material = Array.isArray(child.material) ? child.material.map((m) => m.clone()) : child.material.clone();
     });
+    model.traverse(child => {
+      if (child instanceof THREE.Mesh) {
+        for (const material of Array.isArray(child.material) ? child.material : [child.material]) setJohnSpiritTransparency(material, spirit);
+      }
+    });
     if (!spirit) disposeTemporaryCharacterBody(body);
     body.add(model);
     actions.Idle.play();
@@ -9645,7 +9769,7 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
       state.attack.releaseReached ||= action.time >= state.attack.releaseSeconds;
       if (action.time >= JOHN_BLESSED_BEAM_HOLD_SECONDS - 1e-6) {
         const wait = playerId ? johnCastWaits.get(playerId) : undefined;
-        if (wait && (wait.beamEndAt === undefined || performance.now() < wait.beamEndAt)) return;
+        if (wait) return;
         state.attack.beamRecoveryStarted = true;
         action.time = JOHN_BLESSED_BEAM_RECOVERY_SECONDS;
         state.mixer.update(0);
@@ -9738,6 +9862,7 @@ function createJohnChrist(_playerColor = 0x169bd3) {
   add(new THREE.SphereGeometry(0.11, 14, 10), gold, [0.64, 1.91, 0]);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.88, 48), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.name = 'TargetRing'; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.visible = false; root.add(ring); root.userData.player = true;
+  prepareJohnSpiritTransition(root);
   void attachJohnModel(root, body);
   return root;
 }
@@ -10174,6 +10299,7 @@ async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playe
     });
     disposeTemporaryCharacterBody(body);
     body.add(model);
+    await prepareObiWanMeditation(root);
     enhanceObiWanLightsaber(model, playerColor);
     updateObiWanLightsaberAnimation(root, 0);
     const idleClip = asset.animations.find((clip) => clip.name === 'Idle');
@@ -10263,49 +10389,18 @@ function setObiWanDanceThroughGroundOffset(group: THREE.Group, active: boolean) 
 }
 
 function poseObiWanForDanceThrough(group: THREE.Group, state: ObiWanAnimationState) {
-  if (state.deathEndsAt !== undefined || state.danceThrough) return;
+  if (state.danceThrough && state.current === OBI_WAN_DANCE_THROUGH_CLIP) return;
   if (state.power) finishObiWanPowerAnimation(state);
   state.attack = undefined;
-  state.actions[state.current].stop();
-  const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
-  action.reset().setEffectiveWeight(1).play();
-  action.time = OBI_WAN_DANCE_THROUGH_ENTRY_FRAME / OBI_WAN_DANCE_THROUGH_FPS;
-  state.mixer.update(0);
-  action.paused = true;
-  state.current = OBI_WAN_DANCE_THROUGH_CLIP;
-  state.danceThrough = {
+  // Reclaim the pose after an interruption and discard any older cross-fades.
+  state.mixer.stopAllAction();
+  state.danceThrough ??= {
     holding: true,
     stepStartFrame: OBI_WAN_DANCE_THROUGH_ENTRY_FRAME,
     stepEndFrame: OBI_WAN_DANCE_THROUGH_STEP_FRAMES,
   };
-  setObiWanDanceThroughGroundOffset(group, true);
-  group.userData.obiWanLightsaberVisible = true;
-  group.userData.obiWanLightsaberTarget = 1;
-  group.userData.obiWanLightsaberProgress = 1;
-}
-
-function startObiWanDanceThroughStep(group: THREE.Group, state: ObiWanAnimationState, movementDurationMs: number) {
-  if (state.deathEndsAt !== undefined) return;
-  if (state.power) finishObiWanPowerAnimation(state);
-  state.attack = undefined;
-  const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
-  const stepStartFrame = state.danceThrough?.holding ? state.danceThrough.stepStartFrame : OBI_WAN_DANCE_THROUGH_ENTRY_FRAME;
-  const stepEndFrame = state.danceThrough?.holding ? state.danceThrough.stepEndFrame : OBI_WAN_DANCE_THROUGH_STEP_FRAMES;
-  if (state.current !== OBI_WAN_DANCE_THROUGH_CLIP) {
-    state.actions[state.current].fadeOut(0.08);
-    action.reset().fadeIn(0.08).play();
-  } else {
-    action.time = stepStartFrame / OBI_WAN_DANCE_THROUGH_FPS;
-    action.play();
-  }
-  action.paused = false;
-  action.setEffectiveTimeScale(obiWanDanceThroughTimeScale(movementDurationMs, stepEndFrame - stepStartFrame));
+  sampleObiWanDanceThroughPose(state.actions[OBI_WAN_DANCE_THROUGH_CLIP], state.danceThrough.stepStartFrame);
   state.current = OBI_WAN_DANCE_THROUGH_CLIP;
-  state.danceThrough = {
-    holding: false,
-    stepStartFrame,
-    stepEndFrame,
-  };
   setObiWanDanceThroughGroundOffset(group, true);
   group.userData.obiWanLightsaberVisible = true;
   group.userData.obiWanLightsaberTarget = 1;
@@ -10314,10 +10409,13 @@ function startObiWanDanceThroughStep(group: THREE.Group, state: ObiWanAnimationS
 
 function finishObiWanDanceThrough(group: THREE.Group, playerId: PlayerId, state: ObiWanAnimationState) {
   const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
-  action.paused = false;
-  action.fadeOut(0.12);
-  state.actions.Idle.reset().fadeIn(0.12).play();
-  state.current = 'Idle';
+  if (state.current === OBI_WAN_DANCE_THROUGH_CLIP) {
+    action.fadeOut(0.12);
+    state.actions.Idle.reset().fadeIn(0.12).play();
+    state.current = 'Idle';
+  } else {
+    action.stop();
+  }
   state.danceThrough = undefined;
   setObiWanDanceThroughGroundOffset(group, false);
   const lightsaberVisible = Boolean(gameState.players[playerId]?.lightsaberBuff);
@@ -10405,7 +10503,7 @@ function applyObiWanPowerVisualIntent(intent: ObiWanPowerVisualIntent) {
   }
 }
 
-function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: boolean, deltaSeconds: number) {
+function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: boolean, deltaSeconds: number, time: number) {
   const state = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
   if (!state) return;
   const combat = gameState.pendingAttack;
@@ -10477,28 +10575,21 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
   }
   const danceThroughBlocked = obiWanDanceThroughPresentationBlocked(playerId, group);
   if (ownsDanceThrough && gameState.phase === 'dance-through' && !state.danceThrough && !danceThroughBlocked) poseObiWanForDanceThrough(group, state);
-  const danceThroughMoving = Boolean(movement?.danceThrough);
-  if (danceThroughMoving && danceThroughBlocked) {
+  if (movement?.danceThrough && danceThroughBlocked) {
     state.mixer.update(deltaSeconds);
     return;
   }
-  if (danceThroughMoving && movement) {
-    if (performance.now() < movement.startedAt) {
-      poseObiWanForDanceThrough(group, state);
-      state.actions[OBI_WAN_DANCE_THROUGH_CLIP].paused = true;
-      state.mixer.update(0);
-      return;
-    }
-    if (!state.danceThrough || state.danceThrough.holding) startObiWanDanceThroughStep(group, state, movement.duration);
+  if (movement?.danceThrough) {
+    poseObiWanForDanceThrough(group, state);
+    const dance = state.danceThrough!;
+    if (time < movement.startedAt) return;
+    dance.holding = false;
     const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
+    const progress = movement.completed ? 1 : (time - movement.startedAt) / movement.duration;
+    sampleObiWanDanceThroughPose(action, obiWanDanceThroughFrame(progress, dance.stepStartFrame, dance.stepEndFrame));
     if (movement.completed) {
-      const stepEndFrame = state.danceThrough!.stepEndFrame;
+      const stepEndFrame = dance.stepEndFrame;
       const endsLoop = stepEndFrame >= OBI_WAN_DANCE_THROUGH_STEP_FRAMES * 2;
-      action.time = endsLoop
-        ? action.getClip().duration - 1e-6
-        : stepEndFrame / OBI_WAN_DANCE_THROUGH_FPS;
-      state.mixer.update(0);
-      action.paused = true;
       state.danceThrough = {
         holding: true,
         stepStartFrame: endsLoop ? 0 : stepEndFrame,
@@ -10506,19 +10597,11 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
       };
       movementAnimations.delete(playerId);
       renderUI();
-    } else {
-      // Sample the same elapsed-time clock as tile travel. A slow render frame
-      // must not leave the clip behind or prematurely release the input lock.
-      action.paused = true;
-      const progress = (performance.now() - movement.startedAt) / movement.duration;
-      action.time = Math.min(action.getClip().duration - 1e-6,
-        obiWanDanceThroughFrame(progress, state.danceThrough!.stepStartFrame, state.danceThrough!.stepEndFrame) / OBI_WAN_DANCE_THROUGH_FPS);
-      state.mixer.update(0);
     }
     return;
   }
   if (state.danceThrough) {
-    if (ownsDanceThrough && shouldHoldObiWanDanceThrough(gameState.phase, false)) {
+    if (state.current === OBI_WAN_DANCE_THROUGH_CLIP && ownsDanceThrough && shouldHoldObiWanDanceThrough(gameState.phase, false)) {
       const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
       action.paused = true;
       state.danceThrough.holding = true;
@@ -11669,9 +11752,8 @@ function syncBoard() {
     // result is acknowledged. Leave the event unprocessed so the intact visual
     // remains on the Board and the break animation begins when the summary closes.
     if (event.destroy && (gameState.combatReveal || combatAnimationImpactPending())) return;
-    const waveTrigger = event as typeof event & { triggerAnimationId?: string; triggerRouteProgress?: number };
-    if (event.destroy && waveTrigger.triggerAnimationId &&
-      (moonwaveRouteProgress.get(waveTrigger.triggerAnimationId) ?? 0) < (waveTrigger.triggerRouteProgress ?? 1)) return;
+    if (event.destroy && event.triggerAnimationId &&
+      (destructionRouteProgress.get(event.triggerAnimationId) ?? 0) < (event.triggerRouteProgress ?? 1)) return;
     if (event.instantSwap) {
       processedObjectPushAnimations.add(event.id);
       const group = objectGroups.get(event.objectId);
@@ -11798,6 +11880,9 @@ function syncBoard() {
       return isOrkkRecall ? point.add(recallRootOffset) : point;
     });
     const animationDelay = shieldThrow ? (orkkState?.shieldThrowReleaseMs ?? 1000) + 16 : isOrkkRecall ? 180 : boxAttackDelay;
+    if (gameState.objectPushAnimations.some((effect) => effect.destroy && effect.triggerAnimationId === event.id)) {
+      destructionRouteProgress.set(event.id, 0);
+    }
     objectMovementAnimations.set(event.objectId, { animationId: event.id, from, to, startedAt: performance.now(), delay: animationDelay, duration, collided: event.collided, dx: event.dx, dy: event.dy, path: visualPath, collisionAt: event.collisionAt ? worldPosition(event.collisionAt) : undefined, collisionTargetKind: event.collisionTargetKind, collisionTargetId: event.collisionTargetId, impactDamage, preserveQuaternion: isOrkkRecall ? group.quaternion.clone() : undefined, targetQuaternion: recallTargetQuaternion, removeOnComplete: event.removeOnComplete, destroy: event.destroy, shadowDissolve: event.shadowDissolve, baseScale: group.scale.clone(), equipPlayerId: event.equipPlayerId, parachute: event.parachute, releaseSource: shieldThrow, idleQuaternion: idleWorldQuaternion, landingShakeDuration: shieldThrow && !event.collided ? 320 : 0, collisionBounceDuration: shieldThrow && event.collided ? 230 : 0 });
     if (event.objectCallout) spawnObjectCalloutBubble(event.objectId, event.objectCallout.text, animationDelay);
     lastObjectVisualCells.set(event.objectId, cellLabel(event.to));
@@ -12564,7 +12649,12 @@ function updateMovementPathPreview() {
   if (preview.kind === 'shield') {
     for (const hit of preview.recall.hits) {
       const point = route[hit.pathIndex + 1];
-      addLabel(hit.damage > 0 ? `−${hit.damage} HP · Pull` : 'Pull', point, true);
+      const effects = [
+        hit.destroysTomb ? 'Break Tomb' : '',
+        hit.damage > 0 ? `−${hit.damage} HP` : '',
+        hit.pulls ? 'Pull' : '',
+      ];
+      addLabel(effects.filter(Boolean).join(' · '), point, true);
       const ring = addMesh(new THREE.RingGeometry(0.26, 0.34, 16), true);
       ring.position.copy(point); ring.rotation.x = -Math.PI / 2;
     }
@@ -12952,10 +13042,17 @@ function onBoardClick(event: MouseEvent) {
     const cellHit = hits.find((hit) => hit.object.userData.cell);
     if (cellHit) dispatch({ type: 'force-throw-direction', playerId: gameState.forceThrow!.casterId, to: cellHit.object.userData.cell });
   } else if (gameState.phase === 'choosing-arkane-arow-target') {
-    const cellHit = hits.find((hit) => hit.object.userData.cell);
+    const cell = hits.find((hit) => hit.object.userData.cell)?.object.userData.cell as Cell | undefined;
     const shadow = (gameState as any).spectreShadow as { casterId: PlayerId } | undefined;
-    if (cellHit && shadow) dispatch({ type: 'spectre-shadow-direction', playerId: shadow.casterId, to: cellHit.object.userData.cell });
-    else if (cellHit) dispatch({ type: 'arkane-arow-target', playerId: gameState.arkaneArow!.casterId, to: cellHit.object.userData.cell });
+    if (shadow) {
+      if (cell) dispatch({ type: 'spectre-shadow-direction', playerId: shadow.casterId, to: cell });
+    } else if (gameState.arkaneArow) {
+      const objectHit = hits.find((hit) => hitUserData<string>(hit, 'objectId'));
+      const objectId = objectHit ? hitUserData<string>(objectHit, 'objectId') : undefined;
+      const tomb = gameState.objects.find((object) => object.id === objectId && object.kind === 'tomb');
+      const to = tomb?.position ?? cell;
+      if (to) dispatch({ type: 'arkane-arow-target', playerId: gameState.arkaneArow.casterId, to });
+    }
   } else if (gameState.phase === 'choosing-arm-da-wiz-target') {
     const arm = gameState.armDaWiz;
     if (!arm || !canLocalAct(arm.casterId)) return;
@@ -13298,7 +13395,7 @@ function initializeCharacterBrowser() {
     event.preventDefault();
     perkTrack.scrollLeft += event.deltaY;
   }, { passive: false });
-  // Build the WebGL preview on first archive entry, keeping menu/statistics light.
+  // Bootstrap prepares the preview models and renderer before revealing the menu.
 }
 
 function selectBrowserCharacter(character: SelectableCharacter) {
@@ -13423,7 +13520,7 @@ function setupCharacterPreview() {
   resizeCharacterPreview();
   let previousTime = performance.now();
   characterPreviewRenderer.setAnimationLoop((time) => {
-    if (!characterPreviewRenderer || !characterPreviewScene || !characterPreviewCamera || !characterPreviewControls || document.querySelector('.character-browser')?.classList.contains('hidden')) { previousTime = time; return; }
+    if (!characterPreviewRenderer || !characterPreviewScene || !characterPreviewCamera || !characterPreviewControls || isScenePrewarming(characterPreviewScene) || document.querySelector('.character-browser')?.classList.contains('hidden')) { previousTime = time; return; }
     const delta = Math.min((time - previousTime) / 1000, .05); previousTime = time;
     characterPreviewControls.update();
     const orkkState = characterPreviewModel?.userData.orkkAnimation as OrkkAnimationState | undefined;
@@ -13609,6 +13706,22 @@ function syncWeaverHolograms(time: number): void {
 function showCharacterPreviewModel(character: SelectableCharacter) {
   if (!characterPreviewScene) return;
   if (characterPreviewModel) characterPreviewScene.remove(characterPreviewModel);
+  const model = getCharacterPreviewModel(character);
+  characterPreviewModel = model;
+  if (character === 'shinobi') resetObiWanMeditation(model);
+  if (character === 'john-christ') characterPreviewJohnCycleStartedAt = performance.now();
+  if (character === 'merylin') resetCharacterPreviewMerylinCycle();
+  model.position.set(0, 0, 0);
+  // The board camera views these roots from the opposite side; invert that
+  // game-facing convention so an archive preview starts face-forward.
+  model.rotation.set(0, model.userData.facingSide === 'positive-z' ? 0 : Math.PI, 0);
+  characterPreviewScene.add(model);
+  characterPreviewCamera?.position.set(0, 1.55, character === 'magician' ? 6.1 : 5.4);
+  characterPreviewControls?.target.set(0, character === 'magician' ? 1.55 : 1.35, 0);
+  characterPreviewControls?.update();
+}
+
+function getCharacterPreviewModel(character: SelectableCharacter) {
   let model = characterPreviewModels.get(character);
   if (!model) {
     model = character === 'shinobi' ? createObiWanShinobi(0xffffff, true)
@@ -13622,18 +13735,7 @@ function showCharacterPreviewModel(character: SelectableCharacter) {
     model.traverse((child) => { if (child.name === 'TargetRing') child.visible = false; });
     characterPreviewModels.set(character, model);
   }
-  characterPreviewModel = model;
-  if (character === 'shinobi') resetObiWanMeditation(model);
-  if (character === 'john-christ') characterPreviewJohnCycleStartedAt = performance.now();
-  if (character === 'merylin') resetCharacterPreviewMerylinCycle();
-  model.position.set(0, 0, 0);
-  // The board camera views these roots from the opposite side; invert that
-  // game-facing convention so an archive preview starts face-forward.
-  model.rotation.set(0, model.userData.facingSide === 'positive-z' ? 0 : Math.PI, 0);
-  characterPreviewScene.add(model);
-  characterPreviewCamera?.position.set(0, 1.55, character === 'magician' ? 6.1 : 5.4);
-  characterPreviewControls?.target.set(0, character === 'magician' ? 1.55 : 1.35, 0);
-  characterPreviewControls?.update();
+  return model;
 }
 
 function resetCharacterPreviewMerylinCycle() {
@@ -13659,6 +13761,8 @@ const lobbyModelPreviews = new Map<PlayerId, {
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
   models: Map<OnlineCharacter, THREE.Group>;
+  ready: boolean;
+  disposed: boolean;
   current?: THREE.Group;
 }>();
 
@@ -13686,13 +13790,34 @@ function renderLobbyModelPreviews() {
       const rim = new THREE.DirectionalLight(seat === localSeat ? 0x45c8ff : 0xff5d68, 3);
       rim.position.set(-3, 3, -3); scene.add(rim);
       host.append(renderer.domElement, caption);
-      const entry = { host, caption, scene, camera, renderer, models: new Map<OnlineCharacter, THREE.Group>(), current: undefined as THREE.Group | undefined };
+      const entry = { host, caption, scene, camera, renderer, models: new Map<OnlineCharacter, THREE.Group>(), ready: false, disposed: false, current: undefined as THREE.Group | undefined };
       preview = entry;
       lobbyModelPreviews.set(seat, entry);
+      renderer.domElement.style.visibility = 'hidden';
+      const slot = seat === localSeat ? 0 : opponents.indexOf(seat) + 1;
+      const warmScene = scene.clone(false);
+      for (const light of scene.children) warmScene.add(light.clone());
+      renderer.setSize(1, 1, false);
+      void (async () => {
+        for (const character of STARTUP_CHARACTERS) {
+          if (entry.disposed) return;
+          if (character === 'kazka') continue;
+          const model = getLobbyCharacterModel(character, slot);
+          warmScene.add(model);
+          initializeSceneTextures(renderer, warmScene);
+          await prewarmPointLightVariants(renderer, warmScene, camera, 0);
+          if (entry.disposed) { warmScene.remove(model); return; }
+          renderer.render(warmScene, camera);
+          warmScene.remove(model);
+        }
+        if (entry.current) scene.add(entry.current);
+        entry.ready = true;
+        renderer.domElement.style.visibility = '';
+      })().catch(error => reportDiagnosticError('Could not prepare character previews.', error));
       let previousTime = performance.now();
       renderer.setAnimationLoop((time) => {
         const delta = Math.min((time - previousTime) / 1000, .05); previousTime = time;
-        if (!host.isConnected || !host.getClientRects().length || document.hidden) return;
+        if (!entry.ready || !host.isConnected || !host.getClientRects().length || document.hidden) return;
         const width = host.clientWidth, height = Math.max(1, host.clientHeight - caption.offsetHeight);
         if (width < 1) return;
         const size = renderer.getSize(new THREE.Vector2());
@@ -13729,9 +13854,21 @@ function renderLobbyModelPreviews() {
     if (preview.current) preview.scene.remove(preview.current);
     preview.current = undefined;
     if (!character) continue;
-    let model = preview.models.get(character);
-    if (!model) {
-      const color = own ? 0x45c8ff : 0xff5d68;
+    const slot = own ? 0 : opponents.indexOf(seat) + 1;
+    const model = getLobbyCharacterModel(character, slot);
+    preview.models.set(character, model);
+    preview.current = model;
+    preview.scene.add(model);
+  }
+  for (const [seat, preview] of lobbyModelPreviews) if (!seats.includes(seat)) preview.host.remove();
+}
+
+const lobbyCharacterModels = new Map<string, THREE.Group>();
+function getLobbyCharacterModel(character: OnlineCharacter, slot: number) {
+  const key = slot + ':' + character;
+  let model = lobbyCharacterModels.get(key);
+  if (!model) {
+    const color = slot === 0 ? 0x45c8ff : 0xff5d68;
       model = character === 'shinobi' ? createObiWanShinobi(color, true)
         : character === 'orkk' ? createDaOrkk(color, 8)
           : character === 'magician' ? createLongHatLogan(color)
@@ -13740,16 +13877,14 @@ function renderLobbyModelPreviews() {
                 : character === 'wreckna' ? createWreckna(color) : character === 'fyrebanks' ? createFyrebanks() : createMerylin(color);
       model.userData.character = character;
       model.traverse((child) => { if (child.name === 'TargetRing') child.visible = false; });
-      preview.models.set(character, model);
-    }
-    preview.current = model;
-    preview.scene.add(model);
+    lobbyCharacterModels.set(key, model);
   }
-  for (const [seat, preview] of lobbyModelPreviews) if (!seats.includes(seat)) preview.host.remove();
+  return model;
 }
 
 function disposeLobbyModelPreviews() {
   for (const preview of lobbyModelPreviews.values()) {
+    preview.disposed = true;
     preview.renderer.setAnimationLoop(null);
     preview.renderer.dispose();
     preview.renderer.forceContextLoss();
@@ -13761,28 +13896,82 @@ function disposeLobbyModelPreviews() {
 }
 
 initializeCharacterBrowser();
-queueMicrotask(joinRoomFromUrl);
+
+
+/** Instantiate visible previews before hover, including nested alternate forms and weapons. */
+export async function prepareStartupGameGraphics() {
+  setAssetPreparationStatus('Preparing characters and animations…');
+  wrecknaLichTexture = await loadGameArtworkTexture(wrecknaLichIconSource);
+  wrecknaLichTexture.colorSpace = THREE.SRGBColorSpace;
+  renderer.initTexture(wrecknaLichTexture);
+  for (const character of STARTUP_CHARACTERS) {
+    getCharacterPreviewModel(character);
+    if (character !== 'kazka') {
+      for (let slot = 0; slot < 3; slot++) getLobbyCharacterModel(character, slot);
+    }
+    await settleGameAssetPreparations();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  setupCharacterPreview();
+  const previewScene = characterPreviewScene!, previewRenderer = characterPreviewRenderer!, previewCamera = characterPreviewCamera!;
+  previewRenderer.setSize(1, 1, false);
+  for (const model of characterPreviewModels.values()) {
+    previewScene.add(model);
+    initializeSceneTextures(previewRenderer, previewScene);
+    await prewarmPointLightVariants(previewRenderer, previewScene, previewCamera, 0);
+    previewRenderer.render(previewScene, previewCamera);
+    previewScene.remove(model);
+  }
+  setAssetPreparationStatus();
+  queueMicrotask(joinRoomFromUrl);
+}
+
+let arenaGraphicsPreparation: Promise<void> | undefined;
+
+function prepareArenaGraphics() {
+  arenaGraphicsPreparation ??= (async () => {
+    resize();
+    targetHighlightsDirty = true;
+    updateTargetHighlights(performance.now());
+    initializeSceneTextures(renderer, scene);
+    const roster = Object.values(gameState.players);
+    const hasJohnChrist = roster.some(player => player.character === 'john-christ');
+    const logans = roster.filter(player => player.character === 'magician').length;
+    const roots = [
+      ...(hasJohnChrist ? [...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
+      ...(logans ? [
+        ...loganBoltPool.reserve(2), // Mana Barrage starts its second bolt during the first one's impact.
+        ...grimoireCleansePool.reserve(1),
+        ...snowballPool.reserve(1),
+        ...manaShieldPool.reserve(logans + 1), // Stored wards plus the current combat burst.
+      ] : []),
+    ];
+    // A Blessed beam adds two lights and can overlap the three previously covered spell lights.
+    const extraLightVariants = hasJohnChrist ? 5 : 3;
+    const warmStartedAt = performance.now(), programsBefore = renderer.info.programs?.length ?? 0;
+    await withCombatVisualsForWarmup(scene, roots, async () => {
+      await prewarmPointLightVariants(renderer, scene, camera, extraLightVariants);
+      if (roots.length) renderer.render(scene, camera);
+    });
+    debugRecorder.event('render.shader-warmup', { durationMs: Math.round((performance.now() - warmStartedAt) * 100) / 100,
+      addedPrograms: Math.max(0, (renderer.info.programs?.length ?? 0) - programsBefore), extraLightVariants, effectObjects: roots.length });
+    renderer.render(scene, camera);
+  })().finally(() => { arenaGraphicsPreparation = undefined; });
+  return arenaGraphicsPreparation;
+}
 
 /** Compile and submit a hidden first frame before the loading screen opens. */
 export async function prepareVisibleGameGraphics() {
   const jobs: Promise<unknown>[] = [];
-  if (!game.classList.contains('hidden')) {
-    targetHighlightsDirty = true;
-    updateTargetHighlights(performance.now());
-    const warmStartedAt = performance.now(), programsBefore = renderer.info.programs?.length ?? 0;
-    jobs.push(prewarmPointLightVariants(renderer, scene, camera).then(() => {
-      debugRecorder.event('render.shader-warmup', { durationMs: Math.round((performance.now() - warmStartedAt) * 100) / 100,
-        addedPrograms: Math.max(0, (renderer.info.programs?.length ?? 0) - programsBefore), extraLightVariants: 3 });
-      renderer.render(scene, camera);
-    }));
-  }
+  if (!game.classList.contains('hidden')) jobs.push(prepareArenaGraphics());
   if (characterPreviewRenderer && characterPreviewScene && characterPreviewCamera
     && !document.querySelector('.character-browser')?.classList.contains('hidden')) {
     const previewRenderer = characterPreviewRenderer, previewScene = characterPreviewScene, previewCamera = characterPreviewCamera;
-    jobs.push(previewRenderer.compileAsync(previewScene, previewCamera).then(() => characterPreviewComposer?.render()));
+    initializeSceneTextures(previewRenderer, previewScene);
+    jobs.push(prewarmPointLightVariants(previewRenderer, previewScene, previewCamera, 0).then(() => characterPreviewComposer?.render()));
   }
   for (const preview of lobbyModelPreviews.values()) {
-    if (preview.host.isConnected && preview.host.getClientRects().length) {
+    if (preview.ready && !preview.disposed && preview.host.isConnected && preview.host.getClientRects().length) {
       jobs.push(preview.renderer.compileAsync(preview.scene, preview.camera).then(() => preview.renderer.render(preview.scene, preview.camera)));
     }
   }

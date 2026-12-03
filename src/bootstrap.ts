@@ -1,4 +1,5 @@
-import { onGameAssetActivity } from './game-assets.ts';
+import { onGameAssetActivity, prepareGameResources } from './game-assets.ts';
+import { STARTUP_CHARACTERS } from './game-asset-catalog.ts';
 
 const screen = document.getElementById('assetLoading')!;
 const progress = document.getElementById('assetProgress') as HTMLProgressElement;
@@ -10,6 +11,7 @@ let main: typeof import('./main.ts') | undefined;
 let generation = 0;
 let preparationFailed = false;
 let pendingAssets = 0;
+let startupReady = false;
 
 document.addEventListener('keydown', event => {
   if (!screen.hidden) event.stopImmediatePropagation();
@@ -28,7 +30,7 @@ function failed(error: unknown) {
 async function revealWhenReady(token: number) {
   // Flush nested attachment promises (weapons, spirit forms, textures) first.
   await new Promise(resolve => setTimeout(resolve, 0));
-  if (token !== generation || !main || preparationFailed || pendingAssets > 0) return;
+  if (token !== generation || !main || !startupReady || preparationFailed || pendingAssets > 0) return;
   try {
     await main.prepareVisibleGameGraphics();
     if (token === generation && !preparationFailed && pendingAssets === 0) {
@@ -47,11 +49,13 @@ async function start() {
   try {
     progress.removeAttribute('value');
     status.textContent = 'Starting Gridfall…';
-    onGameAssetActivity(({ pending, error, progress: resources, status: message }) => {
+    onGameAssetActivity(({ pending, blocking, error, progress: resources, status: message }) => {
       pendingAssets = pending;
       const token = ++generation;
       if (error) { failed(error); return; }
       if (pending > 0) {
+        // Attaching an already parsed model is not a new loading screen.
+        if (screen.hidden && blocking === 0) return;
         screen.hidden = false;
         app.inert = true;
         screen.setAttribute('aria-busy', 'true');
@@ -66,10 +70,13 @@ async function start() {
           progress.removeAttribute('value');
           status.textContent = 'Preparing models and textures…';
         }
-      } else void revealWhenReady(token);
+      } else if (!screen.hidden) void revealWhenReady(token);
     });
+    await prepareGameResources(undefined, STARTUP_CHARACTERS);
     mainStarted = true;
     main = await import('./main.ts');
+    await main.prepareStartupGameGraphics();
+    startupReady = true;
     void revealWhenReady(generation);
   } catch (error) {
     failed(error);

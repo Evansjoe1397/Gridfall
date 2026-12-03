@@ -3,6 +3,10 @@ import * as THREE from 'three';
 type BarrierEffect = { root: THREE.Group; shield: THREE.Group; wave: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; sparks: THREE.Mesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>[]; startedAt: number; travel: number; blocked: boolean };
 const effects: BarrierEffect[] = [];
 
+export function arcaneBarriersActive(): boolean {
+  return effects.length > 0;
+}
+
 /** A directional ward that releases its energy along the forced movement. */
 export function spawnArcaneBarrier(scene: THREE.Scene, defender: THREE.Vector3, attacker: THREE.Vector3, destination: THREE.Vector3, blocked: boolean): void {
   const root = new THREE.Group();

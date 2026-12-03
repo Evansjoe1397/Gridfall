@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, type BoardObject, type GameState } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, type BoardObject, type CharacterId, type GameState } from '../shared/game.ts';
 
 const blockedAdjacentCells = [
   { x: 2, y: 3 },
@@ -13,8 +13,8 @@ function column(position: { x: number; y: number }, index: number): BoardObject 
   return { id: `tomb-block-column-${index}`, name: 'Column', kind: 'wall-pillar', hp: 999, maxHp: 999, position };
 }
 
-function setup(objects: BoardObject[]): GameState {
-  const state = createHotseatTestState(true, 'shinobi', 2, 'wreckna');
+function setup(objects: BoardObject[], attacker: CharacterId = 'shinobi'): GameState {
+  const state = createHotseatTestState(true, attacker, 2, 'wreckna');
   state.players.P1.position = { x: 2, y: 2 };
   state.players.P2.position = { x: 3, y: 2 };
   state.objects = [...objects, ...blockedAdjacentCells.map(column)];
@@ -77,4 +77,19 @@ try {
   Math.random = originalRandom;
 }
 
-console.log('Tomb Block priority checks passed.');
+const defendedTomb = { ...occupiedTomb, position: { x: 3, y: 2 } };
+const entombed = setup([defendedTomb], 'orkk');
+entombed.players.P1.rageStacks = 3;
+entombed.players.P2.wrecknaInsideTombId = defendedTomb.id;
+entombed.players.P2.necronomiconTombDefenseActive = true;
+const tombCombat = resolveTombBlock(entombed);
+assert.equal(tombCombat.objects.some((object) => object.id === defendedTomb.id), false, 'Rage boosts the Attack Value enough to destroy the defended Tomb.');
+assert.equal(tombCombat.players.P2.hp, entombed.players.P2.hp, 'The defended Tomb protects Wreckna from Damage.');
+assert.equal(tombCombat.players.P1.rageStacks, 3, 'Da Orkk retains Rage when attacking a defended Tomb.');
+
+const exposed = setup([], 'orkk');
+exposed.players.P1.rageStacks = 3;
+const characterCombat = resolveTombBlock(exposed);
+assert.equal(characterCombat.players.P1.rageStacks, 0, 'Tomb Block outside a Tomb still consumes Rage on a character attack.');
+
+console.log('Tomb Block checks passed.');

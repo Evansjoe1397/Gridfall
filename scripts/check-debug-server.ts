@@ -83,6 +83,14 @@ try {
   assert.ok(records.some(r => r.k === 'state.delta'), 'Action state change missing');
   assert.ok(records.some(r => r.k === 'command.rejected'), 'Rejected action absent from history');
   assert.ok(records.some(r => r.k === 'command.accepted'), 'Accepted action absent from history');
+  const completed = records.filter(r => r.k === 'command.completed');
+  assert.ok(completed.length > 0, 'Full command durations missing');
+  for (const accepted of records.filter(r => r.k === 'command.accepted')) {
+    const full = completed.find(r => r.d.commandEvent === accepted.d.commandEvent);
+    assert.ok(full && full.d.durationMs >= accepted.d.durationMs, 'Full timing must include command work and publication');
+  }
+  assert.ok(records.some(r => r.k === 'state.published' && Number.isFinite(r.d.diagnosticMs)
+    && Number.isFinite(r.d.broadcastMs) && r.d.totalMs >= r.d.broadcastMs), 'State publication stage timings missing');
   assert.ok(records.some(r => r.k === 'network.leave'), 'Disconnect lifecycle absent from history');
   assert.ok(records.some(r => r.k === 'network.drop'), 'Connection drop absent from history');
   assert.ok(records.some(r => r.k === 'network.reconnect'), 'Reconnection absent from history');

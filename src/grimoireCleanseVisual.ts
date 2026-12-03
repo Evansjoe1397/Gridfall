@@ -11,25 +11,18 @@ export class GrimoireCleanseVisual {
   private readonly dummy = new THREE.Object3D();
   private readonly side = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
-  private readonly from: THREE.Vector3;
-  private readonly to: THREE.Vector3;
-  private readonly strength: number;
+  private readonly from = new THREE.Vector3();
+  private readonly to = new THREE.Vector3();
+  private strength = 1;
+  private startedAt = 0;
+  private onImpact?: () => void;
   private impacted = false;
   private disposed = false;
   static readonly impactMs = 1000;
   static readonly durationMs = 2100;
 
   constructor(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3, consume: boolean,
-    private readonly startedAt: number, private readonly onImpact: () => void) {
-    this.from = from.clone();
-    this.to = to.clone();
-    this.strength = consume ? 1.25 : 1;
-    const axis = to.clone().sub(from).normalize();
-    if (axis.lengthSq() < 0.001) axis.set(0, 0, 1);
-    this.side.crossVectors(axis, new THREE.Vector3(0, 1, 0));
-    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
-    this.side.normalize();
-    this.up.crossVectors(this.side, axis).normalize();
+    startedAt: number, onImpact: () => void, private readonly reusable = false) {
     const glow = (color: number) => new THREE.MeshBasicMaterial({ color, transparent: true,
       depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false });
     const gold = glow(0xffdf94);
@@ -91,11 +84,8 @@ export class GrimoireCleanseVisual {
       this.leaves.push(leaf);
       this.book.add(leaf);
     }
-    this.book.position.copy(from);
-    this.book.rotation.set(0.5, Math.atan2(axis.x, axis.z), -0.12);
     for (let i = 0; i < 4; i++) {
       const seal = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96, 1, 0, Math.PI * (i % 2 ? 1.7 : 2)), glow(i % 2 ? 0xffd78c : 0xa67aff));
-      seal.position.copy(to);
       seal.rotation.x = -Math.PI / 2;
       this.seals.push(seal);
       this.root.add(seal);
@@ -115,18 +105,37 @@ export class GrimoireCleanseVisual {
     this.root.name = 'GrimoireCleanseCast';
     this.root.add(this.book, this.pages, this.sparks);
     this.root.traverse(part => { part.raycast = () => {}; });
+    this.start(scene, from, to, consume, startedAt, onImpact);
+  }
+
+  start(scene: THREE.Scene, from: THREE.Vector3, to: THREE.Vector3, consume: boolean, startedAt: number, onImpact: () => void) {
+    this.from.copy(from);
+    this.to.copy(to);
+    this.strength = consume ? 1.25 : 1;
+    this.startedAt = startedAt;
+    this.onImpact = onImpact;
+    this.impacted = false;
+    const axis = to.clone().sub(from).normalize();
+    if (axis.lengthSq() < 0.001) axis.set(0, 0, 1);
+    this.side.crossVectors(axis, new THREE.Vector3(0, 1, 0));
+    if (this.side.lengthSq() < 0.001) this.side.set(1, 0, 0);
+    this.side.normalize();
+    this.up.crossVectors(this.side, axis).normalize();
+    this.book.position.copy(from);
+    this.book.rotation.set(0.5, Math.atan2(axis.x, axis.z), -0.12);
+    for (const seal of this.seals) seal.position.copy(to);
     scene.add(this.root);
     this.update(startedAt);
   }
 
   update(time: number): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || !this.root.parent) return false;
     const age = Math.max(0, time - this.startedAt);
     const hit = age >= GrimoireCleanseVisual.impactMs;
     const burst = Math.max(0, age - GrimoireCleanseVisual.impactMs) / 1100;
     if (age >= GrimoireCleanseVisual.durationMs) {
-      if (!this.impacted) { this.impacted = true; this.onImpact(); }
-      this.dispose();
+      if (!this.impacted) { this.impacted = true; this.onImpact?.(); }
+      this.stop();
       return false;
     }
     const charge = THREE.MathUtils.smoothstep(age, 0, 300);
@@ -176,13 +185,20 @@ export class GrimoireCleanseVisual {
     }
     this.pages.instanceMatrix.needsUpdate = true;
     this.sparks.instanceMatrix.needsUpdate = true;
-    if (hit && !this.impacted) { this.impacted = true; this.onImpact(); }
+    if (hit && !this.impacted) { this.impacted = true; this.onImpact?.(); }
     return true;
+  }
+
+  stop() {
+    this.root.removeFromParent();
+    this.onImpact = undefined;
+    if (!this.reusable) this.dispose();
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.onImpact = undefined;
     this.root.removeFromParent();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();

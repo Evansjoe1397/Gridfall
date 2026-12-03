@@ -6,6 +6,8 @@ import { WebGLPrograms } from 'three/src/renderers/webgl/WebGLPrograms.js';
 import { OverlayMeasurements, positionOverlay, statusOverlayBounds } from '../src/overlay-layout.ts';
 import { isScenePrewarming, prewarmPointLightVariants, visiblePointLightCount } from '../src/shader-warmup.ts';
 import { FrameWorkProfiler } from '../src/frame-work.ts';
+import { CombatVisualPool, withCombatVisualsForWarmup } from '../src/combat-visual-pool.ts';
+import { JohnBlessedBeam } from '../src/johnBlessedBeam.ts';
 
 // Geometry getters deliberately fail: the animation-facing cache must never use them.
 const element = { getBoundingClientRect() { throw new Error('Forced layout'); },
@@ -67,6 +69,17 @@ for (const name of hotFunctions) {
   visit(declaration);
 }
 
+const arenaLoop = source.statements.find(node => ts.isExpressionStatement(node)
+  && node.expression.getText(source).startsWith('renderer.setAnimationLoop('));
+assert.ok(arenaLoop);
+assert.match(arenaLoop.getText(source), /if \([^\n]*!assetLoading\.hidden[^\n]*\) return;[\s\S]*renderer\.render\(scene, camera\)/,
+  'The arena loop must not submit a frame while the loading screen owns rendering.');
+const prepareGraphics = source.statements.find(node => ts.isFunctionDeclaration(node)
+  && node.name?.text === 'prepareArenaGraphics');
+assert.ok(prepareGraphics);
+assert.match(prepareGraphics.getText(source), /resize\(\);[\s\S]*prewarmPointLightVariants\(renderer, scene, camera, extraLightVariants\)[\s\S]*renderer\.render\(scene, camera\)/,
+  'Loading sizes the arena and warms its shaders before submitting the first frame.');
+
 // Exercise Three's actual program-key implementation, without a WebGL context.
 const programs = WebGLPrograms({ outputColorSpace: THREE.SRGBColorSpace }, {}, {}, { precision: 'highp', logarithmicDepthBuffer: false }, {}, {});
 const keyFor = (count: number) => programs.getProgramCacheKey({ shaderID: 'physical', isRawShaderMaterial: false, numPointLights: count, customProgramCacheKey: '' });
@@ -110,6 +123,27 @@ assert.ok(isScenePrewarming(scene));
 release(); await first;
 assert.equal(calls, 4);
 assert.deepEqual(scene.children, children);
+
+const beamPool = new CombatVisualPool(() => new JohnBlessedBeam('light'), beam => beam.group);
+const beam = beamPool.acquire();
+const impact = beam.group.getObjectByName('BlessedBeamImpact')!;
+assert.equal(impact.visible, false);
+counts.length = 0;
+await withCombatVisualsForWarmup(scene, beamPool.reserve(1), async () => {
+  assert.equal(beam.group.parent, scene);
+  assert.equal(impact.visible, true, 'One draw must cover geometry that appears only on impact');
+  await prewarmPointLightVariants(compiler, scene, camera, 5);
+  assert.equal(visiblePointLightCount(scene, camera), 1, 'Warmup roots contribute no extra lights');
+});
+assert.deepEqual(counts, [1, 2, 3, 4, 5, 6], 'Cover two Blessed beam lights on top of existing spell effects');
+assert.equal(beamPool.acquire(), beam, 'The next cast uses the same object that was warmed');
+assert.equal(impact.visible, false);
+await assert.rejects(withCombatVisualsForWarmup(scene, beamPool.reserve(1), async () => {
+  throw new Error('warm draw failed');
+}), /warm draw failed/);
+assert.deepEqual(scene.children, children);
+assert.equal(impact.visible, false);
+beam.dispose();
 
 const profiler = new FrameWorkProfiler();
 for (let i = 0; i < 1000; i++) profiler.record(i === 0 ? 55 : 1, i === 1 ? 70 : 2, i === 2 ? 3 : 4, 4);

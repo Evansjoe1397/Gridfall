@@ -49,17 +49,26 @@ export class ManaShieldVisual {
   private readonly sparkGeometry = new THREE.OctahedronGeometry(0.024);
   private readonly sparks = Array.from({ length: 32 }, () => new THREE.Mesh(this.sparkGeometry, this.sparkMaterial));
   private burstAt: number | null = null;
+  private startedAt = 0;
+  private height = 2.8;
   private disposed = false;
 
-  constructor(scene: THREE.Scene, position: THREE.Vector3, private readonly startedAt: number, private readonly height = 2.8) {
+  constructor(scene: THREE.Scene, position: THREE.Vector3, startedAt: number, height = 2.8, private readonly reusable = false) {
     this.root.name = 'ManaShieldBubble';
-    this.root.position.copy(position);
     this.root.scale.set(0.85, 0.75, 0.85);
-    this.shell.position.y = height * 0.5;
-    this.shell.scale.set(1.02, height * 0.56, 1.02);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.06;
     this.root.add(this.shell, this.ring, ...this.sparks);
+    this.start(scene, position, startedAt, height);
+  }
+
+  start(scene: THREE.Scene, position: THREE.Vector3, startedAt: number, height = 2.8) {
+    this.startedAt = startedAt;
+    this.height = height;
+    this.burstAt = null;
+    this.root.visible = true;
+    this.root.position.copy(position);
+    this.shell.position.y = height * 0.5;
     scene.add(this.root);
     this.update(startedAt);
   }
@@ -68,13 +77,13 @@ export class ManaShieldVisual {
     this.burstAt ??= time;
   }
 
-  /** Returns false once the burst has faded and GPU resources have been freed. */
+  /** Returns false once the burst has faded. */
   update(time: number, position?: THREE.Vector3): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || !this.root.parent) return false;
     if (position && this.burstAt === null) this.root.position.copy(position);
     const age = Math.max(0, (time - this.startedAt) / 1000);
     const burstAge = this.burstAt === null ? 0 : Math.max(0, (time - this.burstAt) / 1000);
-    if (this.burstAt !== null && burstAge >= 0.65) { this.dispose(); return false; }
+    if (this.burstAt !== null && burstAge >= 0.65) { this.stop(); return false; }
     const forming = 1 - Math.pow(1 - Math.min(1, age / 0.26), 3);
     const bursting = this.burstAt !== null;
     const fade = bursting ? Math.max(0, 1 - burstAge / 0.65) : forming;
@@ -99,6 +108,11 @@ export class ManaShieldVisual {
       spark.scale.setScalar(bursting ? 1.7 * fade : 0.6 + 0.5 * Math.sin(age * 4 + index) ** 2);
     });
     return true;
+  }
+
+  stop() {
+    this.root.removeFromParent();
+    if (!this.reusable) this.dispose();
   }
 
   dispose() {

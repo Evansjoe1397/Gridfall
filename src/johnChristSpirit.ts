@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerFadeVariant } from './material-warmup.ts';
 
 export function resolveSpiritVisualTarget(current: boolean, desired: boolean, now: number, notBefore: number): boolean {
   return now < notBefore ? current : desired;
@@ -39,6 +40,7 @@ export function applySpiritBlend(normal: THREE.Object3D, spirit: THREE.Object3D,
  * Both game and preview renderers use antialias:true on their default framebuffer.
  */
 export function setJohnSpiritTransparency(material: THREE.Material, active: boolean, opacity = 0.70): void {
+  registerFadeVariant(material, { transparent: false, alphaHash: false, alphaToCoverage: true });
   material.userData.johnOpacityOriginal ??= {
     transparent: material.transparent, opacity: material.opacity,
     depthWrite: material.depthWrite, alphaHash: material.alphaHash, alphaToCoverage: material.alphaToCoverage,

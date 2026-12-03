@@ -17,6 +17,13 @@ export const GAME_TEXTURE_PATHS = [
 
 export const GAME_ASSET_PATHS = [...GAME_MODEL_PATHS, ...GAME_TEXTURE_PATHS];
 
+/** Spectre is hidden from the public character picker. Keep its resources out of startup. */
+export const STARTUP_CHARACTERS = ['shinobi', 'orkk', 'magician', 'john-christ', 'wreckna', 'merylin', 'fyrebanks', 'kazka'] as const;
+
+export function artworkForCharacters(path: string, characters: readonly string[]) {
+  return path.includes('/icons/') || characters.some(character => path.split('/').at(-1)?.startsWith(`${character}.`));
+}
+
 const characterModels: Record<string, string[]> = {
   magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],

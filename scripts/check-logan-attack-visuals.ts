@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { LoganAttackVisual, startLoganBoltSequence, type LoganSpell } from '../src/loganAttackVisuals.ts';
+import { CombatVisualPool } from '../src/combat-visual-pool.ts';
 
 for (const spell of ['arcane-bolt', 'mana-blast', 'mana-barrage'] as LoganSpell[]) {
   for (const consume of [false, true]) {
@@ -70,3 +71,34 @@ for (const secondBolt of [false, true]) {
   }
 }
 console.log('Mana Barrage sequential bolt checks passed.');
+
+const origin = new THREE.Vector3();
+const target = new THREE.Vector3(1, 0, 0);
+const pool = new CombatVisualPool(() => {
+  const visual = new LoganAttackVisual(scene, origin, target, 'arcane-bolt', false, 0, () => {}, true);
+  visual.stop();
+  return visual;
+}, visual => visual.root);
+const [firstRoot, secondRoot] = pool.reserve(2);
+const firstBolt = pool.acquire();
+let pooledHits = 0;
+let secondBolt: LoganAttackVisual | undefined;
+firstBolt.start(scene, origin, target, 'mana-barrage', true, 0, () => {
+  pooledHits++;
+  secondBolt = pool.acquire();
+  secondBolt.start(scene, origin, target, 'mana-barrage', true, 600, () => pooledHits++);
+});
+assert.equal(firstBolt.root, firstRoot);
+firstBolt.update(600);
+assert.equal(secondBolt?.root, secondRoot, 'Overlapping bolts must use independent prepared resources');
+secondBolt?.update(1200);
+assert.equal(pooledHits, 2);
+firstBolt.update(1450);
+assert.equal(pool.acquire(), firstBolt);
+firstBolt.start(scene, target, origin, 'mana-blast', false, 2000, () => pooledHits++);
+firstBolt.update(2600);
+assert.equal(pooledHits, 2, 'Reused bolt must use the timing of the new spell');
+firstBolt.update(2720);
+assert.equal(pooledHits, 3);
+firstBolt.dispose();
+secondBolt?.dispose();

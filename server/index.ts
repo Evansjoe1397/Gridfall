@@ -8,6 +8,7 @@ import { DEFAULT_STATS_URL } from '../shared/stats-config.ts';
 import { DebugRecorder, projectDebugState } from '../shared/debug-recording.ts';
 import { managementCapabilities, statsManagementRouter } from './stats-management.ts';
 import { MatchLoading } from './match-loading.ts';
+import { EventLoopProbe } from './event-loop-probe.ts';
 import { RECONNECT_WINDOW_SECONDS } from '../shared/reconnection.ts';
 import { serveClient } from './serve-client.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
@@ -53,6 +54,14 @@ class DuelRoom extends Room {
     this.diagnostics.reset({ recordingId: this.historySessionId, roomId: this.roomId, ...identity,
       format: this.format, arena: this.arena, seriesMode: this.seriesMode });
     this.diagnostics.record('room.created');
+    const loopProbe = new EventLoopProbe(performance.now());
+    // Colyseus clears room clock timers on disposal.
+    this.clock.setInterval(() => {
+      const delayMs = loopProbe.sample(performance.now());
+      if (delayMs !== undefined && this.game && !this.matchLoading.blocked) {
+        this.diagnostics.record('server.event-loop-stall', { delayMs, revision: this.diagnosticRevision }, 'telemetry');
+      }
+    }, loopProbe.intervalMs);
     this.setPrivate(true);
     this.onMessage('command', (client, raw) => this.handleCommand(client, raw));
     this.onMessage('hover-character', (client, raw) => this.previewCharacter(client, raw));
@@ -116,6 +125,17 @@ class DuelRoom extends Room {
   }
 
   private handleCommand(client: Client, raw: unknown) {
+    const started = performance.now();
+    try {
+      this.executeCommand(client, raw);
+    } finally {
+      // Include state recording, packet encoding and broadcast, not only applyCommand.
+      this.diagnostics.record('command.completed', { commandEvent: this.diagnosticCommandEvent,
+        revision: this.diagnosticRevision, durationMs: Math.round((performance.now() - started) * 100) / 100 }, 'telemetry');
+    }
+  }
+
+  private executeCommand(client: Client, raw: unknown) {
     const seat = this.seats.get(client.sessionId);
     const started = performance.now();
     const parsed = GameCommandSchema.safeParse(raw);
@@ -200,14 +220,17 @@ class DuelRoom extends Room {
   }
 
   private broadcastState() {
+    const started = performance.now();
     if (this.game && this.matchLoading.prepare(`${(this.game as GameState & { arenaId?: string }).arenaId ?? this.arena}:${this.game.series?.match ?? 1}`, this.seats.values())) {
       this.broadcast('match-loading', this.matchLoading.snapshot());
     }
+    const diagnosticStarted = performance.now();
     if (this.game) {
       this.diagnosticRevision++;
       this.diagnostics.state(this.game, { revision: this.diagnosticRevision, commandEvent: this.diagnosticCommandEvent });
       this.broadcast('debug-meta', this.diagnosticMeta());
     }
+    const diagnosticMs = performance.now() - diagnosticStarted;
     if (this.game?.phase === 'finished') {
       try {
         const record = finishedMatchRecord(this.game, { sessionId: this.historySessionId, hostId: historyOutbox.hostId,
@@ -219,7 +242,12 @@ class DuelRoom extends Room {
         }
       } catch (error) { console.error('Could not queue the completed match history.', error instanceof Error ? error.message : 'Unknown error'); }
     }
+    const broadcastStarted = performance.now();
     if (this.game) this.broadcast('state', this.game);
+    this.diagnostics.record('state.published', { revision: this.diagnosticRevision,
+      commandEvent: this.diagnosticCommandEvent, diagnosticMs: Math.round(diagnosticMs * 100) / 100,
+      broadcastMs: Math.round((performance.now() - broadcastStarted) * 100) / 100,
+      totalMs: Math.round((performance.now() - started) * 100) / 100 }, 'telemetry');
   }
 
   private previewCharacter(client: Client, raw: unknown) {

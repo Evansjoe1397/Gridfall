@@ -27,6 +27,7 @@ function orkkChoices(state: GameState, id: PlayerId): GameCommand[] | undefined 
 const planner = createNagrandPlanner({
   character: 'orkk', name: 'Da Orkk',
   forecastFinishingMoves: true,
+  forecastAttackingMoves: true,
   focus: ['shield-bash', 'knee-blast', 'countaspell', 'mana-baryer'],
   priorities: {
     fistbolt: 4.8, 'teef-strike': 4.3, 'chain-punchin': 4.2, 'shield-bash': 4.8, 'knee-blast': 5,

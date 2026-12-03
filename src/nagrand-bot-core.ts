@@ -17,6 +17,7 @@ export type NagrandBotProfile = {
   candidates?: (state: GameState, id: PlayerId) => GameCommand[] | undefined;
   forecastPhases?: string[];
   forecastFinishingMoves?: boolean;
+  forecastAttackingMoves?: boolean;
 };
 
 /** Shared fair search machinery; each character supplies its own economy and tactics. */
@@ -274,7 +275,16 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       });
       score = scores.reduce((sum, value) => sum + value, 0) / Math.max(1, scores.length);
       if (cmd.type === 'oracle-reveal') score -= 0.5; // Information has value, but revealing is not free defense.
-    } else score = evaluate(resolveForecast(simulated, id), id);
+    } else {
+      const player = simulated.players[id];
+      // Compare stopping here with ending the turn on another square. In Dash,
+      // spending the last MOV ends the turn automatically, so use the same
+      // horizon for partial moves and include the same Rage and Quest updates.
+      const finishMove = profile.forecastFinishingMoves && cmd.type === 'move' && simulated.activePlayerId === id
+        && (simulated.phase === 'dashing' || simulated.phase === 'active' && player.freeMoveUsed && player.actionsRemaining === 0);
+      const end = finishMove ? simulate(simulated, command('end-turn', id)) : null;
+      score = evaluate(resolveForecast(end ?? simulated, id), id);
+    }
     // Choices that add Cards to the Deck have value even before the next draw.
     if (cmd.type === 'choose-focus-card' || cmd.type === 'phase-card-choice') score += cardWorth({ instanceId: '', cardId: cmd.cardId }) * 2;
     if (cmd.type === 'phase-three-operation') score += cmd.operation === 'remove' ? 4 : 2;
@@ -295,14 +305,21 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       return result ? [{ ...result, command: cmd }] : [];
     }).sort((a, b) => b.score - a.score);
     if (!choices.length) return null;
+    const beam = choices.slice(0, 5);
+    // An approach can look worse in isolation, especially at low HP. Check
+    // player attacks from outside the beam before discarding those moves.
+    const attackingMoves = profile.forecastAttackingMoves ? choices.slice(5).filter((choice) => choice.command.type === 'move'
+      && choice.state.phase === 'active' && choice.state.players[playerId].actionsRemaining > 0) : [];
+    const tacticalMoves = new Set(attackingMoves);
     // Search one further decision only while we still control this ordinary turn.
-    for (const choice of choices.slice(0, 5)) {
+    for (const choice of [...beam, ...attackingMoves]) {
       if (!['active', 'dashing'].includes(choice.state.phase) || choice.state.activePlayerId !== playerId || choice.state.combatReveal) continue;
       const nextObservation = { state: choice.state, playerId, hiddenAttack: false };
       let best = choice.score;
       const firstCommandValue = profile.commandValue?.(state, choice.state, choice.command, playerId) ?? 0;
       for (const cmd of candidates(choice.state, playerId)) {
         if (cmd.type === 'move' && choice.command.type === 'move') continue;
+        if (tacticalMoves.has(choice) && (cmd.type !== 'attack' || cmd.targetKind !== 'player')) continue;
         evaluated++;
         const next = scoredTransition(nextObservation, cmd);
         if (next) best = Math.max(best, next.score + firstCommandValue - 0.2);
