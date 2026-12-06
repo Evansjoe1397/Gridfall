@@ -452,7 +452,7 @@ let selectedSpectreAttackOrigin: 'spectre' | 'replica' = 'spectre';
 let pendingObjectAttackConfirmation: { confirm: () => void } | null = null;
 let pendingQuickAttackTargetId: PlayerId | null = null;
 let boardPointerPosition: { clientX: number; clientY: number } | null = null;
-let immolatePreview: { instanceId: string; points: number; charges: number } | undefined;
+let fyreAttackPreview: { instanceId: string; points: number; charges?: number } | undefined;
 let quickAttackEligibilityCache: { state: GameState; targetId: PlayerId; cards: GameState['players'][PlayerId]['hand'] } | null = null;
 type WizardPowerVisualIntent =
   | { kind: 'cast'; playerId: PlayerId; target: THREE.Vector3; hold: boolean; targetKind?: 'player' | 'object'; targetId?: string }
@@ -2925,10 +2925,12 @@ function renderHand() {
   const handValueHtml = (instance: typeof viewer.hand[number]) => {
     const card = cardDefinition(instance);
     const baseValue = cardBaseValue(instance) + defenseCardValueBonus(viewer, instance.cardId, false, gameState);
-    if (card.id === 'immolate-improved') {
-      const preview = immolatePreview?.instanceId === instance.instanceId ? immolatePreview : undefined;
+    if (card.id === 'arch-beam' || card.id === 'immolate-improved') {
+      const preview = fyreAttackPreview?.instanceId === instance.instanceId ? fyreAttackPreview : undefined;
+      const immolate = card.id === 'immolate-improved';
       const earned = viewer.pyroChargesGainedThisTurn ?? 0;
-      return `<b title="Base Value + FP from this Attack + Pyro Charges gained this turn, including predicted pre-combat absorption while aiming">${card.value} + <span data-immolate-preview="${escapeHtml(instance.instanceId)}" data-earned-charges="${earned}">${preview?.points ?? 'FP'} + ${preview?.charges ?? earned}</span>${hasHeldExhaust ? ' − 1' : ''}</b>`;
+      const title = `Base Value + FP from this Attack${immolate ? ' + Pyro Charges gained this turn, including predicted pre-combat absorption while aiming' : ''}`;
+      return `<b title="${title}">${card.value} + <span data-fyre-attack-preview="${escapeHtml(instance.instanceId)}"${immolate ? ` data-earned-charges="${earned}"` : ''}>${preview?.points ?? 'FP'}${immolate ? ` + ${preview?.charges ?? earned}` : ''}</span>${hasHeldExhaust ? ' − 1' : ''}</b>`;
     }
     const reduced = hasHeldExhaust && (card.kind === 'attack' || card.kind === 'defend');
     return reduced
@@ -13001,13 +13003,13 @@ function fyreCellAtPointer() {
   return fyrePickedCell;
 }
 
-function updateImmolatePreview(preview?: typeof immolatePreview) {
-  if (immolatePreview?.instanceId === preview?.instanceId && immolatePreview?.points === preview?.points && immolatePreview?.charges === preview?.charges) return;
-  immolatePreview = preview;
-  byId('hand').querySelectorAll<HTMLElement>('[data-immolate-preview]').forEach((value) => {
-    value.textContent = preview && value.dataset.immolatePreview === preview.instanceId
-      ? `${preview.points} + ${preview.charges}`
-      : `FP + ${value.dataset.earnedCharges}`;
+function updateFyreAttackPreview(preview?: typeof fyreAttackPreview) {
+  if (fyreAttackPreview?.instanceId === preview?.instanceId && fyreAttackPreview?.points === preview?.points && fyreAttackPreview?.charges === preview?.charges) return;
+  fyreAttackPreview = preview;
+  byId('hand').querySelectorAll<HTMLElement>('[data-fyre-attack-preview]').forEach((value) => {
+    const cardPreview = value.dataset.fyreAttackPreview === preview?.instanceId ? preview : undefined;
+    const charges = cardPreview?.charges ?? value.dataset.earnedCharges;
+    value.textContent = `${cardPreview?.points ?? 'FP'}${charges === undefined ? '' : ` + ${charges}`}`;
   });
 }
 
@@ -13017,7 +13019,7 @@ function updateFyrebanksPreview() {
     || (gameState.phase === 'defending' ? gameState.pendingAttack?.defenderId : gameState.activePlayerId) !== player.id) {
     fyrePointsLabel.hidden = true;
     lensPreviewRoute = undefined;
-    updateImmolatePreview();
+    updateFyreAttackPreview();
     if (absorptionLabel.textContent) absorptionLabel.textContent = '';
     fyreTileHighlights.visible = false;
     fyrePreviewState = undefined;
@@ -13082,8 +13084,11 @@ function updateFyrebanksPreview() {
   fyrePointsLabel.textContent = points === undefined ? '' : `+${points} FP`;
   fyrePointsLabel.hidden = !fyrePointsLabel.textContent;
   const preview = fyrebanksAbsorptionPreview(gameState, player.id, cardId, level, target);
-  updateImmolatePreview(selected?.cardId === 'immolate-improved' && points !== undefined && preview?.immolateCharges !== undefined
-    ? { instanceId: selected.instanceId, points, charges: preview.immolateCharges }
+  const charges = preview?.immolateCharges;
+  const showAttackPreview = selected?.cardId === 'arch-beam' ? Boolean(target?.ownerId)
+    : selected?.cardId === 'immolate-improved' && charges !== undefined;
+  updateFyreAttackPreview(selected && points !== undefined && showAttackPreview
+    ? { instanceId: selected.instanceId, points, charges }
     : undefined);
   fyreTileHighlights.clear();
   fyreTileHighlights.visible = Boolean(preview);
