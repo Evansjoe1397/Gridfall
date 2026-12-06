@@ -4,7 +4,7 @@ import { createFlameWardShield, animateFlameWardShield, disposeFlameWardShield }
 /** A self-contained charge, comet and ember burst, in world coordinates. */
 export class FireboltVisual {
   readonly group = new THREE.Group();
-  readonly impactAt: number;
+  impactAt = 0;
   private readonly texture: THREE.DataTexture;
   private readonly core: THREE.Sprite;
   private readonly halo: THREE.Sprite;
@@ -12,16 +12,18 @@ export class FireboltVisual {
   private readonly sparks: THREE.Sprite[] = [];
   private readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly light = new THREE.PointLight(0xff7b20, 0, 4);
-  private readonly travelMs: number;
-  private readonly side: THREE.Vector3;
-  private readonly wardShield?: THREE.Group;
+  private travelMs = 0;
+  private readonly side = new THREE.Vector3();
+  private readonly wardShield = createFlameWardShield();
+  private readonly from = new THREE.Vector3();
+  private readonly to = new THREE.Vector3();
+  private startedAt = 0;
+  private power = 1;
+  private route?: THREE.Vector3[];
+  private absorption = false;
+  private wardActive = false;
 
-  constructor(private readonly from: THREE.Vector3, private readonly to: THREE.Vector3, private readonly startedAt: number, private readonly power = 1, private readonly route?: THREE.Vector3[], private readonly absorption = false, wardLevel = 0) {
-    this.group.name = power > 1 ? 'Fireball' : 'Firebolt';
-    const routeLength = route && route.length > 1 ? route.slice(1).reduce((length, point, index) => length + point.distanceTo(route[index]), 0) : from.distanceTo(to);
-    this.travelMs = 360 + Math.min(route ? 10 : 4, routeLength) * 65;
-    this.impactAt = startedAt + 220 + this.travelMs;
-    this.side = new THREE.Vector3().subVectors(to, from).cross(new THREE.Vector3(0, 1, 0)).normalize();
+  constructor(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, route?: THREE.Vector3[], absorption = false, wardLevel = 0) {
     const pixels = new Uint8Array(32 * 32 * 4);
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
       const i = (y * 32 + x) * 4;
@@ -40,14 +42,26 @@ export class FireboltVisual {
       color: 0xffa634, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     }));
     this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.copy(to).add(new THREE.Vector3(0, -1.18, 0));
-    this.ring.visible = false;
-    this.group.add(this.ring, this.light);
-    if (wardLevel > 0) {
-      this.wardShield = createFlameWardShield(wardLevel >= 3);
-      this.wardShield.position.copy(from);
-      this.group.add(this.wardShield);
-    }
+    this.group.add(this.ring, this.light, this.wardShield);
+    this.start(from, to, startedAt, power, route, absorption, wardLevel);
+  }
+
+  start(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, route?: THREE.Vector3[], absorption = false, wardLevel = 0) {
+    this.group.name = power > 1 ? 'Fireball' : 'Firebolt';
+    this.from.copy(from);
+    this.trackTarget(to);
+    this.startedAt = startedAt;
+    this.power = power;
+    this.route = route;
+    this.absorption = absorption;
+    this.wardActive = wardLevel > 0;
+    this.wardShield.position.copy(from);
+    this.wardShield.visible = this.wardActive;
+    this.wardShield.getObjectByName('FlameWardBlueAura')!.visible = wardLevel >= 3;
+    const routeLength = route && route.length > 1 ? route.slice(1).reduce((length, point, index) => length + point.distanceTo(route[index]), 0) : from.distanceTo(to);
+    this.travelMs = 360 + Math.min(route ? 10 : 4, routeLength) * 65;
+    this.impactAt = startedAt + 220 + this.travelMs;
+    this.side.subVectors(to, from).cross(new THREE.Vector3(0, 1, 0)).normalize();
     this.update(startedAt);
   }
 
@@ -81,7 +95,7 @@ export class FireboltVisual {
     const burst = Math.max(0, time - this.impactAt) / 680;
     const arrived = time >= this.impactAt;
     const charge = Math.min(1, elapsed / 220);
-    if (this.wardShield) {
+    if (this.wardActive) {
       this.wardShield.visible = elapsed < 220;
       this.wardShield.scale.set(1 - charge * .95, 1 - charge * .95, 1 + charge * 2);
       animateFlameWardShield(this.wardShield, time);
@@ -90,7 +104,7 @@ export class FireboltVisual {
     this.halo.position.copy(this.core.position);
     this.core.visible = this.halo.visible = burst < .4;
     this.core.scale.setScalar((arrived ? .95 * Math.max(0, 1 - burst * 2.5) : .35 + charge * .28) * this.power);
-    if (this.wardShield && elapsed < 220) this.core.scale.multiplyScalar(charge);
+    if (this.wardActive && elapsed < 220) this.core.scale.multiplyScalar(charge);
     this.halo.scale.setScalar((arrived ? 1.2 + burst * 5 : 1 + charge * .6 + Math.sin(elapsed * .035) * .12) * this.power);
     this.halo.material.opacity = arrived ? Math.max(0, 1 - burst * 2.5) : .75;
     this.trail.forEach((ember, i) => {
@@ -110,7 +124,8 @@ export class FireboltVisual {
       if (!spark.visible) return;
       const angle = i * 2.399963;
       const radius = (this.absorption ? Math.pow(1 - Math.min(1, burst), 3) : 1 - Math.pow(1 - Math.min(1, burst), 3)) * (.45 + (i % 5) * .18);
-      spark.position.copy(this.to).add(new THREE.Vector3(Math.cos(angle) * radius, Math.sin(i * 7.1) * radius * .55 + burst * .65, Math.sin(angle) * radius));
+      spark.position.set(this.to.x + Math.cos(angle) * radius, this.to.y + Math.sin(i * 7.1) * radius * .55 + burst * .65,
+        this.to.z + Math.sin(angle) * radius);
       spark.scale.setScalar((.12 + (i % 3) * .055) * (1 - burst) * this.power);
       spark.material.opacity = Math.pow(1 - burst, 1.5);
     });
@@ -122,9 +137,14 @@ export class FireboltVisual {
     return burst >= 1;
   }
 
-  dispose() {
-    if (this.wardShield) disposeFlameWardShield(this.wardShield);
+  stop() {
     this.group.removeFromParent();
+    this.route = undefined;
+  }
+
+  dispose() {
+    disposeFlameWardShield(this.wardShield);
+    this.stop();
     this.group.traverse((part) => { if (part instanceof THREE.Sprite) part.material.dispose(); });
     this.ring.geometry.dispose();
     this.ring.material.dispose();

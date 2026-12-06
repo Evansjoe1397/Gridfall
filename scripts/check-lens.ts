@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, createHotseatTestState, isStraightAttackLine, lensAttackFyrePoints, lensAttackTargets, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cellLabel, createHotseatTestState, isStraightAttackLine, lensAttackFyrePoints, lensAttackTargets, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { DragonClawsFire } from '../src/dragonClawsFire.ts';
+import { FyrebanksFireBeam } from '../src/fyrebanksFireBeam.ts';
 import { createLens, disposeLens, orientLens } from '../src/lens-model.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
@@ -24,7 +26,7 @@ function step(state: GameState, command: GameCommand): GameState {
 }
 function place(state: GameState, label = 'C2'): string {
   assert.ok(summonLens(state, 'P1', cell(label)));
-  return state.objects.find((object) => object.kind === 'lens')!.id;
+  return state.objects.at(-1)!.id;
 }
 function select(state: GameState): GameState {
   return step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects.find((object) => object.kind === 'lens')!.id });
@@ -43,15 +45,32 @@ function defend(state: GameState, card: CardTypeId = 'defend-1'): GameState {
 }
 const acknowledge = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 const labels = (state: GameState) => state.players.P1.visualMovement?.path.map((at) => String.fromCharCode(64 + at.x) + (at.y + 1));
+const attackEnemy = { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2', targetKind: 'player' } as const;
+const selectEnemyThroughLens = { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' } as const;
 let state = setup();
 assert.equal(state.objects.some((object) => object.kind === 'lens'), false, 'No Card or default board summons Lens yet.');
 assert.equal(summonLens(state, 'P2', cell('C2')), false);
 assert.equal(summonLens(state, 'P1', cell('B2')), false);
 assert.equal(summonLens(state, 'P1', { x: 1.5, y: 1 }), false);
 const first = place(state);
-assert.equal(summonLens(state, 'P1', cell('D2')), false, 'Only one Lens across all Players.');
 assert.equal(state.objects[0].hp, 1); assert.equal(state.objects[0].maxHp, 1);
+const second = place(state, 'D2');
+state.players.P2.character = 'fyrebanks';
+assert.ok(summonLens(state, 'P2', cell('F2')));
+assert.ok(summonLens(state, 'P2', cell('G2')));
+const enemyLenses = state.objects.slice(2).map((object) => object.id);
+assert.equal(summonLens(state, 'P1', cell('F2')), false, 'An opposing Lens still occupies its Square.');
+assert.equal(summonLens(state, 'P1', cell('D2')), false, 'A newer Lens still occupies its Square.');
+assert.deepEqual(state.objects.map((object) => object.id), [first, second, ...enemyLenses]);
+const third = place(state);
+assert.deepEqual(state.objects.map((object) => object.id), [second, ...enemyLenses, third], 'The oldest Lens can be replaced in place.');
 assert.ok(isStraightAttackLine(cell('B2'), cell('D4'))); assert.ok(!isStraightAttackLine(cell('B2'), cell('D3')));
+
+state = setup();
+place(state, 'H7');
+const relay = place(state);
+state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
+assert.deepEqual(state.objects.find((object) => object.id === relay)?.lensFacing, { x: 2, y: 0 }, 'Direct target fallback uses a later reachable Lens.');
 
 // Latest user correction: only maximum Range exactly 3 + adjacent Lens grants 2 FP at Range 2.
 for (let range = 1; range <= 5; range++) for (let lensDistance = 1; lensDistance <= Math.min(range, 4); lensDistance++) {
@@ -88,13 +107,25 @@ for (const stack of [false, true]) {
   state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1, 'Range 4 does not meet the latest exact-3 requirement.');
 
   state = setup('dragon-claws', stack); place(state); state = select(state);
-  assert.equal(state.objects.some((object) => object.kind === 'lens'), false); assert.equal(state.lensSelection, undefined);
-  assert.equal(state.players.P1.actionsRemaining, 1); assert.ok(summonLens(state, 'P1', cell('C2')), 'Destroyed Lens can be summoned again later.');
+  assert.equal(state.phase, 'confirming-lens-destruction');
+  assert.deepEqual(lensAttackTargets(state), []);
+  assert.equal(applyCommand(state, selectEnemyThroughLens).ok, false);
+  const directClaws = step(state, { type: 'cancel-targeting', playerId: 'P1' });
+  assert.equal(applyCommand(directClaws, attackEnemy).ok, false, 'An adjacent Lens does not extend Dragon Claws range.');
+  directClaws.players.P2.position = cell('C3');
+  assert.equal(step(directClaws, attackEnemy).pendingAttack?.lensAttack, undefined, 'Dragon Claws can attack an adjacent enemy directly.');
+  state = step(state, { type: 'lens-destroy', playerId: 'P1' });
+  assert.equal(state.objects.length, 0, 'Dragon Claws can still destroy an adjacent Lens.');
   state = setup('arch-beam', stack); state.players.P1.attackRange = 3; place(state, 'D3');
   const offAxis = JSON.stringify(state); state = select(state); assert.equal(state.phase, 'confirming-lens-destruction');
   assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), offAxis);
   state = step(state, { type: 'lens-destroy', playerId: 'P1' });
   assert.equal(state.objects.some((object) => object.kind === 'lens'), false); assert.equal(state.players.P1.actionsRemaining, 1);
+  state = setup('arch-beam', stack);
+  const aligned = place(state);
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: aligned, destroyLens: true });
+  assert.equal(state.objects.some(object => object.id === aligned), false, 'A confirmed Object Attack destroys even an aligned Lens.');
+  assert.equal(state.lensSelection, undefined);
 
   for (const [count, expected] of [[0, ['C2', 'D2']], [2, ['C2', 'D2', 'E2', 'F2', 'G2']], [4, ['C2', 'D2', 'E2', 'F2', 'G2', 'H2', 'G2']]] as const) {
     state = setup('pyrodash', stack); place(state);
@@ -134,6 +165,73 @@ for (const stack of [false, true]) {
   state = setup('pyrodash', stack); state.players.P2.position = cell('D2'); place(state);
   state = acknowledge(defend(target(select(state)), 'block')); assert.equal(state.players.P1.visualMovement, undefined, 'Block cancels magnified Pyrodash normally.');
 }
+
+// Two turns in the route ensure a direct shot or a skipped Lens cannot pass.
+for (const cardId of ['arch-beam', 'immolate-improved', 'pyrodash', 'pocket-lens'] as const) {
+  state = setup(cardId);
+  state.players.P1.position = cell('B3');
+  state.players.P2.position = cell('E7');
+  const firstLens = place(state, 'C3');
+  const secondLens = place(state, 'C5');
+  if (cardId === 'pyrodash') state.players.P1.hand = state.players.P1.hand.filter(card => card.cardId !== 'burning');
+  const before = JSON.stringify(state);
+  const automatic = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
+  state = step(select(state), { type: 'lens-target', playerId: 'P1', targetId: secondLens, targetKind: 'lens' });
+  assert.equal(state.players.P1.actionsRemaining, 2);
+  assert.equal(lensAttackTargets(state).some(target => target.kind === 'lens'), false);
+  assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), before);
+  state = target(state);
+  assert.deepEqual(state.pendingAttack, automatic.pendingAttack);
+  assert.equal(state.pendingAttack?.lensAttack?.entry?.lensId, firstLens);
+  assert.equal(state.pendingAttack?.lensAttack?.lensId, secondLens);
+  assert.equal(state.pendingAttack?.fyrePoints, 1);
+  assert.deepEqual(state.objects.map(lens => lens.lensFacing), [{ x: 0, y: 2 }, { x: 2, y: 2 }]);
+  state = acknowledge(defend(state));
+  if (cardId === 'pyrodash') assert.deepEqual(labels(state), ['C3', 'C4', 'C5', 'D6']);
+  if (cardId === 'pocket-lens') {
+    assert.equal(state.objects.length, 2);
+    assert.deepEqual(state.objects.at(-1)?.position, cell('B3'));
+    assert.equal(state.objects[0].id, secondLens);
+  }
+}
+
+state = setup();
+state.players.P2.character = 'fyrebanks';
+assert.ok(summonLens(state, 'P2', cell('C2')));
+assert.equal(applyCommand(state, attackEnemy).ok, false, 'An enemy Lens cannot be used as the first relay.');
+const enemyLensAttack = select(state);
+assert.equal(enemyLensAttack.phase, 'confirming-lens-destruction');
+assert.equal(applyCommand(enemyLensAttack, selectEnemyThroughLens).ok, false);
+assert.equal(step(enemyLensAttack, { type: 'lens-destroy', playerId: 'P1' }).objects.length, 0, 'An enemy Lens is still a destructible Object.');
+
+state = setup();
+state.players.P2.character = 'fyrebanks';
+state.players.P1.position = cell('B3');
+state.players.P2.position = cell('E7');
+place(state, 'C3');
+assert.ok(summonLens(state, 'P2', cell('C5')));
+assert.equal(applyCommand(state, attackEnemy).ok, false, 'An enemy Lens cannot be used as the second relay.');
+state = select(state);
+assert.deepEqual(lensAttackTargets(state), []);
+assert.equal(applyCommand(state, { type: 'lens-target', playerId: 'P1', targetId: state.objects[1].id, targetKind: 'lens' }).ok, false);
+
+// Selecting the enemy directly can relay over a raised square between two low squares.
+state = setup(); state.players.P2.position = cell('D2'); state.elevations = { C2: 1 };
+assert.equal(applyCommand(state, attackEnemy).ok, false);
+place(state);
+const manualRelay = target(select(state));
+const automaticRelay = step(state, attackEnemy);
+assert.deepEqual(automaticRelay.pendingAttack, manualRelay.pendingAttack);
+assert.equal(automaticRelay.pendingAttack?.fyrePoints, 3);
+state.elevations = {};
+assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack, undefined);
+
+state = setup();
+Object.assign(state, { arenaId: 'trench', elevations: { D3: 1, C3: 1 } });
+state.players.P1.position = cell('D3'); state.players.P2.position = cell('B3');
+assert.equal(applyCommand(state, attackEnemy).ok, false, 'Protected low ground blocks the direct attack.');
+place(state, 'C3');
+assert.deepEqual(step(state, attackEnemy).pendingAttack?.lensAttack?.position, cell('C3'));
 
 // Both relay legs require LOS; only the outgoing leg determines second-target legality.
 for (const label of ['D1', 'E3', 'C3', 'B4']) {
@@ -189,16 +287,26 @@ state = select((() => { const value = setup(); place(value); return value; })())
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const handler = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'onBoardClick')!;
+const targetPicker = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'lensTargetFromHits')!;
 const commands: GameCommand[] = [];
-const click = runInNewContext(ts.transpileModule(handler.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nonBoardClick;', {
+let hits: { object: { userData: { playerId?: string; cell?: ReturnType<typeof cell> } } }[] = [
+  { object: { userData: { playerId: 'P1' } } },
+  { object: { userData: { cell: state.players.P2.position } } },
+];
+const click = runInNewContext(ts.transpileModule([targetPicker, handler].map(node => node.getText(parsed)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nonBoardClick;', {
   gameState: state, suppressTouchBoardSelection: false, suppressNextBoardClick: false, pendingObjectAttackConfirmation: null,
   interactionPlayer: () => 'P1', hasPendingPerkChoice: () => false,
-  boardHitsAt: () => [{ object: { userData: { playerId: 'P2', cell: cell('E2') } } }],
-  hitUserData: (hit: any, name: string) => hit.object.userData[name], lensAttackTargets,
+  boardHitsAt: () => hits,
+  hitUserData: (hit: any, name: string) => hit.object.userData[name], lensAttackTargets, cellLabel,
   selection: { getSnapshot: () => ({ context: { selection: { kind: 'none' } } }) }, canLocalAct: () => true,
   dispatch: (command: GameCommand) => commands.push(command),
 });
 click({ button: 0 }); assert.equal(commands[0].type, 'lens-target'); assert.equal((commands[0] as any).targetId, 'P2');
+hits = [
+  { object: { userData: { playerId: 'P1' } } },
+  { object: { userData: { playerId: 'P2' } } },
+];
+click({ button: 0 }); assert.deepEqual({ ...commands[1] }, { ...commands[0] });
 
 const model = createLens(); const bounds = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
 for (const direction of [{ x: 2, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 1, y: 2 }, { x: -2, y: -1 }]) {
@@ -210,6 +318,59 @@ for (const direction of [{ x: 2, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 
 orientLens(model); assert.equal(model.rotation.y, 0);
 assert.ok(model.getObjectByName('LensGlass')); assert.ok(model.getObjectByName('LensGoldRim')); assert.ok(model.getObjectByName('LensHitArea'));
 assert.ok(bounds.x <= 1.2 && bounds.y <= 1.5 && bounds.z <= .8);
-const geometry = (model.getObjectByName('LensGlass') as THREE.Mesh).geometry; let disposed = false;
-geometry.addEventListener('dispose', () => disposed = true); disposeLens(model); assert.ok(disposed);
-console.log('Lens checks passed: singleton summoning, Box interactions, selection/cancellation/destruction, confirmed FP rules, extended character combat/LOS, Pyrodash Lens reset/redirection, production targeting and model lifecycle.');
+const glass = model.getObjectByName('LensGlass') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+assert.ok(glass.material.transparent && glass.material.opacity < 1, 'Keep the glass see-through');
+assert.equal(glass.material.transmission, 0, 'Summoning the Lens must not trigger the full-arena transmission pass');
+// Exercise the actual Three.js transforms without rendering a frame.
+const center = glass.position.clone();
+const muzzle = center.clone().add(new THREE.Vector3(-2, 0, 0));
+const secondCenter = center.clone().add(new THREE.Vector3(0, 0, 2));
+const victim = secondCenter.clone().add(new THREE.Vector3(2, 0, 0));
+const points = [center, secondCenter, victim];
+const beam = new FyrebanksFireBeam();
+beam.start(0, () => muzzle, points);
+for (const [index, endpoint] of points.entries()) {
+  const segment = beam.group.children[index];
+  assert.ok(segment.localToWorld(new THREE.Vector3(0, 1, 0)).distanceTo(endpoint) < 1e-8);
+}
+const claws = new DragonClawsFire();
+claws.start(points);
+claws.charge(0, 1, Array.from({ length: 6 }, () => muzzle.clone()));
+let impacts = 0;
+claws.release(0, () => impacts++);
+const fireball = claws.group.children.at(-1)!;
+for (const [index, point] of points.entries()) {
+  claws.update(280 * (index + 1) / 3);
+  assert.ok(fireball.position.distanceTo(point) < 1e-8);
+  assert.equal(impacts, index === 2 ? 1 : 0);
+}
+claws.update(400);
+assert.equal(impacts, 1);
+const nextLens = createLens();
+const nextGlass = nextLens.getObjectByName('LensGlass') as THREE.Mesh;
+const ownedLenses = [createLens('#5e54ff'), createLens('#d11f4f')];
+const stripes = ownedLenses.map(lens => lens.getObjectByName('LensOwnerStripe') as THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>);
+assert.deepEqual(stripes.map(stripe => stripe.material.color.getHexString()), ['5e54ff', 'd11f4f']);
+assert.ok(stripes.every(stripe => stripe.visible && stripe.geometry.parameters.height < .04));
+assert.equal(stripes[0].geometry, stripes[1].geometry);
+assert.equal(nextLens.getObjectByName('LensOwnerStripe')?.visible, false);
+let stripeDisposals = 0;
+for (const stripe of stripes) stripe.material.addEventListener('dispose', () => stripeDisposals++);
+ownedLenses.forEach(disposeLens);
+assert.equal(stripeDisposals, 2);
+assert.equal(nextGlass.geometry, glass.geometry, 'Summons reuse the geometry from the hidden warmup draw');
+assert.equal(nextGlass.material, glass.material, 'Summons reuse the warmed material and its programs');
+glass.visible = false;
+assert.equal(nextGlass.visible, true, 'Shattering a Lens must not hide a later summon');
+let sharedDisposals = 0;
+glass.geometry.addEventListener('dispose', () => sharedDisposals++);
+glass.material.addEventListener('dispose', () => sharedDisposals++);
+const shard = new THREE.Mesh(new THREE.ConeGeometry(.2, .45, 3), new THREE.MeshStandardMaterial());
+let shardDisposals = 0;
+shard.geometry.addEventListener('dispose', () => shardDisposals++);
+shard.material.addEventListener('dispose', () => shardDisposals++);
+model.add(shard);
+disposeLens(model);
+assert.equal(sharedDisposals, 0);
+assert.equal(shardDisposals, 2, 'The Lens still releases its own destruction fragments');
+console.log('Lens checks passed: summoning limits by owner, Box interactions, selection/cancellation/destruction, confirmed FP rules, extended character combat/LOS, Pyrodash Lens reset/redirection, production targeting and model lifecycle.');

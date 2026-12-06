@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardDefinition, createHotseatTestState, effectiveMoveRange, isBurningCard, isBurningSquare, modifySquare, movementCost, summonLens, type GameCommand, type GameState } from '../shared/game.ts';
+import { FYREBANKS_DASH_STEP_MS, FYREBANKS_SHOVED_MS, FYREBANKS_SHOVED_WINDUP_MS, fyrebanksLandingMovementElapsed, fyrebanksShovedDelay } from '../shared/fyrebanks-dash.ts';
+import { applyCommand, cardDefinition, createHotseatTestState, effectiveMoveRange, isBurningCard, isBurningSquare, isFyrebanksPiloting, modifySquare, movementCost, summonLens, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (x: number, y = 1) => ({ x, y });
 function setup(): GameState {
@@ -50,9 +51,13 @@ for (const level of [1, 2, 3] as const) {
   assert.equal(state.players.P1.pyroCharges, 1); assert.equal(state.players.P1.fyrestarter?.ignorePenalties, true);
   assert.ok(!state.players.P1.discard.some((card) => card.cardId === 'burning'));
   assert.ok(state.players.P1.removedDeck?.some((card) => card.cardId === 'burning'));
-  state = move(state, 5); assert.equal(state.activePlayerId, 'P1'); assert.equal(state.phase, 'active');
-  assert.equal(state.players.P1.movementRemaining, 0); assert.equal(state.players.P1.fyrestarter, undefined, 'Exhaustion finishes this Dash without ending the turn.');
+  state = move(state, 5); assert.equal(state.activePlayerId, 'P1'); assert.equal(state.phase, 'finishing-fyrebanks-dash');
+  assert.equal(state.fyrebanksShovedDelayMs, 2 * FYREBANKS_DASH_STEP_MS);
+  assert.equal(state.players.P1.movementRemaining, 0); assert.equal(state.players.P1.fyrestarter, undefined);
+  assert.equal(state.players.P1.visualMovement?.fyrebanksDash, true);
   assert.equal(fireCount(state), level === 3 ? 3 : 0);
+  state = step(state, { type: 'finish-fyrebanks-dash', playerId: 'P1' });
+  assert.equal(state.activePlayerId, 'P2');
 }
 
 // Manual Card payment, cancellation, no free Dash/bonus and unchanged normal finishing Dash.
@@ -61,9 +66,34 @@ assert.equal(applyCommand(state, { type: 'discard-card', playerId: 'P1', cardIns
 state = step(state, { type: 'cancel-dash', playerId: 'P1' }); assert.equal(state.phase, 'active'); assert.equal(state.players.P1.fyrestarter, undefined);
 state = choose(use(setup(), 1), true); state = step(state, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'cost' });
 assert.equal(state.players.P1.movementRemaining, 2); assert.equal(state.players.P1.fyrestarter?.ignorePenalties, undefined);
+let earlyEnd = step(state, { type: 'end-turn', playerId: 'P1' });
+assert.equal(earlyEnd.phase, 'finishing-fyrebanks-dash'); assert.equal(earlyEnd.fyrebanksShovedDelayMs, 0);
+assert.equal(applyCommand(earlyEnd, { type: 'end-turn', playerId: 'P1' }).ok, false);
+assert.equal(applyCommand(earlyEnd, { type: 'finish-fyrebanks-dash', playerId: 'P2' }).ok, false);
+earlyEnd = step(earlyEnd, { type: 'finish-fyrebanks-dash', playerId: 'P1' });
+assert.equal(earlyEnd.activePlayerId, 'P2');
 state = step(state, { type: 'cancel-dash', playerId: 'P1' }); assert.equal(state.players.P1.movementRemaining, 0); assert.ok(state.players.P1.hand.some((card) => card.instanceId === 'cost'));
 state = setup(); state.players.P1.hand = [{ instanceId: 'perk', cardId: 'fyrestarter' }]; state = use(state, 1);
 assert.equal(applyCommand(state, { type: 'fyrestarter-dash', playerId: 'P1', use: true }).ok, false); state = choose(state, false);
+
+// Ordinary Dash is spent for the turn once Fyrestarter Dash is used.
+const ordinaryDash = { type: 'dash', playerId: 'P1' } as const;
+state = setup(); state.players.P1.freeMoveUsed = true;
+const offer = use(state, 1);
+assert.ok(applyCommand(choose(offer, false), ordinaryDash).ok, 'Skipping Fyrestarter Dash keeps ordinary Dash available.');
+state = step(choose(offer, true), { type: 'discard-card', playerId: 'P1', cardInstanceId: 'cost' });
+assert.equal(applyCommand(state, ordinaryDash).ok, false, 'Ordinary Dash cannot interrupt Fyrestarter Dash.');
+const refunded = step(state, { type: 'cancel-dash', playerId: 'P1' });
+assert.ok(applyCommand(refunded, ordinaryDash).ok, 'Refunding the cost before moving keeps ordinary Dash available.');
+state = choose(move(state, 3), false);
+assert.equal(state.players.P1.fyrestarterDashUsedThisTurn, true);
+assert.equal(applyCommand(state, ordinaryDash).ok, false, 'Ending Fyrestarter Dash early still spends ordinary Dash.');
+state = step(state, { type: 'end-turn', playerId: 'P1' });
+state = step(state, { type: 'end-turn', playerId: 'P2' });
+assert.equal(state.activePlayerId, 'P1');
+assert.equal(state.players.P1.fyrestarterDashUsedThisTurn, undefined);
+state.players.P1.freeMoveUsed = true;
+assert.ok(applyCommand(state, ordinaryDash).ok, 'Ordinary Dash is available again next turn.');
 
 // This Perk always waits for explicit consent and gives manual route control,
 // including zero/missing Charges and a blocked Trait. Bonus MOV keeps its gate.
@@ -84,7 +114,7 @@ for (const level of [1, 2, 3] as const) for (const charges of [undefined, 0, 1, 
   assert.equal(state.players.P1.movementRemaining, movement); assert.equal(state.players.P1.pyroCharges, charges);
   assert.equal(state.players.P1.hp, level >= 2 || !blocked && (charges ?? 0) > 0 ? 10 : 9);
   assert.ok(state.players.P1.removedDeck?.some(card => card.cardId === 'burning'));
-  state = move(state, 4); assert.deepEqual(state.players.P1.position, cell(4)); assert.equal(state.activePlayerId, 'P1');
+  state = move(state, 3); assert.deepEqual(state.players.P1.position, cell(3)); assert.equal(state.activePlayerId, 'P1');
   state = step(state, { type: 'cancel-movement', playerId: 'P1' });
   assert.deepEqual(state.players.P1.position, cell(2)); assert.equal(state.players.P1.movementRemaining, movement);
   assert.ok(!state.players.P1.hand.some(card => card.cardId === 'burning'), 'Movement undo never refunds Burning payment.');
@@ -112,11 +142,15 @@ assert.equal(applyCommand(state, { type: 'move', playerId: 'P1', to: cell(4, 2) 
 
 // Saved MOV survives, leftover Dash MOV does not; attacking ends immunity before combat.
 state = setup(); state.players.P1.movementRemaining = 2; ignite(state); state = choose(use(state, 1), true);
+assert.equal(state.players.P1.movementRemaining, 5, '2 unspent MOV + 2 from Dash + 1 from absorbed Burning.');
+assert.ok(state.log.some(line => line.includes('2 unspent + 2 for Dash = 4')));
+assert.ok(state.log.some(line => line.includes('4 before the bonus + 1 for Burning = 5')));
 state = move(state, 3); state.players.P2.position = cell(4);
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
 assert.equal(state.phase, 'defending'); assert.equal(state.players.P1.fyrestarter, undefined); assert.equal(state.players.P1.movementRemaining, 2);
 state = setup(); ignite(state); state = choose(use(state, 1), true);
 state = step(state, { type: 'free-move', playerId: 'P1' }); assert.equal(state.players.P1.fyrestarter, undefined); assert.equal(state.players.P1.movementRemaining, 2);
+assert.equal(applyCommand(state, ordinaryDash).ok, false, 'Free Move cannot unlock ordinary Dash after interrupting Fyrestarter Dash.');
 
 // Invalid Actions and cancelled Lens targeting preserve the active Dash exactly.
 state = setup(); ignite(state); state = choose(use(state, 1), true);
@@ -177,4 +211,33 @@ callbacks.get('#fyrestarterSkip')!(); assert.deepEqual(JSON.parse(JSON.stringify
 callbacks.get('#fyrestarterDash')!(); assert.deepEqual(JSON.parse(JSON.stringify(submitted.pop())), { type: 'fyrestarter-dash', playerId: 'P1', use: true });
 context.canLocalAct = () => false; callbacks.clear(); context.renderFlurryModal();
 assert.equal(callbacks.size, 0); assert.equal(modal.innerHTML, '', 'Other seats cannot accept the offer.');
+
+const updateDash = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'updateFyrebanksDash');
+assert.ok(updateDash);
+const samples: string[] = [];
+const fire = { emit: () => samples.push('fire'), extinguish: () => samples.push('smoke'), stop() {} };
+const presentation: { fire: typeof fire; landing?: { shovedAt: number; finished: boolean } } = { fire };
+const actor = { userData: { fyrebanksAnimation: { updateDash: (_delta: number, elapsed?: number) => samples.push(elapsed === undefined ? 'pilot' : 'shoved') } } };
+const playback = runInNewContext(ts.transpile(`${updateDash.getText(parsed)}\nupdateFyrebanksDash;`), {
+  get gameState() { return state; },
+  fyrebanksDashVisuals: new Map([['P1', presentation]]), isFyrebanksPiloting, FYREBANKS_SHOVED_MS,
+}) as (id: string, group: typeof actor, time: number, delta: number) => boolean;
+state = setup(); ignite(state); state = choose(use(state, 1), true);
+assert.ok(playback('P1', actor, 0, .016), 'Pilot takes precedence immediately after payment.');
+state = move(state, 3);
+assert.ok(playback('P1', actor, 120, .016), 'A partial move keeps Pilot and fire active.');
+state = move(state, 5);
+const shovedAt = 360 + state.fyrebanksShovedDelayMs!;
+presentation.landing = { shovedAt, finished: false };
+assert.ok(playback('P1', actor, shovedAt - 1, .016), 'Pilot stays active before the final route segment.');
+assert.ok(playback('P1', actor, shovedAt, .016), 'Shoved takes over on the penultimate square.');
+assert.equal(playback('P1', actor, shovedAt + FYREBANKS_SHOVED_MS + 1, .016), false, 'Idle resumes at the end of landing.');
+assert.deepEqual(samples, ['pilot', 'fire', 'pilot', 'fire', 'pilot', 'fire', 'shoved', 'fire', 'shoved', 'smoke']);
+for (const squares of [1, 3]) {
+  const approach = fyrebanksShovedDelay(squares);
+  const finalStepStartsAt = approach + FYREBANKS_SHOVED_WINDUP_MS;
+  assert.equal(fyrebanksLandingMovementElapsed(approach, squares), (squares - 1) * FYREBANKS_DASH_STEP_MS);
+  assert.equal(fyrebanksLandingMovementElapsed(finalStepStartsAt, squares), approach, 'The last step waits on the penultimate square during the opening of Shoved.');
+  assert.equal(fyrebanksLandingMovementElapsed(finalStepStartsAt + FYREBANKS_DASH_STEP_MS, squares), squares * FYREBANKS_DASH_STEP_MS);
+}
 console.log('Fyrestarter checks passed: explicit rules/UI opt-in, all levels/Charges/blocked-Trait manual routes, post-discharge control, costs/bonus gates, movement immunity, interruption, trail cap, protection/expiry, cancellation and undo.');

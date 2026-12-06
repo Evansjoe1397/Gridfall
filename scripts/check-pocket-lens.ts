@@ -29,6 +29,7 @@ function fight(state: GameState, defense: CardTypeId = 'defend-1', heated = fals
 }
 const acknowledge = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 const lenses = (state: GameState) => state.objects.filter((object) => object.kind === 'lens');
+const pocketCasts = (state: GameState) => state.spellProjectiles.filter(event => event.style === 'pocket-lens');
 const held = (state: GameState) => state.players.P1.hand.some((card) => card.instanceId === 'attack');
 const burning = (state: GameState, id: 'P1' | 'P2' = 'P2') => state.players[id].hand.filter((card) => card.cardId === 'burning').length;
 const object = (id: string, at: string, kind: 'wooden-box' | 'wall-pillar' = 'wooden-box') => ({ id, name: id, kind, position: cell(at), hp: 1, maxHp: 1 });
@@ -36,33 +37,50 @@ const card = cardDefinition({ instanceId: '', cardId: 'pocket-lens' });
 assert.equal(card.name, 'Pocket Lens'); assert.equal(card.kind, 'attack'); assert.equal(card.value, 2);
 for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks').players)) assert.equal([...player.hand, ...player.deck].some((card) => card.cardId === 'pocket-lens'), false, 'pocket-lens is outside the base starting pool.');
 for (const stack of [false, true]) {
-  // Both creation Cards share one global Lens, including across owners.
+  // Both Cards count toward the same limit for their owner.
   let sequence = setup(stack);
   sequence.players.P1.hand.push({ instanceId: 'summon-first', cardId: 'lens' });
   sequence = step(sequence, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'summon-first', destination: 'direct' });
   sequence = step(sequence, { type: 'lens-square', playerId: 'P1', to: cell('C3') });
   const summonedId = lenses(sequence)[0].id;
   sequence = acknowledge(fight(sequence));
-  assert.equal(lenses(sequence).length, 1); assert.notEqual(lenses(sequence)[0].id, summonedId);
-  assert.deepEqual(lenses(sequence)[0].position, cell('D4'), 'Pocket Lens replaces a Lens created by Summon Lens.');
-  const pocketId = lenses(sequence)[0].id;
+  assert.equal(lenses(sequence).length, 2); assert.equal(lenses(sequence)[0].id, summonedId);
+  assert.deepEqual(lenses(sequence)[1].position, cell('D4'), 'Pocket Lens coexists with the first Summon Lens.');
+  const pocketId = lenses(sequence)[1].id;
   sequence = step(sequence, { type: 'end-turn', playerId: 'P1' });
+  assert.ok(summonLens(sequence, 'P2', cell('G7')));
+  assert.ok(summonLens(sequence, 'P2', cell('H7')));
+  const secondEnemyLens = lenses(sequence)[3].id;
   sequence.players.P2.hand.push({ instanceId: 'summon-second', cardId: 'lens' });
   sequence = step(sequence, { type: 'play-perk', playerId: 'P2', cardInstanceId: 'summon-second', destination: 'direct' });
   sequence = step(sequence, { type: 'lens-square', playerId: 'P2', to: cell('F4') });
-  assert.equal(lenses(sequence).length, 1); assert.notEqual(lenses(sequence)[0].id, pocketId);
-  assert.equal(lenses(sequence)[0].ownerId, 'P2'); assert.deepEqual(lenses(sequence)[0].position, cell('F4'), 'Enemy Summon Lens replaces the Pocket Lens too.');
+  assert.equal(lenses(sequence).length, 4);
+  assert.deepEqual(lenses(sequence).slice(0, 3).map((lens) => lens.id), [summonedId, pocketId, secondEnemyLens]);
+  assert.equal(lenses(sequence)[3].ownerId, 'P2');
+  assert.deepEqual(lenses(sequence)[3].position, cell('F4'), 'Enemy Summon Lens replaces only that player’s oldest Lens.');
   for (const [range, target, landing] of [[2, 'F4', 'C4'], [2, 'E4', 'B4'], [3, 'E4', 'A4']] as const) {
     let state = setup(stack); state.players.P1.attackRange = range; state.players.P2.position = cell(target); state.players.P1.movementRemaining = 5;
     assert.ok(summonLens(state, 'P1', cell('H7'))); const oldLens = lenses(state)[0].id;
+    assert.ok(summonLens(state, 'P1', cell('G7'))); const retainedLens = lenses(state)[1].id;
+    assert.ok(summonLens(state, 'P2', cell('F7'))); const enemyLens = lenses(state)[2].id;
     state = fight(state); assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(lenses(state)[0].id, oldLens);
+    assert.equal(pocketCasts(state).length, 0, 'Wait for combat confirmation.');
     state = acknowledge(state);
     assert.deepEqual(state.players.P1.position, cell(landing)); assert.equal(state.players.P1.movementRemaining, 5);
-    assert.equal(lenses(state).length, 1); assert.deepEqual(lenses(state)[0].position, cell('D4')); assert.notEqual(lenses(state)[0].id, oldLens);
+    const newLens = lenses(state)[2];
+    assert.deepEqual(newLens.lensFacing, { x: 1, y: 0 }, 'The glass faces the attack along the recoil axis.');
+    assert.equal(lenses(state).length, 3); assert.deepEqual(newLens.position, cell('D4'));
+    assert.deepEqual(lenses(state).slice(0, 2).map((lens) => lens.id), [retainedLens, enemyLens]);
+    assert.notEqual(newLens.id, oldLens);
     assert.equal(held(state), false); assert.equal(burning(state), 1);
     assert.equal(state.players.P1.visualMovement?.sourceCardId, 'pocket-lens');
+    assert.deepEqual(pocketCasts(state).map(event => event.targetId), [newLens.id]);
+    assert.equal(state.players.P1.visualMovement?.triggerAnimationId, pocketCasts(state)[0].id);
+    assert.equal(state.objectPushAnimations.find(event => event.objectId === oldLens)?.triggerAnimationId, pocketCasts(state)[0].id);
     assert.equal(state.players.P1.actionsRemaining, 1);
   }
+}
+for (const stack of [false, true]) {
   for (const defense of ['counterflame', 'not-a-shinobi'] as const) {
     let state = acknowledge(fight(setup(stack), defense));
     assert.ok(held(state), `${defense}: tie/loss returns the used instance.`); assert.equal(burning(state), 0);
@@ -70,9 +88,11 @@ for (const stack of [false, true]) {
   }
   let state = acknowledge(fight(setup(stack), 'block'));
   assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(lenses(state).length, 0); assert.equal(held(state), false); assert.equal(burning(state), 0);
+  assert.equal(pocketCasts(state).length, 0, 'Block cancels the cast presentation.');
   state = setup(stack); state.players.P1.traitBlocked = true; assert.ok(summonLens(state, 'P1', cell('H7')));
   const oldId = lenses(state)[0].id; state = acknowledge(fight(state));
-  assert.deepEqual(state.players.P1.position, cell('D4')); assert.notEqual(lenses(state)[0].id, oldId, 'Zero FP uses the common adjacent fallback.'); assert.deepEqual(lenses(state)[0].position, cell('D3')); assert.equal(burning(state), 1);
+  assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(lenses(state)[0].id, oldId);
+  assert.deepEqual(lenses(state)[1].position, cell('D3'), 'Zero FP uses the common adjacent fallback.'); assert.equal(burning(state), 1);
   state = setup(stack); state.objects.push(object('Column', 'C4', 'wall-pillar')); const hp = state.players.P1.hp;
   state = acknowledge(fight(state)); assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(state.players.P1.hp, hp); assert.deepEqual(lenses(state)[0].position, cell('D3'));
   state = setup(stack); state.players.P1.attackRange = 3; state.objects.push(object('Box', 'C4'));
@@ -82,18 +102,21 @@ for (const stack of [false, true]) {
   for (const existing of [false, true]) {
     state = setup(stack); state.objects.push(object('Retreat Column', 'C4', 'wall-pillar'));
     for (const label of ['D3', 'D5', 'E3', 'E5']) state.objects.push(object(`Block ${label}`, label));
-    if (existing) assert.ok(summonLens(state, 'P1', cell('H7')));
-    const previous = lenses(state)[0]?.id;
+    if (existing) {
+      assert.ok(summonLens(state, 'P1', cell('H7')));
+      assert.ok(summonLens(state, 'P1', cell('G7')));
+    }
+    const previous = lenses(state).map((lens) => lens.id);
     state = acknowledge(fight(state));
-    assert.equal(lenses(state).length, existing ? 1 : 0, 'No common vacant Square means no new Lens.');
-    assert.equal(lenses(state)[0]?.id, previous, 'Failed fallback preserves the existing singleton.');
+    assert.deepEqual(lenses(state).map((lens) => lens.id), previous, 'Failed placement preserves all existing Lenses.');
+    assert.equal(pocketCasts(state).length, 0, 'Failed placement never starts an animation.');
   }
   state = setup(stack); state.players.P2.position = cell('F4'); state.objects.push(object('Retreat Column', 'C4', 'wall-pillar'));
   state = acknowledge(fight(state)); assert.deepEqual(lenses(state)[0].position, cell('E4'), 'Prefer the nearest orthogonal common Square.');
   state = setup(stack); state.players.P2.position = cell('F4'); state.objects.push(object('Retreat Column', 'C4', 'wall-pillar'));
   assert.ok(summonLens(state, 'P1', cell('E4'))); const occupyingLens = lenses(state)[0].id;
-  state = acknowledge(fight(state)); assert.equal(lenses(state).length, 1); assert.notEqual(lenses(state)[0].id, occupyingLens);
-  assert.deepEqual(lenses(state)[0].position, cell('E3'), 'Occupied nearest candidates are skipped before replacing the old Lens.');
+  state = acknowledge(fight(state)); assert.equal(lenses(state).length, 2); assert.equal(lenses(state)[0].id, occupyingLens);
+  assert.deepEqual(lenses(state)[1].position, cell('E3'), 'Occupied nearest candidates are skipped.');
   state = setup(stack); state.players.P2.position = cell('E5'); state.objects.push(object('Diagonal Column', 'C3', 'wall-pillar'));
   state = acknowledge(fight(state)); assert.deepEqual(lenses(state)[0].position, cell('D5'), 'Diagonal targets also require adjacency to both bodies.');
   state = setup(stack); state.objects.push(object('Partial Retreat Column', 'B4', 'wall-pillar'));
@@ -113,11 +136,11 @@ for (const stack of [false, true]) {
   state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: lenses(state)[0].id });
   state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
   state = acknowledge(fight(state, 'defend-1', false, true));
-  assert.deepEqual(state.players.P1.position, cell('A4'), 'Magnified Attack retreats opposite the incoming Lens leg.'); assert.equal(lenses(state).length, 1); assert.deepEqual(lenses(state)[0].position, cell('D4'));
+  assert.deepEqual(state.players.P1.position, cell('A4'), 'Magnified Attack retreats opposite the incoming Lens leg.'); assert.equal(lenses(state).length, 2); assert.deepEqual(lenses(state)[1].position, cell('D4'));
   state = acknowledge(fight(setup(stack), 'fire-shield'));
   assert.equal(burning(state), 1); assert.equal(burning(state, 'P1'), 1, 'Pocket Lens Burning precedes Fire Shield retaliation.');
   state = setup(stack); assert.ok(modifySquare(state, cell('C4'), 'patch-of-flames'));
-  state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 2); assert.equal(state.players.P1.pyroCharges, 0, 'Retreat crosses terrain fire without gaining Charges.');
+  state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 1, 'Forced retreat pays Burning once on leaving the Patch.'); assert.equal(state.players.P1.pyroCharges, 0);
   state = setup(stack); state.players.P1.hp = 1; state.players.P2.flameWard = { level: 2, triggered: false };
   state = acknowledge(fight(state)); assert.equal(state.players.P1.hp, 0); assert.deepEqual(state.players.P1.position, cell('C4'));
   assert.equal(lenses(state).length, 0); assert.equal(burning(state), 0, 'A lethal Ward stops the retreat and remaining effects.');
@@ -129,6 +152,8 @@ for (const stack of [false, true]) {
 let state = setup(); state.players.P2.position = cell('H8'); state.objects.push(object('Target Box', 'E4'));
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'Target Box' });
 assert.deepEqual(state.players.P1.position, cell('B4')); assert.equal(lenses(state).length, 1); assert.deepEqual(lenses(state)[0].position, cell('D4')); assert.equal(held(state), false);
+assert.deepEqual(pocketCasts(state).map(event => event.targetId), [lenses(state)[0].id], 'Object Attacks use the same presentation cue.');
 state = acknowledge(fight(setup(), 'defend-1', true));
 assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(lenses(state).length, 0); assert.equal(burning(state), 0, 'Heated Debate cancels all after-combat effects.');
+assert.equal(pocketCasts(state).length, 0);
 console.log('Pocket Lens checks passed: captured FP, wins/ties/losses, return identity, cancellation, Lens replacement/magnification, blocked origins, momentum transfer, character/Object Slides, Object Attacks and Fire Shield timing.');

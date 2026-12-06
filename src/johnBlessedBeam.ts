@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 export const JOHN_BEAM_HOLD_MS = 420;
 export const JOHN_BEAM_FADE_MS = 140;
+const SPARK_COUNT = 18;
 
 export function johnBeamTravelMs(distance: number): number {
   return Math.min(360, Math.max(120, distance / 22 * 1000));
@@ -25,7 +26,8 @@ export class JohnBlessedBeam {
   private readonly halo = new THREE.Group();
   private readonly impact = new THREE.Group();
   private readonly beams: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[] = [];
-  private readonly sparks: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly sparks: THREE.InstancedMesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>[];
+  private readonly sparkTransform = new THREE.Object3D();
   private readonly materials: Array<{ material: THREE.MeshBasicMaterial; opacity: number }> = [];
   private readonly sourceLight = new THREE.PointLight(0xffdc87, 2.8, 2.5, 2);
   private readonly impactLight = new THREE.PointLight(0xffefb8, 0, 3, 2);
@@ -68,10 +70,14 @@ export class JohnBlessedBeam {
       this.group.add(beam);
     }
     const sparkGeometry = new THREE.SphereGeometry(0.022, 6, 4);
-    for (let i = 0; i < 18; i++) {
-      const spark = new THREE.Mesh(sparkGeometry, i % 3 ? gold : ivory);
-      this.sparks.push(spark);
-      this.group.add(spark);
+    this.sparks = [
+      new THREE.InstancedMesh(sparkGeometry, ivory, SPARK_COUNT / 3),
+      new THREE.InstancedMesh(sparkGeometry, gold, SPARK_COUNT * 2 / 3),
+    ];
+    for (const batch of this.sparks) {
+      batch.frustumCulled = false;
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(batch);
     }
     this.impact.add(
       new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 8, 40), ivory),
@@ -112,13 +118,20 @@ export class JohnBlessedBeam {
       const pulse = 1 + Math.sin(elapsed * 0.033 + i) * 0.14;
       beam.scale.set(pulse, length, pulse);
     }
-    for (let i = 0; i < this.sparks.length; i++) {
-      const spark = this.sparks[i];
-      const progress = (i / this.sparks.length + elapsed * 0.0013) % 1;
-      const angle = i * 2.4 + elapsed * 0.007;
-      spark.position.set(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, length * progress).applyQuaternion(this.rotation).add(origin);
-      spark.scale.setScalar(0.65 + Math.sin(progress * Math.PI) * 0.75);
-      spark.visible = length > 0.01;
+    for (const [color, batch] of this.sparks.entries()) {
+      batch.visible = length > 0.01;
+      if (!batch.visible) continue;
+      for (let index = 0; index < batch.count; index++) {
+        const i = color === 0 ? index * 3 : index + Math.floor(index / 2) + 1;
+        const progress = (i / SPARK_COUNT + elapsed * 0.0013) % 1;
+        const angle = i * 2.4 + elapsed * 0.007;
+        const spark = this.sparkTransform;
+        spark.position.set(Math.cos(angle) * 0.075, Math.sin(angle) * 0.075, length * progress).applyQuaternion(this.rotation).add(origin);
+        spark.scale.setScalar(0.65 + Math.sin(progress * Math.PI) * 0.75);
+        spark.updateMatrix();
+        batch.setMatrixAt(index, spark.matrix);
+      }
+      batch.instanceMatrix.needsUpdate = true;
     }
     this.impact.visible = phase.arrived;
     this.impact.position.copy(target);
@@ -141,6 +154,7 @@ export class JohnBlessedBeam {
     const geometries = new Set<THREE.BufferGeometry>();
     this.group.traverse((object) => { if (object instanceof THREE.Mesh) geometries.add(object.geometry); });
     geometries.forEach((geometry) => geometry.dispose());
+    this.sparks.forEach((batch) => batch.dispose());
     this.materials.forEach(({ material }) => material.dispose());
   }
 

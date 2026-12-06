@@ -1,13 +1,16 @@
 import * as THREE from 'three';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { loadGameModel, trackGameAssetPreparation } from './game-assets.ts';
+import { FyrebanksAnimation, FYREBANKS_SCALE, type FyrebanksMotion } from './fyrebanksAnimation.ts';
 
-type Pose = 'idle' | 'attack' | 'defend';
+type Pose = 'idle' | 'attack' | 'defend' | 'playing';
 type FyreRig = { leftArm: THREE.Group; rightArm: THREE.Group; lens: THREE.MeshStandardMaterial };
 
 /** Procedural red-robed Fire Mage, facing negative Z like the other custom rigs. */
 export function createFyrebanks(): THREE.Group {
   const root = new THREE.Group();
-  root.userData.facingSide = 'negative-z';
-  root.userData.characterModelLoadSettled = true;
+  root.userData.facingSide = 'positive-z';
+  root.userData.characterModelLoadSettled = false;
   root.userData.deathAnimationAvailable = false;
   const body = new THREE.Group(); body.name = 'FyrebanksBody'; root.add(body);
   const robe = new THREE.MeshStandardMaterial({ color: 0xa51f29, roughness: .8 });
@@ -52,10 +55,57 @@ export function createFyrebanks(): THREE.Group {
     arms.push(arm);
   }
   root.userData.fyreRig = { leftArm: arms[0], rightArm: arms[1], lens } satisfies FyreRig;
+  const muzzle = new THREE.Object3D();
+  muzzle.name = 'FyreFallbackMuzzle';
+  muzzle.position.set(.14, -.74, 0);
+  arms[1].add(muzzle);
+  body.rotation.y = Math.PI;
+  void trackGameAssetPreparation(attachModel(root, body));
   return root;
 }
 
-export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose): void {
+async function attachModel(root: THREE.Group, body: THREE.Group) {
+  try {
+    const [asset, block, immolate, pilot, shoved] = await Promise.all([
+      loadGameModel('models/crimson-archmage.glb'),
+      loadGameModel('models/fyrebanks-block.glb'),
+      loadGameModel('models/fyrebanks-cast-2.glb'),
+      loadGameModel('models/fyrebanks-pilot.glb'),
+      loadGameModel('models/fyrebanks-shoved.glb'),
+    ]);
+    const model = clone(asset.scene);
+    model.scale.setScalar(FYREBANKS_SCALE);
+    model.traverse(part => {
+      if (part instanceof THREE.Mesh) part.castShadow = true;
+    });
+    const animation = new FyrebanksAnimation(model, [...asset.animations, ...block.animations, ...immolate.animations, ...pilot.animations, ...shoved.animations]);
+    const materials = new Set<THREE.Material>();
+    body.traverse(part => {
+      if (!(part instanceof THREE.Mesh)) return;
+      part.geometry.dispose();
+      materials.add(part.material);
+    });
+    for (const material of materials) material.dispose();
+    body.clear();
+    body.rotation.y = 0;
+    body.add(model);
+    delete root.userData.fyreRig;
+    root.userData.fyrebanksAnimation = animation;
+    root.userData.deathAnimationAvailable = true;
+  } catch (error) {
+    console.warn('Could not attach the Crimson Archmage model', error);
+  } finally {
+    root.userData.characterModelLoadSettled = true;
+  }
+}
+
+export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose, delta = 0, defeated = false, motion?: FyrebanksMotion, holdIdle = false, moving = false): void {
+  const animation = root.userData.fyrebanksAnimation as FyrebanksAnimation | undefined;
+  if (animation) {
+    if (pose === 'playing') animation.updatePreview(delta);
+    else animation.update(delta, defeated, motion, holdIdle, moving || pose !== 'idle');
+    return;
+  }
   const rig = root.userData.fyreRig as FyreRig | undefined;
   if (!rig) return;
   const sway = Math.sin(timeMs * .0024) * .055;

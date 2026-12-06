@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LENS_CENTER_Y } from './lens-model.ts';
 
 /** Replace the authored body with an animated red/blue smoke vortex in transit. */
 export function updatePyrodashVisuals(root: THREE.Group, active: boolean, time: number): void {
@@ -31,10 +32,10 @@ export function updatePyrodashVisuals(root: THREE.Group, active: boolean, time: 
   for (const material of smoke.userData.materials as THREE.ShaderMaterial[]) material.uniforms.time.value = time / 1000;
   smoke.children.forEach((puff, index) => {
     const phase = index * 2.39996 + time * .007 * (index % 2 ? -1 : 1);
-    const height = (index % 6) * .31;
-    const radius = .25 + (index % 3) * .13;
-    puff.position.set(Math.cos(phase) * radius, .35 + height + Math.sin(phase * 1.7) * .12, Math.sin(phase) * radius);
-    puff.scale.set(.44 + .1 * Math.sin(phase), .38 + (index % 4) * .08, .6);
+    const height = ((index % 6) - 2.5) * .09;
+    const radius = .21 - Math.abs(height) * .4;
+    puff.position.set(Math.cos(phase) * radius, LENS_CENTER_Y + height + Math.sin(phase * 1.7) * .025, Math.sin(phase) * radius);
+    puff.scale.set(.21 + .03 * Math.sin(phase), .21, .22);
   });
 }
 

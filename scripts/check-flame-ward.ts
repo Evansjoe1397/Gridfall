@@ -44,6 +44,10 @@ for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 
 
 for (const stack of [false, true]) for (const level of [1, 2, 3] as const) {
   let state = use(setup(stack), level);
+  const castId = state.players.P1.flameWard?.castId;
+  assert.ok(castId);
+  assert.deepEqual(state.spellProjectiles.filter(event => event.style === 'flame-ward-cast').map(event => [event.id, event.casterId]), [[castId, 'P1']]);
+  assert.equal(shots(state).length, 0, 'Activating the ward does not launch a projectile.');
   assert.equal(state.players.P1.actionsRemaining, 1); assert.equal(state.players.P1.perkUsed, true);
   assert.equal(effectiveAttackRange(state, state.players.P1), 2, 'Ward never grants Range on its caster turn.');
   state = enemyTurn(state);
@@ -55,6 +59,7 @@ for (const stack of [false, true]) for (const level of [1, 2, 3] as const) {
   assert.equal(state.players.P1.pyroCharges, 0, 'Firing a Ward does not grant a Charge.');
   assert.equal(state.players.P1.flameWard?.triggered, true); assert.equal(shots(state).length, 1);
   assert.deepEqual(shots(state)[0].to, cell(target)); assert.equal(shots(state)[0].flameWardLevel, level);
+  assert.equal(shots(state)[0].afterProjectileId, castId, 'An early trigger waits for the overhead cast presentation.');
   if (level >= 2) assert.ok(state.objectPushAnimations.some((event) => event.damage?.triggerAnimationId === shots(state)[0].id));
   const cancelled = step(state, { type: 'cancel-movement', playerId: 'P2' });
   assert.equal(burning(cancelled), 0); assert.equal(cancelled.players.P2.hp, hp);
@@ -85,7 +90,8 @@ assert.equal(state.players.P2.hp, enemyHp - 2); assert.equal(burning(state), 1);
 assert.equal(state.spellProjectiles.at(-1)?.style, 'pyro-discharge', 'The expiry Charge uses the standard third-Charge discharge.');
 state = setup(); state.players.P1.pyroCharges = 2;
 state = step(enemyTurn(use(state, 3)), { type: 'end-turn', playerId: 'P2' });
-assert.equal(state.players.P1.pyroCharges, 0); assert.equal(state.spellProjectiles.length, 0, 'Three Charges are spent even without a target.');
+assert.equal(state.players.P1.pyroCharges, 0);
+assert.ok(!state.spellProjectiles.some(event => event.style === 'pyro-discharge'), 'Three Charges are spent even without a target.');
 state = enemyTurn(use(setup(), 3)); state.players.P1.traitBlocked = true;
 state = step(state, { type: 'end-turn', playerId: 'P2' });
 assert.equal(state.players.P1.pyroCharges, 0); assert.equal(state.players.P1.hp, 10);
@@ -164,8 +170,9 @@ assert.deepEqual(state.players.P2.position, cell('F2')); assert.equal(shots(stat
 // Execute the actual HUD composer, including its returned markup.
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
-const fn = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
-const code = ts.transpileModule(fn.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const hudFunctions = parsed.statements.filter(node => ts.isFunctionDeclaration(node)
+  && (node.name?.text === 'playerStatusIcons' || node.name?.text === 'graveChillStatusIcon'));
+const code = ts.transpileModule(hudFunctions.map(node => node.getText(parsed)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const hudState = use(setup(), 3);
 const render = runInNewContext(code + '\nplayerStatusIcons;', { gameState: hudState, burningResistance, isBurningCard, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, displayedStoicShell: (_id: string, shell: boolean) => shell, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value });
 assert.match(render(hudState.players.P1), /flame-ward-charged/);
@@ -184,7 +191,7 @@ updateFlameWardVisuals(root, 3, 1500);
 assert.notEqual(shield.rotation.y, rotation); assert.equal(shield.getObjectByName('FlameWardBlueAura')!.visible, true);
 assert.ok(shield.position.y > 3, 'Shield floats above the wizard hat.');
 let disposed = 0; shield.traverse((part) => { if (part instanceof THREE.Mesh) part.geometry.addEventListener('dispose', () => disposed++); });
-updateFlameWardVisuals(root, 0, 1600); assert.equal(root.children.length, 0); assert.ok(disposed >= 3);
+updateFlameWardVisuals(root, 0, 1600); assert.equal(root.children.length, 0); assert.equal(disposed, 0, 'Removing a ward keeps the shared template geometry available.');
 updateFlameWardVisuals(root, 3, 2000); disposeFlameWardVisuals(root); assert.equal(root.children.length, 0);
 const fire = new FireboltVisual(new THREE.Vector3(0, 3.25, 0), new THREE.Vector3(2, 1.25, 0), 1000, 1, undefined, false, 3);
 const launchShield = fire.group.getObjectByName('FlameWardShield')!;

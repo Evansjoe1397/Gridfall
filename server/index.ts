@@ -10,6 +10,7 @@ import { managementCapabilities, statsManagementRouter } from './stats-managemen
 import { MatchLoading } from './match-loading.ts';
 import { EventLoopProbe } from './event-loop-probe.ts';
 import { RECONNECT_WINDOW_SECONDS } from '../shared/reconnection.ts';
+import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { serveClient } from './serve-client.ts';
 import { botGameHistoryMiddleware } from './bot-game-history.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
@@ -179,6 +180,7 @@ class DuelRoom extends Room {
       reject('Rejected invalid or unauthorized command.');
       return;
     }
+    if (parsed.data.type === 'finish-fyrebanks-dash') return reject('Dash completion is handled by the room.');
     const orkkActionEvent = orkkActionEventForCommand(this.game, parsed.data);
     const wizardActionEvent = wizardActionEventForCommand(this.game, parsed.data);
     const forcePowerActionEvent = forcePowerActionEventForCommand(this.game, parsed.data);
@@ -209,6 +211,22 @@ class DuelRoom extends Room {
       this.broadcast('combat-stack-status', { submittedPlayerIds: combatants.filter((id) => this.combatStackSelections.has(id)) });
     }
     this.broadcastState();
+    const finishing = this.game;
+    if (finishing.phase === 'finishing-fyrebanks-dash') {
+      this.clock.setTimeout(() => {
+        if (this.game !== finishing) return;
+        const command = { type: 'finish-fyrebanks-dash', playerId: finishing.activePlayerId };
+        this.diagnosticCommandEvent = this.diagnostics.record('command.submitted', { command });
+        const result = applyCommand(finishing, command);
+        if (!result.ok) {
+          this.diagnostics.record('command.rejected', { commandEvent: this.diagnosticCommandEvent, error: result.error });
+          return;
+        }
+        this.game = result.state;
+        this.diagnostics.record('command.accepted', { commandEvent: this.diagnosticCommandEvent });
+        this.broadcastState();
+      }, Math.ceil((finishing.fyrebanksShovedDelayMs ?? 0) + FYREBANKS_SHOVED_MS));
+    }
   }
 
   private publishMatchLoading() {

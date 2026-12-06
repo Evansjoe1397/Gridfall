@@ -8,6 +8,10 @@ import { isScenePrewarming, prewarmPointLightVariants, visiblePointLightCount } 
 import { FrameWorkProfiler } from '../src/frame-work.ts';
 import { CombatVisualPool, withCombatVisualsForWarmup } from '../src/combat-visual-pool.ts';
 import { JohnBlessedBeam } from '../src/johnBlessedBeam.ts';
+import { DragonClawsFire } from '../src/dragonClawsFire.ts';
+import { FyrebanksFireBeam } from '../src/fyrebanksFireBeam.ts';
+import { FireboltVisual } from '../src/fireboltVisuals.ts';
+import { createFlameWardShield, disposeFlameWardShield } from '../src/flame-ward-visuals.ts';
 
 // Geometry getters deliberately fail: the animation-facing cache must never use them.
 const element = { getBoundingClientRect() { throw new Error('Forced layout'); },
@@ -144,6 +148,47 @@ await assert.rejects(withCombatVisualsForWarmup(scene, beamPool.reserve(1), asyn
 assert.deepEqual(scene.children, children);
 assert.equal(impact.visible, false);
 beam.dispose();
+
+const from = new THREE.Vector3();
+const to = new THREE.Vector3(2, 1, 0);
+const firebolt = new FireboltVisual(from, to, 0);
+const castWard = firebolt.group.getObjectByName('FlameWardShield')!;
+const persistentWard = createFlameWardShield(true);
+assert.equal((castWard.children[0] as THREE.Mesh).material, (persistentWard.children[0] as THREE.Mesh).material);
+disposeFlameWardShield(persistentWard);
+firebolt.start(from, to, 1000, 1, undefined, false, 3);
+assert.equal(castWard.visible, true);
+assert.equal(castWard.getObjectByName('FlameWardBlueAura')!.visible, true);
+assert.equal(firebolt.update(firebolt.impactAt + 700), true);
+firebolt.stop();
+firebolt.start(from, to, 3000);
+assert.equal(castWard.visible, false, 'A reused firebolt clears the previous Ward');
+assert.equal(firebolt.update(3020), false);
+firebolt.dispose();
+
+const fireBeam = new FyrebanksFireBeam();
+const [direct, bent] = fireBeam.group.children;
+fireBeam.start(0, () => from, [to, new THREE.Vector3(3, 1, 1)]);
+assert.equal(bent.visible, true);
+assert.equal(fireBeam.update(480), false);
+fireBeam.stop();
+fireBeam.start(1000, () => from, [to]);
+assert.equal(fireBeam.group.children[0], direct);
+assert.equal(bent.visible, false, 'A direct cast clears the reflected segment');
+assert.equal(fireBeam.update(1050), true);
+fireBeam.stop();
+
+const claws = new DragonClawsFire();
+const clawsResources = [...claws.group.children];
+for (const time of [100, 1200]) {
+  claws.start([to]);
+  claws.charge(time, .4, Array.from({ length: 6 }, () => from.clone()));
+  claws.release(time + 100);
+  assert.equal(claws.update(time + 200), true);
+  assert.equal(claws.update(time + 901), false);
+  claws.stop();
+  assert.deepEqual(claws.group.children, clawsResources);
+}
 
 const profiler = new FrameWorkProfiler();
 for (let i = 0; i < 1000; i++) profiler.record(i === 0 ? 55 : 1, i === 1 ? 70 : 2, i === 2 ? 3 : 4, 4);

@@ -1,7 +1,7 @@
 /** Only shipped gameplay assets: exclude source models and abandoned variants. */
 export const GAME_MODEL_PATHS = [
   'arena-crate-square', 'arena-lordaeron-pillar', 'arena-wooden-pillar',
-  'celestial-archmage', 'da-orkh-optimized-skill03', 'excalibur',
+  'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03', 'excalibur',
   'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'lightbringer',
   'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized',
@@ -29,6 +29,7 @@ const characterModels: Record<string, string[]> = {
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],
   'john-christ': ['john-christ', 'john-christ-spirit', 'john-christ-scepter'],
   merylin: ['merylin-pendragon', 'sting', 'excalibur', 'moonlight', 'lightbringer'],
+  fyrebanks: ['crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved'],
 };
 const arenaModels: Record<string, string[]> = {
   nagrand: ['arena-crate-square', 'arena-wooden-pillar', 'nagrand-outer-ring'],

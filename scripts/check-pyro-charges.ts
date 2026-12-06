@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { absorbFlames, addForcedStatusCard, applyCommand, createHotseatTestState, effectiveMoveRange, isBurningCard, flameAbsorptionPath, flameAbsorptionSources, isBurningSquare, modifySquare, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
+import { fyrebanksAbsorptionPreview } from '../shared/game.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 function setup(): GameState {
@@ -26,6 +27,38 @@ function burn(state: GameState, id: 'P1' | 'P2', count = 1): void {
 }
 const countBurning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter(isBurningCard).length;
 const ignite = (state: GameState, label: string) => assert.ok(modifySquare(state, cell(label), 'patch-of-flames'));
+
+{
+  const state = setup();
+  const target = { cell: cell('D2'), ownerId: 'P2' as const, fp: 1 };
+  const preview = (id: Parameters<typeof fyrebanksAbsorptionPreview>[2], level = 1) =>
+    fyrebanksAbsorptionPreview(state, 'P1', id, level, target);
+  ignite(state, 'E2');
+  const before = structuredClone(state);
+  assert.equal(preview('evocation'), undefined);
+  assert.equal(preview('evocation', 2)?.count, '0');
+  assert.equal(preview('evocation', 3)?.count, '1');
+  assert.equal(preview('ray-of-fire'), undefined);
+  assert.equal(preview('ray-of-fire', 2)?.sources[0]?.kind, 'square');
+  assert.equal(preview('ray-of-fire', 2)?.count, '1');
+  assert.equal(preview('immolate-improved')?.count, '1');
+  assert.equal(preview('immolate-improved')?.immolateCharges, 1);
+  assert.deepEqual(state, before, 'Speculative patches, statuses and absorption stay out of live play.');
+  burn(state, 'P2');
+  ignite(state, 'D2');
+  assert.equal(preview('immolate-improved')?.count, '2');
+  state.players.P1.pyroCharges = 2;
+  state.players.P1.pyroChargesGainedThisTurn = 1;
+  assert.equal(preview('immolate-improved')?.immolateCharges, 3,
+    'Count both forecast absorptions and the charge earned earlier this turn, including across discharge.');
+  assert.equal(state.players.P1.pyroCharges, 2);
+  assert.equal(state.players.P1.pyroChargesGainedThisTurn, 1);
+  assert.equal(preview('dragon-claws')?.count, '0');
+  for (const id of ['fyrestarter', 'fire-shield', 'wall-of-fire'] as const) {
+    assert.equal(preview(id)?.count, '1');
+    assert.deepEqual(preview(id)?.sources.map(source => source.kind), ['enemy', 'square']);
+  }
+}
 
 // Absorb Flames restores real spent MOV, never an ungranted/penalized pool or maximum Range.
 for (const fromEnemy of [false, true]) for (const remaining of [0, 1, 2, 3]) {
@@ -224,6 +257,9 @@ for (const charges of [1, 2]) for (const count of [1, 2, 3]) {
   assert.equal(cancelled.pendingDashBurning?.P1 ?? 0, 0); assert.equal(cancelled.players.P1.discard.length, 0);
   assert.equal(cancelled.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length, count);
   state = step(state, { type: 'end-turn', playerId: 'P1' });
+  assert.equal(state.phase, 'finishing-fyrebanks-dash'); assert.equal(state.fyrebanksShovedDelayMs, 0);
+  assert.equal(state.activePlayerId, 'P1'); assert.equal(countBurning(state, 'P1'), 0);
+  state = step(state, { type: 'finish-fyrebanks-dash', playerId: 'P1' });
   assert.equal(state.activePlayerId, 'P2'); assert.equal(countBurning(state, 'P1'), 1);
   assert.equal(state.players.P1.hp, 10 - Math.max(0, count - charges), 'New Patch Burning still arrives after turn-end Damage.');
 }
@@ -238,7 +274,16 @@ state = setup(); state.players.P1.pyroCharges = 2; state.players.P1.traitBlocked
 assert.notEqual(step(state, { type: 'dash', playerId: 'P1' }).phase, 'dashing', 'A blocked Trait uses normal random Burning Dash.');
 state = setup(); state.players.P1.pyroCharges = 1; burn(state, 'P1'); state.players.P2.position = cell('G7');
 state = step(step(state, { type: 'dash', playerId: 'P1' }), { type: 'move', playerId: 'P1', to: cell('E2') });
-assert.deepEqual(state.players.P1.position, cell('E2')); assert.equal(state.activePlayerId, 'P2', 'Spending all controlled Dash MOV ends the turn.');
+assert.deepEqual(state.players.P1.position, cell('E2')); assert.equal(state.activePlayerId, 'P1');
+assert.equal(state.phase, 'finishing-fyrebanks-dash'); assert.equal(state.players.P1.visualMovement?.fyrebanksDash, true);
+assert.equal(step(state, { type: 'finish-fyrebanks-dash', playerId: 'P1' }).activePlayerId, 'P2', 'Spending all controlled Dash MOV ends the turn after landing.');
+
+state = setup(); state.players.P1.pyroCharges = 1;
+state.players.P1.hand.push({ instanceId: 'dash-cost', cardId: 'attack-2' });
+state = step(state, { type: 'dash', playerId: 'P1' });
+state = step(state, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'dash-cost' });
+assert.equal(state.fyrebanksControlledBurningDash, undefined);
+assert.equal(step(state, { type: 'end-turn', playerId: 'P1' }).activePlayerId, 'P2', 'A normal card payment skips the landing.');
 
 state = setup(); burn(state, 'P2', 3);
 for (let index = 0; index < 3; index++) assert.ok(absorbFlames(state, 'P1'));

@@ -37,6 +37,10 @@ for (const level of [1, 2, 3] as const) {
   ] as GameCommand[]) assert.equal(applyCommand(state, command).ok, false);
   state = select(state);
   assert.equal(state.phase, 'active'); assert.equal(state.players.P1.rayOfFire, undefined);
+  const cast = state.spellProjectiles.find(event => event.style === 'ray-of-fire')!;
+  assert.deepEqual([cast.from, ...cast.path, cast.to], [cell(2), cell(2), cell(3), cell(4), cell(4)]);
+  assert.equal(state.spellProjectiles.find(event => event.style === 'absorb-flames')?.afterProjectileId, level >= 2 ? cast.id : undefined);
+  assert.equal(state.objectPushAnimations.find(event => event.damage?.playerId === 'P2')?.damage?.triggerAnimationId, level === 3 ? cast.id : undefined);
   assert.equal(isBurningSquare(state, cell(2)), level === 1, 'Origin is created first, then absorbed at higher levels.');
   assert.ok(isBurningSquare(state, cell(3))); assert.ok(isBurningSquare(state, cell(4)));
   assert.equal(patchCount(state), level === 1 ? 3 : 2);

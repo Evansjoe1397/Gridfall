@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { activeWrecknaPhylactery, applyCommand, canUndoLastAction, cardDefinition, createHotseatTestState, lensPushSquareEligible, lensSummonSquareEligible, pinnedCount, spiritGuardianEnemyPenalty, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { activeWrecknaPhylactery, applyCommand, canUndoLastAction, cardDefinition, createHotseatTestState, isBurningCard, lensPushSquareEligible, lensSummonSquareEligible, pinnedCount, spiritGuardianEnemyPenalty, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 function setup(stack = true): GameState {
@@ -47,17 +47,22 @@ for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 
 assert.equal(cardDefinition({ instanceId: '', cardId: 'lens' }).name, 'Summon Lens');
 for (const level of [1, 2, 3] as const) {
   let state = setup(); assert.ok(summonLens(state, 'P1', cell('G7')));
+  assert.ok(summonLens(state, 'P1', cell('H7')));
   const oldId = state.objects[0].id;
+  const secondId = state.objects[1].id;
   state = use(state, level);
   assert.equal(state.phase, 'choosing-lens-square'); assert.ok(canUndoLastAction(state, 'P1'));
   assert.equal(state.objects[0].id, oldId, 'Existing Lens remains until a valid placement is selected.');
   assert.equal(applyCommand(state, { type: 'lens-square', playerId: 'P2', to: cell('D2') }).ok, false);
   assert.equal(applyCommand(state, { type: 'lens-square', playerId: 'P1', to: cell('F6') }).ok, false);
   assert.equal(lensSummonSquareEligible(state, 'P1', cell('B2')), false);
-  state = place(state); assert.equal(state.objects.filter((object) => object.kind === 'lens').length, 1);
-  assert.notEqual(state.objects[0].id, oldId); assert.deepEqual(state.objects[0].position, cell('C2'));
+  state = place(state);
+  assert.equal(state.objects.length, 2);
+  assert.equal(state.objects[0].id, secondId);
+  assert.notEqual(state.objects[1].id, oldId); assert.deepEqual(state.objects[1].position, cell('C2'));
   if (level >= 2) {
     assert.equal(state.phase, 'choosing-lens-push');
+    assert.equal(state.lensPerk?.lensId, state.objects[1].id, 'The push targets the newly summoned Lens.');
     assert.equal(state.players.P1.lensBurningReady ?? false, false, 'Level 3 follows placement and optional push.');
     assert.equal(lensPushSquareEligible(state, 'P1', cell('B2')), false);
     assert.equal(applyCommand(state, { type: 'lens-push', playerId: 'P1', to: cell('B2') }).ok, false);
@@ -68,14 +73,16 @@ for (const level of [1, 2, 3] as const) {
   assert.equal(Boolean(state.players.P1.lensBurningReady), level === 3);
   assert.ok(canUndoLastAction(state, 'P1'));
   state = step(state, { type: 'undo-last-action', playerId: 'P1' });
-  assert.equal(state.objects[0].id, oldId); assert.deepEqual(state.objects[0].position, cell('G7'));
+  assert.deepEqual(state.objects.map((object) => object.id), [oldId, secondId]);
+  assert.deepEqual(state.objects[0].position, cell('G7'));
   assert.equal(state.players.P1.lensBurningReady ?? false, false);
 }
 let state = setup(); assert.ok(summonLens(state, 'P1', cell('G7')));
-const oldId = state.objects[0].id;
+assert.ok(summonLens(state, 'P1', cell('H7')));
+const previousIds = state.objects.map((object) => object.id);
 state = use(state, 3);
 state = step(place(state), { type: 'cancel-targeting', playerId: 'P1' });
-assert.equal(state.objects[0].id, oldId, 'Cancellation restores the state from before the Perk, including Objects.');
+assert.deepEqual(state.objects.map((object) => object.id), previousIds, 'Cancellation restores the state from before the Perk, including Objects.');
 assert.equal(state.players.P1.actionsRemaining, 2);
 state = place(use(setup(), 2)); state = step(state, { type: 'lens-push', playerId: 'P1', to: cell('D2') });
 assert.deepEqual(state.objects[0].position, cell('D2'));
@@ -173,7 +180,8 @@ const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const status = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
 const render = runInNewContext(ts.transpileModule(status.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nplayerStatusIcons;', {
-  gameState: state, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty,
+  gameState: state, pinnedCount, isBurningCard, activeWrecknaPhylactery, spiritGuardianEnemyPenalty,
+  graveChillStatusIcon: () => '',
   displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
 }) as (player: GameState['players']['P1']) => string;
 state.players.P1.lensBurningReady = true;
@@ -191,4 +199,4 @@ click({ button: 0 }); assert.equal(commands[0].type, 'lens-push');
 input.gameState.phase = 'choosing-lens-square'; click({ button: 0 }); assert.equal(commands[1].type, 'lens-square');
 assert.ok(source.includes('Keep Lens here'));
 assert.ok(readFileSync(new URL('../src/assets/icons/lens-burning.svg', import.meta.url), 'utf8').includes('<svg'));
-console.log('Lens Perk checks passed: all levels, chosen singleton replacement, optional push, Force Throw direction/collision, HG Slide, cancellation/undo, independent late Burning and status UI.');
+console.log('Lens Perk checks passed: all levels, oldest Lens replacement, optional push, Force Throw direction/collision, HG Slide, cancellation/undo, independent late Burning and status UI.');

@@ -17,6 +17,8 @@ for (const style of ['light', 'might'] as const) {
   const effect = new JohnBlessedBeam(style);
   const scene = new THREE.Scene();
   const initialMeshes = effect.group.children.slice();
+  const sparkBatches = initialMeshes.filter(child => child instanceof THREE.InstancedMesh);
+  assert.deepEqual(sparkBatches.map(batch => batch.count), [6, 12], 'Both colors keep all 18 sparks in two batches.');
   for (const distance of [1.92, 5.76]) {
     const origin = new THREE.Vector3(0, 2.4, 0);
     const target = new THREE.Vector3(distance, 1.25, 0);

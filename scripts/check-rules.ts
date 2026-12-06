@@ -6608,7 +6608,7 @@ if (resurrectionAttack.ok) {
     assert.equal(resurrectionAckTwo.ok, true);
     if (resurrectionAckTwo.ok) {
       assert.equal(['H4', 'H5'].includes(cellLabel(resurrectionAckTwo.state.players.P2.position)), true, 'Resurrection teleports John to an available own Base Square.');
-      assert.equal(resurrectionAckTwo.state.players.P2.hp, 13, 'Resurrection costs 1 HP after teleporting without Stoic Shell.');
+      assert.equal(resurrectionAckTwo.state.players.P2.hp, 14, 'Resurrection preserves HP after teleporting without Stoic Shell.');
       assert.equal(resurrectionAckTwo.state.players.P2.hand.some((card) => card.instanceId === 'resurrection-draw'), true, 'Resurrection draws 1 Card.');
     }
   }

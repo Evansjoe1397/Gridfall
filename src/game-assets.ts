@@ -136,7 +136,11 @@ async function prepareResources(arena: string | undefined, characters: readonly 
     './assets/icons/*.{png,svg}',
   ], { eager: true, query: '?url', import: 'default' });
   const entries = [
-    ...assetsForScene(arena, characters).map(path => ({ path, url: assetUrl(path), bytes: __GRIDFALL_ASSETS__[path].bytes })),
+    ...assetsForScene(arena, characters).map(path => ({
+      path, url: assetUrl(path),
+      // Vite can hot-reload the catalog before regenerating its startup manifest.
+      bytes: __GRIDFALL_ASSETS__[path]?.bytes ?? 0,
+    })),
     ...Object.entries(artwork).filter(([path]) => artworkForCharacters(path, characters))
       .map(([path, url]) => ({ path, url, bytes: __GRIDFALL_ARTWORK_BYTES__[path] })),
   ];

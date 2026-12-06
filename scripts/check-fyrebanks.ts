@@ -4,7 +4,17 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { CARDS, CharacterIdSchema, applyCommand, cardDefinition, createHotseatTestState, createPipeTestState, createTrenchTestState, createBestOfThreeState, enablePerkMode, focusLensFyrePoints, FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
-import { createFyrebanks, updateFyrebanksAnimation } from '../src/fyrebanksModel.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { FyrebanksAnimation, FYREBANKS_SCALE, FYREBANKS_RELEASE_SECONDS, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, POCKET_LENS_HAND_YAW, pocketLensSlideStartSeconds, POCKET_LENS_SLIDE_MS, fyrebanksGait, fyrebanksMovementDuration } from '../src/fyrebanksAnimation.ts';
+import { FyrebanksFireBeam } from '../src/fyrebanksFireBeam.ts';
+import { installHeadlessTextures } from './headless-gltf-textures.ts';
+import { updateFlameWardVisuals, disposeFlameWardVisuals } from '../src/flame-ward-visuals.ts';
+import { FyrebanksPlayingFire } from '../src/fyrebanksPlayingFire.ts';
+import { handFlameRadius } from '../src/fyrebanksHandFlame.ts';
+import { FyrebanksDashFire } from '../src/fyrebanksDashFire.ts';
+import { FYREBANKS_PILOT_CLIP, FYREBANKS_SHOVED_CLIP } from '../src/fyrebanksAnimation.ts';
+import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
+import { assetsForScene } from '../src/game-asset-catalog.ts';
 import { characterStatusCards } from '../src/character-status-cards.ts';
 
 function setup(range = 2, distance = 1, stack = true, defense: CardTypeId = 'defend-1'): GameState {
@@ -126,11 +136,232 @@ replica.players.P1.hand.push({ instanceId: 'exhaust', cardId: 'exhaust' });
 const exhaustedReplica = step(replica, { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'replica', targetKind: 'replica', origin: 'spectre' });
 assert.equal(defend(exhaustedReplica).combatReveal?.attackTotal, 2, 'Exhaust applies before deferred FP on replica-targeted Attacks too.');
 
-const model = createFyrebanks();
-assert.ok(model.getObjectByName('RedRobe')); assert.ok(model.getObjectByName('MonocleRim')); assert.ok(model.getObjectByName('FocusLens'));
-for (const pose of ['idle', 'attack', 'defend'] as const) updateFyrebanksAnimation(model, 1000, pose);
-const bounds = new THREE.Box3().setFromObject(model);
-assert.ok(bounds.max.y > 2.5 && bounds.max.y < 3.5, 'The board model has normal character dimensions.');
+const modelPath = 'models/crimson-archmage.glb';
+const blockPath = 'models/fyrebanks-block.glb';
+const immolatePath = 'models/fyrebanks-cast-2.glb';
+const dashPaths = ['models/fyrebanks-pilot.glb', 'models/fyrebanks-shoved.glb'];
+assert.deepEqual(assetsForScene(undefined, ['fyrebanks']), [modelPath, blockPath, immolatePath, ...dashPaths]);
+const bytes = readFileSync(new URL(`../public/${modelPath}`, import.meta.url));
+assert.ok(bytes.length < 5 * 1048576);
+const loader = new GLTFLoader();
+installHeadlessTextures(loader);
+const asset = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+assert.ok(!asset.animations.some(clip => clip.name === 'Alert'), 'The game model excludes Alert.');
+const model = asset.scene;
+model.scale.setScalar(FYREBANKS_SCALE);
+const blockBytes = readFileSync(new URL(`../public/${blockPath}`, import.meta.url));
+const block = await loader.parseAsync(blockBytes.buffer.slice(blockBytes.byteOffset, blockBytes.byteOffset + blockBytes.byteLength), '');
+const immolateBytes = readFileSync(new URL(`../public/${immolatePath}`, import.meta.url));
+const immolate = await loader.parseAsync(immolateBytes.buffer.slice(immolateBytes.byteOffset, immolateBytes.byteOffset + immolateBytes.byteLength), '');
+const [immolateClip] = immolate.animations;
+assert.equal(immolateClip.name, IMMOLATE_CLIP);
+assert.ok(Math.abs(immolateClip.duration - 100 / 30) < 1e-6);
+assert.ok(immolateClip.tracks.every(track => track.times[0] === 0 && model.getObjectByName(track.name.split('.')[0])));
+const [pilot, shoved] = await Promise.all(dashPaths.map(async path => {
+  const data = readFileSync(new URL(`../public/${path}`, import.meta.url));
+  const gltf = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+  assert.ok(gltf.animations[0].tracks.every(track => model.getObjectByName(track.name.split('.')[0])));
+  assert.equal(gltf.scene.getObjectsByProperty('isMesh', true).length, 0);
+  return gltf.animations[0];
+}));
+assert.equal(pilot.name, FYREBANKS_PILOT_CLIP);
+assert.equal(shoved.name, FYREBANKS_SHOVED_CLIP);
+assert.ok(shoved.tracks.every(track => track.times[0] === 0));
+assert.equal(Math.max(...shoved.tracks.map(track => track.times.length)), 77, 'Shoved drops the first 20 authored samples.');
+assert.ok(Math.abs(shoved.duration * 1000 - FYREBANKS_SHOVED_MS) < .001);
+const animation = new FyrebanksAnimation(model, [...asset.animations, ...block.animations, ...immolate.animations, pilot, shoved]);
+const dashHips = animation.dashHips!;
+const idleHips = dashHips.position.clone();
+animation.updateDash(.2);
+const pilotHips = dashHips.position.clone();
+assert.ok(idleHips.distanceTo(pilotHips) > .1);
+animation.updateDash(pilot.duration);
+assert.ok(dashHips.position.distanceTo(pilotHips) < 1e-5, 'Pilot loops at the authored duration.');
+animation.updateDash(0, shoved.duration);
+const shovedPosition = dashHips.position.clone();
+assert.ok(shovedPosition.distanceTo(pilotHips) > .01, 'Shoved samples its own pose.');
+animation.update(0, false);
+assert.ok(dashHips.position.distanceTo(idleHips) < 1e-5, 'Returning from Dash restores Idle.');
+
+const trailScene = new THREE.Scene();
+const dashFire = new FyrebanksDashFire(trailScene);
+const dasher = new THREE.Group();
+dashFire.emit(dasher, 0);
+dasher.position.z = 2;
+dashFire.emit(dasher, 120);
+dashFire.update(120);
+const particles = trailScene.children[0] as THREE.InstancedMesh;
+assert.ok(particles.count >= 8, 'A dash leaves multiple world-space flames along the route.');
+dashFire.extinguish(dasher, 125);
+dashFire.update(400);
+assert.equal(particles.count, 10, 'Only the smoke puff remains when the flame dies.');
+dashFire.update(1400);
+assert.equal(particles.count, 0);
+dashFire.dispose();
+assert.equal(trailScene.children.length, 0);
+const blockClip = block.animations.find(clip => clip.name === 'Fyrebanks Block')!;
+assert.ok(blockClip.duration > 0);
+assert.ok(blockClip.tracks.every(track => model.getObjectByName(track.name.split('.')[0])));
+animation.startCast('Fyrebanks Block');
+assert.ok(animation.reachedRelease('Fyrebanks Block'));
+assert.equal(animation.castTime, 0);
+animation.cancelCast();
+assert.deepEqual([1, 2, 3, 5].map(fyrebanksGait), ['Look_around_walk', 'Look_around_walk', 'Running', 'Running']);
+animation.update(.8, false, { squares: 1, travelledDistance: 1.92 });
+const hips = model.getObjectByName('mixamorigHips')!;
+assert.ok(Math.abs(hips.getWorldPosition(new THREE.Vector3()).z) < .3, 'Walking must not add its authored root travel to board movement.');
+assert.ok(Math.abs(fyrebanksMovementDuration(1, Math.SQRT2 * 1.92) / fyrebanksMovementDuration(1) - Math.SQRT2) < 1e-10);
+assert.equal(fyrebanksMovementDuration(3), 1050);
+
+const walkTrack = asset.animations.find(clip => clip.name === 'Look_around_walk')!.tracks.find(track => track.name === 'mixamorigHips.position')!;
+const worldWalkDistance = (frame: number) => (walkTrack.values[3 * frame + 2] - walkTrack.values[2]) * FYREBANKS_SCALE;
+const walker = new THREE.Group();
+walker.add(model);
+for (const [toeName, firstFrame, lastFrame] of [
+  ['LeftToeBase', 2, 12], ['RightToeBase', 18, 30], ['LeftToeBase', 35, 44],
+] as const) {
+  const toe = model.getObjectByName(`mixamorig${toeName}`)!;
+  const firstPosition = new THREE.Vector3();
+  for (let frame = firstFrame; frame <= lastFrame; frame++) {
+    const travelledDistance = worldWalkDistance(frame);
+    walker.position.z = travelledDistance;
+    animation.update(frame % 2 ? .05 : .001, false, { squares: 2, travelledDistance });
+    const position = toe.getWorldPosition(new THREE.Vector3());
+    if (frame === firstFrame) firstPosition.copy(position);
+    assert.ok(Math.abs(position.z - firstPosition.z) < .09, `${toeName} should stay planted at walking frame ${frame}`);
+  }
+}
+walker.position.z = 0;
+const immolateRelease = FYREBANKS_RELEASE_SECONDS[IMMOLATE_CLIP];
+assert.equal(immolateRelease, 34 / 30);
+assert.equal(IMMOLATE_BEAM_END_SECONDS, 79 / 30);
+animation.startCast(IMMOLATE_CLIP);
+animation.update(33 / 30, false);
+assert.ok(!animation.reachedRelease(IMMOLATE_CLIP));
+animation.update(.2, false);
+assert.ok(animation.reachedRelease(IMMOLATE_CLIP));
+assert.ok(Math.abs(animation.castTime - immolateRelease) < 1e-8, 'A long tick samples the exact release pose.');
+const immolateBeam = new FyrebanksFireBeam();
+const immolateTarget = new THREE.Vector3(0, 1.25, 4);
+immolateBeam.start(0, () => animation.immolateMuzzle(), [immolateTarget], {
+  durationMs: (IMMOLATE_BEAM_END_SECONDS - immolateRelease) * 1000,
+  elapsedMs: () => (animation.castTime - immolateRelease) * 1000,
+});
+const firstOrigin = immolateBeam.group.children[0].position.clone();
+for (const frame of [35, 80]) {
+  animation.update((frame - 1) / 30 - animation.castTime, false);
+  assert.ok(immolateBeam.update(frame * 1000), `Beam is active at animation frame ${frame}.`);
+  const palms = ['Left', 'Right'].map(side => model.getObjectByName(`mixamorig${side}Hand`)!.getWorldPosition(new THREE.Vector3())
+    .lerp(model.getObjectByName(`mixamorig${side}HandMiddle4`)!.getWorldPosition(new THREE.Vector3()), .5));
+  const origin = immolateBeam.group.children[0];
+  assert.ok(origin.position.distanceTo(palms[0].lerp(palms[1], .5)) < 1e-6);
+  assert.ok(origin.position.z > 1, 'The beam starts in front of the caster, between the extended hands.');
+  assert.ok(new THREE.Vector3(0, origin.scale.y, 0).applyQuaternion(origin.quaternion).add(origin.position).distanceTo(immolateTarget) < 1e-6);
+}
+assert.ok(firstOrigin.distanceTo(immolateBeam.group.children[0].position) > .01, 'The beam follows the hands through the cast.');
+animation.update(1 / 30, false);
+assert.ok(!immolateBeam.update(81000), 'The sustained beam ends after frame 80.');
+immolateBeam.stop();
+animation.cancelCast();
+
+const handFire = new FyrebanksPlayingFire(model);
+handFire.update(.4, 2);
+for (const [index, side] of ['Left', 'Right'].entries()) {
+  const wrist = model.getObjectByName(`mixamorig${side}Hand`)!.getWorldPosition(new THREE.Vector3());
+  const tip = model.getObjectByName(`mixamorig${side}HandMiddle4`)!.getWorldPosition(new THREE.Vector3());
+  const center = handFire.group.children[index].getWorldPosition(new THREE.Vector3());
+  assert.ok(center.distanceTo(wrist.lerp(tip, .6)) < 1e-6);
+  assert.ok(handFire.group.children[index].scale.x > .1);
+}
+walker.position.x = .25;
+handFire.update(.45, 2);
+const trail = handFire.group.children[2] as THREE.InstancedMesh;
+assert.equal(trail.count, 2);
+const trailMatrix = new THREE.Matrix4();
+trail.getMatrixAt(0, trailMatrix);
+const widthAtHand = new THREE.Vector3().setFromMatrixScale(trailMatrix).x;
+assert.ok(Math.abs(widthAtHand / (handFlameRadius * handFire.group.children[0].scale.x) - 1) < .05,
+  'The trail starts at the full visible width of the ball.');
+const fresh = new THREE.Color();
+trail.getColorAt(0, fresh);
+handFire.update(.78, 2);
+assert.equal(trail.count, 2, 'The path remains visible after the old .24-second lifetime.');
+const faded = new THREE.Color();
+trail.getColorAt(0, faded);
+assert.ok(faded.r > 0 && faded.r < fresh.r, 'The path dims while the hands are stationary.');
+handFire.update(1.11, 2);
+assert.equal(trail.count, 0, 'Old path samples expire.');
+handFire.dispose();
+walker.position.x = 0;
+const playing = asset.animations.find(clip => clip.name === 'Fyrebanks Playing');
+assert.ok(playing);
+animation.updatePreview(.4);
+const previewFire = model.getObjectByName('FyrebanksPlayingFire');
+assert.ok(previewFire && previewFire.children[0].scale.x > .1, 'The preview starts Playing with hand fire.');
+animation.updatePreview(.05);
+assert.ok((previewFire.children[2] as THREE.InstancedMesh).count > 0, 'Animated hands leave fire trails.');
+animation.updatePreview(playing.duration);
+animation.updatePreview(.4);
+const loopFire = model.getObjectByName('FyrebanksPlayingFire');
+assert.equal(previewFire.parent, null, 'The next loop clears the previous trails.');
+assert.ok(loopFire && loopFire.children[0].scale.x > .1, 'The preview restarts the clip and its fire.');
+for (const [clip, release] of [['Fyrebanks Cast', 1.2], ['Finger', 36 / 30], ['Cast_6', 40 / 30], ['Low_cut', 29 / 30], ['Fyrebanks Dragon Claws', 64 / 30], ['Fyrebanks Evocation', 22 / 30]] as const) {
+  animation.startCast(clip);
+  animation.update(release - .001, false);
+  assert.equal(animation.reachedRelease(clip), false);
+  animation.update(.001, false);
+  assert.equal(animation.reachedRelease(clip), true);
+  if (clip === 'Fyrebanks Cast') {
+    const fire = model.getObjectByName('FyrebanksPlayingFire');
+    assert.ok(fire && fire.children.slice(0, 2).every(palm => palm.scale.x > .1), 'Evocation lights both palms at release.');
+  }
+  if (clip === 'Low_cut') {
+    assert.equal(POCKET_LENS_SLIDE_MS, 1000);
+    for (const [targetYaw, length] of [[Math.PI / 2, 1.92], [Math.PI / 4, 1.92 * Math.SQRT2], [Math.PI / 4, 3 * 1.92 * Math.SQRT2]]) {
+      walker.rotation.y = targetYaw - POCKET_LENS_HAND_YAW;
+      const start = pocketLensSlideStartSeconds(length);
+      assert.ok(start > 0 && start < release);
+      const distance = length * (release - start) * 1000 / POCKET_LENS_SLIDE_MS;
+      walker.position.set(-Math.sin(targetYaw) * distance, 0, -Math.cos(targetYaw) * distance);
+      const tip = model.getObjectByName('mixamorigRightHandMiddle4')!.getWorldPosition(new THREE.Vector3());
+      assert.ok(Math.hypot(tip.x, tip.z) < .01, 'The hand is over the vacated Lens square at frame 30.');
+    }
+    walker.position.set(0, 0, 0);
+    walker.rotation.y = 0;
+    animation.startCast('Low_cut');
+    let previousHip: THREE.Vector3 | undefined;
+    for (let frame = 1; frame <= 65; frame++) {
+      animation.update(1 / 30, false);
+      walker.position.z = -(1.92 * frame / 30);
+      const currentHip = hips.getWorldPosition(new THREE.Vector3());
+      if (previousHip && frame > 5) {
+        assert.ok(Math.abs(currentHip.x - previousHip.x) < .001);
+        assert.ok(Math.abs(previousHip.z - currentHip.z - 1.92 / 30) < .001,
+          `The visible mage slides at constant speed through release, frame ${frame}.`);
+      }
+      previousHip = currentHip;
+    }
+    walker.position.z = 0;
+  }
+  if (clip === 'Finger') {
+    const index = model.getObjectByName('mixamorigRightHandIndex4')!.getWorldPosition(new THREE.Vector3());
+    const middle = model.getObjectByName('mixamorigRightHandMiddle4')!.getWorldPosition(new THREE.Vector3());
+    assert.ok(animation.muzzle().distanceTo(index.clone().lerp(middle, .5)) < 1e-6);
+    assert.ok(animation.muzzle().z > 1, 'Frame 36 extends the casting hand forward.');
+  }
+  if (clip === 'Fyrebanks Evocation') {
+    const anchor = animation.wardAnchor;
+    assert.ok(anchor);
+    updateFlameWardVisuals(walker, 3, release * 1000, anchor);
+    const shield = walker.getObjectByName('FlameWardShield')!;
+    const relative = shield.getWorldPosition(new THREE.Vector3()).sub(anchor.getWorldPosition(new THREE.Vector3()));
+    assert.ok(Math.hypot(relative.x, relative.z) < 1e-6 && relative.y > .6, 'The ward floats over the animated hat at frame 23.');
+    disposeFlameWardVisuals(walker);
+  }
+}
+assert.ok(animation.die(1000) > 3900);
+animation.update(3, true);
+assert.ok(hips.getWorldPosition(new THREE.Vector3()).y < .5, 'Dead reaches and holds the authored ground pose.');
 
 // Run the production trait composer to verify the badge, tooltip and combat-only FP display.
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');

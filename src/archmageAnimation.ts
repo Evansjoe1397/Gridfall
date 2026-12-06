@@ -46,6 +46,7 @@ export function archmageSegment(source: THREE.AnimationClip, name: string, start
 export class ArchmageAnimation {
   readonly mixer: THREE.AnimationMixer;
   readonly actions: Record<ActionName, THREE.AnimationAction>;
+  readonly hatTip?: THREE.Object3D;
   current: ActionName = 'Idle';
   power?: ArchmagePower;
   deathEndsAt?: number;
@@ -57,6 +58,13 @@ export class ArchmageAnimation {
   constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], private readonly wallRaiseSeconds: number) {
     const source = new Map(clips.map(clip => [clip.name, clip]));
     for (const name of ARCHMAGE_CLIPS) if (!source.has(name)) throw new Error(`Archmage GLB is missing ${name}.`);
+    const head = model.getObjectByName('mixamorigHeadTop_End');
+    if (head) {
+      // The tip of Logan's bent hat in the head bone's local coordinates.
+      this.hatTip = new THREE.Object3D();
+      this.hatTip.position.set(-0.155, 0.138, -0.095);
+      head.add(this.hatTip);
+    }
     this.mixer = new THREE.AnimationMixer(model);
     const normalized = (name: typeof ARCHMAGE_CLIPS[number]) => {
       const clip = source.get(name)!;

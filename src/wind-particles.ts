@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
 // Reproducible clumps of actual 3D particles, not speckles on a fog sheet.
-export function createWindParticles(time: { value: number }, style: 'sand' | 'storm' = 'sand') {
+export function createWindParticles(time: { value: number }, style: 'sand' | 'storm' = 'sand', mode: 'arena' | 'breezy' = 'arena') {
   const storm = style === 'storm';
+  const breezy = mode === 'breezy';
   let seed = 0x7341c;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -15,7 +16,7 @@ export function createWindParticles(time: { value: number }, style: 'sand' | 'st
   group.visible = false;
 
   function swarm(leaves: boolean) {
-    const count = leaves ? (storm ? 24 : 36) : (storm ? 4200 : 9600);
+    const count = breezy ? (leaves ? 8 : 480) : leaves ? (storm ? 24 : 36) : (storm ? 4200 : 9600);
     const offsets = new Float32Array(count * 3);
     const events = new Float32Array(count * 4);
     const traits = new Float32Array(count * 4);
@@ -35,12 +36,13 @@ export function createWindParticles(time: { value: number }, style: 'sand' | 'st
         gaussian() * .85 * fringe + Math.sin(lobe * 1.7 + bank) * 1.3,
         gaussian() * 1.3 * fringe + Math.sin(lobe * 2.4 + bank) * 3.1,
       ], i * 3);
-      events.set([
+      // Breezy sends one synchronized bank through the defender.
+      events.set(breezy ? [-4, 1, 2, 0] : [
         (crossing ? bank === 7 ? 3 : 25 : bank * 4.7) + (leaves ? 1.1 : 0),
         crossing ? 18 : 13 + bank % 4 * 2, periods[bank], lanes[bank],
       ], i * 4);
       traits.set([random(), random() * Math.PI * 2, random(), random()], i * 4);
-      flows.set([lobe * 1.37 + bank, .5 + random() * 1.2, crossing ? 1 : 0, bank === 8 ? -1 : 1], i * 4);
+      flows.set([lobe * 1.37 + bank, .5 + random() * 1.2, crossing ? 1 : 0, !breezy && bank === 8 ? -1 : 1], i * 4);
     }
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
@@ -69,7 +71,7 @@ export function createWindParticles(time: { value: number }, style: 'sand' | 'st
         varying vec3 vColor;
         varying float vSoftness;
         void main() {
-          float windTime = time * (storm ? 1.3 : 1.0);
+          float windTime = time * ${breezy ? '1.0' : '(storm ? 1.3 : 1.0)'};
           float age = mod(windTime + event.x + 4.0, event.z);
           float cycle = floor((windTime + event.x + 4.0) / event.z);
           float life = clamp(age / event.y, 0.0, 1.0);
@@ -97,11 +99,13 @@ export function createWindParticles(time: { value: number }, style: 'sand' | 'st
             p.z += sin(age * 1.4 + traits.y) * 2.2;
           }
           p.x *= flow.w;
+          ${breezy ? 'p *= vec3(.065, .32, .20);' : ''}
           p.xz = mat2(.848, .53, -.53, .848) * p.xz;
           // Sparse elevated gusts can cross the board; dense low banks stay
           // outside it. Depth testing still lets characters occlude particles.
           float boardClearance = smoothstep(11.0, 17.0, length(p.xz));
           float coverage = mix(boardClearance, mix(leaves ? .8 : .48, 1.0, boardClearance), flow.z);
+          ${breezy ? 'coverage = 1.0;' : ''}
           vAlpha = envelope * coverage * mix(.3, .78, traits.w);
           vColor = mix(vec3(.24, .135, .055), vec3(.66, .43, .19), traits.z);
           if (storm) vColor = mix(vec3(.12, .17, .19), vec3(.43, .51, .53), traits.z);
@@ -109,7 +113,7 @@ export function createWindParticles(time: { value: number }, style: 'sand' | 'st
           vec2 corner = position.xy;
           float size = mix(.009, .038, traits.x * traits.x);
           vSoftness = !leaves && traits.x > .94 ? 1.0 : 0.0;
-          vec2 screenWind = (viewMatrix * vec4(.848 * flow.w, .08, .53 * flow.w, 0.0)).xy;
+          vec2 screenWind = (modelViewMatrix * vec4(.848 * flow.w, .08, .53 * flow.w, 0.0)).xy;
           screenWind /= max(length(screenWind), .001);
           if (leaves) {
             size = mix(.12, .23, traits.x);

@@ -47,6 +47,7 @@ for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 
 for (const level of [1, 2, 3] as const) {
   let state = setup(); burn(state);
   state = use(state, level);
+  assert.deepEqual(state.spellProjectiles.filter(event => event.style === 'evocation-cast').map(event => event.casterId), ['P1']);
   assert.ok(has(state, 'initial-draw'), `Level ${level} includes the Level 1 draw.`);
   assert.equal(state.players.P1.actionsRemaining, 1); assert.equal(state.players.P1.perkUsed, true);
   assert.equal(state.players.P1.pyroCharges, level >= 2 ? 1 : 0);

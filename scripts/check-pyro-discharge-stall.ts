@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
+import { CombatVisualPool } from '../src/combat-visual-pool.ts';
 import { BotDecisionPacer } from '../src/bot-pacing.ts';
 import { simulateGameCommand } from '../shared/game.ts';
 import { chooseOrkkCommand } from '../src/orkk-bot.ts';
@@ -19,6 +20,7 @@ let now = 1000, displayedHp = 18;
 const released: unknown[][] = [], diagnostics: any[] = [];
 const context: Record<string, any> = {
   THREE, FireboltVisual, scene: new THREE.Scene(), performance: { now: () => now }, botActionPresentationActive: () => false,
+  fireboltPool: new CombatVisualPool(() => new FireboltVisual(new THREE.Vector3(), new THREE.Vector3(), 0), visual => visual.group),
   worldPosition: (cell: { x: number; y: number }) => new THREE.Vector3(cell.x, 0, cell.y),
   dummyGroups: new Map(), gameState: structuredClone(fixture.observation.state),
   fireboltAnimations: [], spellProjectileAnimations: [], moonwaveAnimations: [], repentFireAnimations: [], holyFireAnimations: [],

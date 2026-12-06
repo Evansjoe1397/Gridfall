@@ -104,6 +104,18 @@ for (const lightsaberBuff of [false, true]) {
 for (const [cardId, blessing] of [['blessed-light', 'blessing-light'], ['blessed-might', 'blessing-might']] as const) {
   assert.equal(attack(setup(cardId, 'john-christ')).players.P1.hand.some((card) => card.cardId === blessing), true);
 }
+for (const cardId of ['arch-beam', 'dragon-claws'] as const) {
+  for (const kind of ['wooden-box', 'tomb', 'spirit-guardian'] as const) {
+    const initial = setup(cardId, 'fyrebanks');
+    Object.assign(initial.objects[0], { kind, guardianLevel: kind === 'spirit-guardian' ? 2 : undefined });
+    const resolved = attack(initial);
+    const animations = resolved.objectPushAnimations.filter((event) => event.objectId === 'target' && event.attackAnimationPlayerId === 'P1');
+    assert.equal(animations.length, 1, `${cardId} queues one cast against ${kind}.`);
+    assert.equal(animations[0].attackCardId, cardId);
+    assert.deepEqual(animations[0].from, initial.objects[0].position);
+    assert.equal(Boolean(animations[0].destroy), kind !== 'spirit-guardian');
+  }
+}
 const normalJohnBoxAttack = attack(setup('attack-2', 'john-christ'));
 assert.equal(normalJohnBoxAttack.objectPushAnimations.some((event) => event.objectId === 'target' && event.attackAnimationPlayerId === 'P1'), true, 'Normal-form John emits Cast Overhead for a Box attack.');
 for (const cardId of ['cleanse', 'repent'] as const) {
