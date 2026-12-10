@@ -71,13 +71,6 @@
   border-color: color-mix(in srgb, var(--portrait-color) 72%, white);
   box-shadow: 0 0 9px color-mix(in srgb, var(--portrait-color) 48%, transparent), 0 2px 8px #0006;
 }
-.hud-portrait::after {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  background: linear-gradient(transparent 70%, #0409087d);
-}
 .hud-portrait-reaction, .hud-portrait-breath { position: absolute; inset: 0; }
 .hud-portrait-breath {
   transform-origin: 50% 92%;
@@ -95,6 +88,10 @@
 .hud-portrait[data-character='orkk'] :is(.hud-portrait-art, .hud-portrait-damage) {
   transform: scale(1.48);
   transform-origin: 48% 38%;
+}
+.hud-portrait[data-character='wreckna'] :is(.hud-portrait-art, .hud-portrait-damage) {
+  transform: scale(1.25);
+  transform-origin: 56% 35%;
 }
 .hud-portrait-damage { transition: opacity .36s; pointer-events: none; }
 .hud-portrait-damage-wear { opacity: var(--portrait-wear, 0); }
@@ -126,7 +123,6 @@
 .hud-portrait.is-defeated .hud-portrait-breath {
   animation: none;
   transform: translateY(8%) scaleX(var(--portrait-flip)) rotate(5deg);
-  filter: saturate(.66) brightness(.63);
 }
 
 @keyframes hud-portrait-breathe {
