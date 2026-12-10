@@ -14,6 +14,7 @@ import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { serveClient } from './serve-client.ts';
 import { botGameHistoryMiddleware } from './bot-game-history.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
+import { MatchReplayRecorder, replayChunks, replayCues, type ReplayCue, type ReplaySummary } from '../shared/match-replay.ts';
 import { arenaForPlayerCount, NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, type ArenaId } from '../shared/arenas.ts';
 
 type GameFormat = 'duel' | 'ffa' | 'bo3';
@@ -46,6 +47,10 @@ class DuelRoom extends Room {
   private diagnosticCommandEvent = 0;
   private debugExports = new Set<string>();
   private debugExportTimes = new Map<string, number>();
+  private replayRecorder = new MatchReplayRecorder('online', randomUUID);
+  private completedReplays = new Map<string, string>();
+  private replayRequestTimes = new Map<string, number>();
+  private latestReplay: ReplaySummary | undefined;
 
   onCreate(options: JoinOptions) {
     this.password = String(options.password ?? '');
@@ -76,6 +81,26 @@ class DuelRoom extends Room {
     });
     this.onMessage('ready', (client) => { this.diagnostics.record('client.ready', { seat: this.seats.get(client.sessionId) }); this.sendSnapshot(client); });
     this.onMessage('debug-export', (client, raw) => this.exportDiagnostics(client, raw));
+    this.onMessage('match-replay-request', (client, id: unknown) => {
+      if (typeof id !== 'string' || id.length > 100 || !this.seats.has(client.sessionId)) return;
+      const now = performance.now();
+      if (now - (this.replayRequestTimes.get(client.sessionId) ?? -Infinity) < 1000) {
+        client.send('match-replay-unavailable', { id });
+        return;
+      }
+      this.replayRequestTimes.set(client.sessionId, now);
+      const replay = this.completedReplays.get(id);
+      if (!replay) { client.send('match-replay-unavailable', { id }); return; }
+      const chunks = replayChunks(id, replay);
+      const send = () => {
+        if (!this.clients.includes(client) || this.replayRequestTimes.get(client.sessionId) !== now) return;
+        const next = chunks.next();
+        if (next.done) return;
+        client.send('match-replay-chunk', next.value);
+        this.clock.setTimeout(send, 5);
+      };
+      send();
+    });
     this.onMessage('assets-ready', (client, raw) => {
       const seat = this.seats.get(client.sessionId);
       if (!seat || !this.game || !raw || !Number.isSafeInteger(raw.token) || !this.matchLoading.acknowledge(raw.token, seat)) return;
@@ -115,6 +140,7 @@ class DuelRoom extends Room {
     const seat = this.seats.get(client.sessionId);
     this.diagnostics.record('network.leave', { seat });
     this.debugExportTimes.delete(client.sessionId);
+    this.replayRequestTimes.delete(client.sessionId);
     this.seats.delete(client.sessionId);
     if (seat && this.matchLoading.remove(seat)) this.publishMatchLoading();
     if (!this.game && seat) {
@@ -210,7 +236,10 @@ class DuelRoom extends Room {
       const combatants = [this.game.pendingAttack!.attackerId, this.game.pendingAttack!.defenderId];
       this.broadcast('combat-stack-status', { submittedPlayerIds: combatants.filter((id) => this.combatStackSelections.has(id)) });
     }
-    this.broadcastState();
+    this.broadcastState(replayCues(previousGame, parsed.data, this.game, {
+      perk: perkUseEvent, orkk: orkkActionEvent, wizard: wizardActionEvent, spectre: spectreActionEvent,
+      force: forcePowerActionEvent && (forcePowerActionEvent.action !== 'power-started' || (forcePowerActionEvent.perk === 'force-throw' ? this.game.forceThrow : this.game.forcePull)) ? forcePowerActionEvent : null,
+    }));
     const finishing = this.game;
     if (finishing.phase === 'finishing-fyrebanks-dash') {
       this.clock.setTimeout(() => {
@@ -238,8 +267,18 @@ class DuelRoom extends Room {
     }
   }
 
-  private broadcastState() {
+  private broadcastState(replayEvents: ReplayCue[] = []) {
     const started = performance.now();
+    if (this.game) {
+      if (this.game.phase !== 'finished') this.latestReplay = undefined;
+      const replay = this.replayRecorder.capture(this.game, replayEvents);
+      if (replay) {
+        this.latestReplay = replay.summary;
+        this.completedReplays.set(replay.summary.id, JSON.stringify(replay));
+        if (this.completedReplays.size > 4) this.completedReplays.delete(this.completedReplays.keys().next().value!);
+        this.broadcast('match-replay-ready', replay.summary);
+      }
+    }
     if (this.game && this.matchLoading.prepare(`${(this.game as GameState & { arenaId?: string }).arenaId ?? this.arena}:${this.game.series?.match ?? 1}`, this.seats.values())) {
       this.broadcast('match-loading', this.matchLoading.snapshot());
     }
@@ -336,6 +375,7 @@ class DuelRoom extends Room {
     client.send('lobby-state', { perkMode: this.perkMode, playerCount: this.seats.size, requiredPlayerCount, selections: this.characterSelections, characters: this.characters, seriesCharacters: this.tournamentCharacters, seriesMode: this.format === 'bo3' ? this.seriesMode : null, arena: this.format === 'bo3' ? 'Nagrand, Trench, Pipe (random order)' : arena.name, mode: this.format === 'ffa' ? 'Free For All' : this.format === 'bo3' ? `Best-of-Three · ${this.seriesMode === 'tournament' ? 'The Tournament' : '1 versus 1'}` : '1 versus 1', started: Boolean(this.game) });
     client.send('debug-meta', this.diagnosticMeta());
     if (this.game) client.send('match-loading', this.matchLoading.snapshot());
+    if (this.latestReplay) client.send('match-replay-ready', this.latestReplay);
     if (this.game) client.send('state', this.game);
   }
 

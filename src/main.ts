@@ -34,7 +34,13 @@ import { clearBarbarian, spawnBarbarian, updateBarbarian } from './barbarianVisu
 import { clearWindwalker, spawnWindwalker, updateWindwalker } from './windwalkerVisuals.ts';
 import { clearCarian, spawnCarian, syncCarianGuard, updateCarian } from './carianVisuals.ts';
 import './style.css';
+import './hud-portraits.css';
+import { renderHudPortrait } from './hud-portraits.ts';
 import { mountStatisticsPanel } from './statistics-panel.ts';
+import { isReplayViewer, mountReplayLibrary, OnlineReplayDownload } from './replay-library.ts';
+import { replayCameraPose, type ReplayCameraPose } from './replay-camera.ts';
+import { layoutReplayLabels } from './replay-label-layout.ts';
+import { MatchReplayRecorder, ReplayCursor, isMatchReplay, replayCues, type MatchReplay, type ReplayChunk, type ReplayFrame, type ReplaySummary } from '../shared/match-replay.ts';
 import { arenaSelectMarkup } from './arena-select.ts';
 import { mainMenuMarkup } from './main-menu.ts';
 import { characterStatusCards } from './character-status-cards.ts';
@@ -303,7 +309,11 @@ app.innerHTML = `
     <section class="game hidden" id="game">
       <div class="hud">
         <article class="fighter blue" id="p1Stats"></article>
-        <div class="turn-core"><span id="turnNumber">ROUND 01</span><button class="activate-consume hidden" id="activateConsumeButton" type="button">Activate Consume</button><strong id="turnLabel">AZURE DUMMY</strong><small id="phaseLabel">SELECT AN ACTION</small></div>
+        <div class="turn-core">
+          <div class="hud-portrait" id="hudPortrait1" aria-hidden="true" hidden></div>
+          <div class="turn-copy"><span id="turnNumber">ROUND 01</span><button class="activate-consume hidden" id="activateConsumeButton" type="button">Activate Consume</button><strong id="turnLabel">AZURE DUMMY</strong><small id="phaseLabel">SELECT AN ACTION</small></div>
+          <div class="hud-portrait-opponents" aria-hidden="true"><div class="hud-portrait" id="hudPortrait2" hidden></div><div class="hud-portrait" id="hudPortrait3" hidden></div></div>
+        </div>
         <article class="fighter red" id="p2Stats"></article>
         <article class="fighter violet hidden" id="p3Stats"></article>
       </div>
@@ -340,6 +350,14 @@ app.innerHTML = `
   </main>`;
 
 let gameState = createInitialState();
+const hotseatReplay = new MatchReplayRecorder('hotseat', () => globalThis.crypto?.randomUUID?.() ?? `hotseat-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const onlineReplayDownload = new OnlineReplayDownload();
+let completedHotseatReplay: MatchReplay | undefined;
+let onlineReplaySummary: ReplaySummary | undefined;
+let cachedOnlineReplay: MatchReplay | undefined;
+let replayRequestBusy = false;
+let playback: { cursor: ReplayCursor; nextAt: number; deadline: number;
+  gap: number; quietSince?: number; boardPose: ReplayCameraPose; shot: boolean; finished: boolean } | undefined;
 let mode: 'hotseat' | 'online' = 'hotseat';
 let restartHotseat: (() => Promise<void>) | null = null;
 let merylinBotEnabled = false;
@@ -620,6 +638,7 @@ document.querySelector('#closeCharacterBrowser')!.addEventListener('click', () =
   lobby.scrollIntoView({ block: 'start' });
 });
 mountStatisticsPanel(document.querySelector<HTMLElement>('#openStatistics')!);
+const replayLibrary = mountReplayLibrary(document.querySelector<HTMLButtonElement>('#openSavedReplays')!, updateMatchReplayButtons);
 document.querySelector('#openStatistics')!.addEventListener('click', () => { cameraKeys.clear(); });
 document.querySelector('#freeMoveButton')!.addEventListener('click', () => dispatch({ type: 'free-move', playerId: actingPlayer() }));
 document.querySelector('#activateConsumeButton')!.addEventListener('click', () => {
@@ -699,7 +718,7 @@ handPreviewRegion.addEventListener('pointerout', (event) => {
 });
 // Keep src/hotkeys.ts in sync when changing these shortcuts.
 window.addEventListener('keydown', (event) => {
-  if (document.querySelector<HTMLDialogElement>('#statisticsDialog')?.open) return;
+  if (isReplayViewer || replayLibrary.dialogOpen || document.querySelector<HTMLDialogElement>('#statisticsDialog')?.open) return;
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
   // The diagnostics handler below owns these combinations; do not also Dash.
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === 'KeyR' || event.code === 'KeyD')) return;
@@ -1282,6 +1301,8 @@ function enterHotseatState(state: GameState, bot: boolean, restarting: boolean) 
   localSeat = null;
   gameState = state;
   (gameState as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack = true;
+  hotseatReplay.reset();
+  completedHotseatReplay = hotseatReplay.capture(gameState);
   debugRecorder.start({ mode, build: __GRIDFALL_BUILD__, botMatch: bot ? {
     players: Object.values(state.players).map(player => ({ playerId: player.id, character: player.character,
       controller: player.id === 'P2' ? 'bot' : 'human' })),
@@ -1372,6 +1393,22 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     }
     const connectedRoom = room;
     mode = 'online';
+    onlineReplaySummary = undefined;
+    cachedOnlineReplay = undefined;
+    onlineReplayDownload.cancel();
+    room.onMessage('match-replay-ready', (summary: ReplaySummary) => {
+      if (room !== connectedRoom) return;
+      onlineReplaySummary = summary;
+      if (cachedOnlineReplay?.summary.id !== summary.id) cachedOnlineReplay = undefined;
+      if (gameState.phase === 'finished' && gameState.matchEndedAt === summary.endedAt
+        && !byId('matchResultsModal').classList.contains('hidden')) renderMatchResults();
+    });
+    room.onMessage('match-replay-chunk', (chunk: ReplayChunk) => {
+      if (room === connectedRoom) onlineReplayDownload.receive(chunk);
+    });
+    room.onMessage('match-replay-unavailable', ({ id }: { id: string }) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel(id);
+    });
     debugRecorder.event('network.connected', { roomId: room.roomId, sessionId: room.sessionId });
     debugRecorder.attachRoom(room);
     resetCombatSummary();
@@ -1512,6 +1549,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     room.onMessage('notice', (message: string) => { debugRecorder.event('network.notice', message); notify(message); });
     room.onError((code, message) => debugRecorder.event('network.error', { code, message }));
     room.onDrop((code, reason) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel();
       pendingOnlineDanceSteps.clear();
       debugRecorder.event('network.drop', { code, reason });
       byId('connection').classList.add('reconnecting');
@@ -1527,6 +1565,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       notify('Reconnected to the room.');
     });
     room.onLeave((code, reason) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel();
       releaseMatchWait?.();
       releaseMatchWait = undefined;
       setAssetPreparationStatus();
@@ -1832,6 +1871,7 @@ game.addEventListener('pointerdown', event => {
 });
 
 function dispatch(command: GameCommand, fromBot = false) {
+  if (isReplayViewer) return;
   if (merylinBotEnabled && mode === 'hotseat' && command.playerId === 'P2' && !fromBot) return;
   if (mode === 'online' && command.playerId !== localSeat) return;
   // Ignore stale turn-action clicks after control passes to another Player.
@@ -1880,6 +1920,14 @@ function dispatch(command: GameCommand, fromBot = false) {
   if (seriesMatchChanged) resetSeriesMatchVisuals();
   else startResolvedFireSpell(previousGameState, gameState);
   const perkUseEvent = perkUseEventForTransition(previousGameState, command, gameState);
+  if (seriesMatchChanged) completedHotseatReplay = undefined;
+  completedHotseatReplay = hotseatReplay.capture(gameState, replayCues(previousGameState, command, gameState, {
+    perk: perkUseEvent, orkk: orkkActionEventForCommand(previousGameState, command),
+    wizard: wizardActionEventForCommand(previousGameState, command),
+    force: obiWanPowerVisualIntent && (obiWanPowerVisualIntent.kind !== 'start' || gameState.forceThrow || gameState.forcePull)
+      ? forcePowerActionEventForCommand(previousGameState, command) : null,
+    spectre: spectreActionEventForCommand(previousGameState, command),
+  })) ?? completedHotseatReplay;
   selection.send({ type: 'CLEAR' });
   if (command.type === 'cancel-targeting' && previousGameState.lensSelection && gameState.phase === 'active') selection.send({ type: 'SELECT_ATTACK', cardInstanceId: previousGameState.lensSelection.cardInstanceId });
   if (orkkVisualIntent) applyOrkkVisualIntent(orkkVisualIntent);
@@ -2000,7 +2048,8 @@ function renderUI() {
   const pendingConsumePlayer = gameState.pendingManaChoice ? gameState.players[gameState.pendingManaChoice] : null;
   const mayRestoreConsume = gameState.phase === 'active' && Boolean(pendingConsumePlayer) && pendingConsumePlayer!.actionsRemaining === 2 && !pendingConsumePlayer!.freeMoveUsed && canLocalAct(pendingConsumePlayer!.id);
   consumeButton.classList.toggle('hidden', !mayRestoreConsume);
-  byId('turnLabel').textContent = gameState.phase === 'finished' ? `${gameState.players[gameState.winner!].name} wins` : `${actor.name}'s turn`;
+  const winner = gameState.winner ? gameState.players[gameState.winner] : undefined;
+  byId('turnLabel').textContent = gameState.phase === 'finished' ? winner ? `${winner.name} wins` : 'Draw' : `${actor.name}'s turn`;
   const activeColor = playerUiColor(actor.id);
   byId('turnLabel').style.color = activeColor;
   byId('turnLabel').style.textShadow = `0 0 12px ${activeColor}`;
@@ -2024,12 +2073,7 @@ function renderUI() {
     button.addEventListener('pointermove', positionCardPreview);
     button.addEventListener('pointerleave', hideCardPreview);
   });
-  const hudPlayerIds = hudSeatPlayerIds();
-  document.querySelector<HTMLElement>('.hud')?.classList.toggle('three-player', hudPlayerIds.length > 2);
-  renderFighter(hudPlayerIds[0], 'p1Stats', 'left');
-  renderFighter(hudPlayerIds[1], 'p2Stats', 'right');
-  byId('p3Stats').classList.toggle('hidden', !hudPlayerIds[2]);
-  if (hudPlayerIds[2]) renderFighter(hudPlayerIds[2], 'p3Stats', 'right');
+  renderFighterHud();
   renderOpponentHand();
   renderMindTricksReveal();
   renderSpellEchoBars();
@@ -2302,9 +2346,15 @@ function renderMatchResults() {
   const hotseatControls = restart
     ? `<button type="button" id="restartHotseatMatch"${series ? ' title="Restart the series from Match 1"' : ''}>Restart</button><button type="button" id="backFromHotseatMatch">Back</button>`
     : '';
-  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${readyControls}${hotseatControls}<button type="button" id="downloadCombatSummary">Download CSV summary</button>${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
+  const replay = currentReplaySummary();
+  const replaySaved = Boolean(replay && replayLibrary.isSaved(replay.id));
+  const replayControls = replay ? `<button type="button" id="playMatchReplay" ${replayRequestBusy ? 'disabled' : ''}>Play Replay</button>
+    <button type="button" id="saveMatchReplay" ${replayRequestBusy || replaySaved ? 'disabled' : ''}>${replaySaved ? 'Replay Saved' : 'Save Replay'}</button>` : '';
+  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}<button type="button" id="downloadCombatSummary">Download CSV summary</button>${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
   modal.classList.remove('hidden');
   byId('downloadCombatSummary').addEventListener('click', downloadCombatSummary);
+  modal.querySelector('#playMatchReplay')?.addEventListener('click', () => void useCompletedReplay(false));
+  modal.querySelector('#saveMatchReplay')?.addEventListener('click', () => void useCompletedReplay(true));
   const restartButton = modal.querySelector<HTMLButtonElement>('#restartHotseatMatch');
   if (restartButton && restart) restartButton.addEventListener('click', () => {
     restartButton.disabled = true;
@@ -2313,6 +2363,52 @@ function renderMatchResults() {
   modal.querySelector<HTMLButtonElement>('#backFromHotseatMatch')?.addEventListener('click', () => void leaveMatch());
   modal.querySelectorAll<HTMLButtonElement>('[data-series-ready]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'ready-series-match', playerId: button.dataset.seriesReady as PlayerId })));
   modal.querySelector<HTMLButtonElement>('#closeMatchResults')?.addEventListener('click', () => modal.classList.add('hidden'));
+}
+
+function currentReplaySummary() {
+  if (mode === 'hotseat') return completedHotseatReplay?.summary;
+  return gameState.matchEndedAt === onlineReplaySummary?.endedAt ? onlineReplaySummary : undefined;
+}
+
+function updateMatchReplayButtons() {
+  const summary = currentReplaySummary();
+  if (!summary || gameState.phase !== 'finished') return;
+  const play = document.querySelector<HTMLButtonElement>('#playMatchReplay');
+  const save = document.querySelector<HTMLButtonElement>('#saveMatchReplay');
+  const saved = replayLibrary.isSaved(summary.id);
+  if (play) play.disabled = replayRequestBusy;
+  if (save) {
+    save.disabled = replayRequestBusy || saved;
+    save.textContent = saved ? 'Replay Saved' : 'Save Replay';
+  }
+}
+
+async function useCompletedReplay(save: boolean) {
+  const summary = currentReplaySummary();
+  if (gameState.phase !== 'finished' || replayRequestBusy || !summary) return;
+  replayRequestBusy = true;
+  const playButton = byId('playMatchReplay') as HTMLButtonElement;
+  updateMatchReplayButtons();
+  try {
+    let replay = mode === 'hotseat' ? completedHotseatReplay : cachedOnlineReplay;
+    const replayRoom = room;
+    if (!replay && mode === 'online' && replayRoom) {
+      replay = await onlineReplayDownload.request(summary, id => replayRoom.send('match-replay-request', id));
+      if (room === replayRoom && onlineReplaySummary?.id === summary.id) cachedOnlineReplay = replay;
+    }
+    if (!replay) return notify('The match replay is unavailable.');
+    if (save) {
+      await replayLibrary.persist(replay);
+    } else if (currentReplaySummary()?.id === summary.id && gameState.phase === 'finished' && !game.classList.contains('hidden')) {
+      replayLibrary.play(replay, playButton);
+    }
+  } catch (error) {
+    console.error('Could not open or save replay.', error);
+    notify(save ? 'Could not save the replay. Check browser storage and try again.' : 'Could not load the replay. Try again.');
+  } finally {
+    replayRequestBusy = false;
+    updateMatchReplayButtons();
+  }
 }
 
 async function downloadCombatSummary() {
@@ -2692,14 +2788,31 @@ function hintsRulesHtml(ru: boolean) {
     <article><h3>Combat Stack</h3><ol><li><b>Before combat:</b> resolve the Defender's pre-combat Card effect first, then the Attacker's pre-combat Card effect.</li><li><b>Reveal:</b> reveal the selected Attack and Defend Cards. The combat screen lists every pre-combat Value change, Damage instance, and cancelled effect.</li><li><b>Combat Cards:</b> a Combat Card is any separate Card from Hand that can optionally be applied after the Attack and Defend Cards have been selected and played. Each Player privately selects no more than one applicable Combat Card, or selects “Use no Combat Cards.” Neither Player's selection or effect is shown until both have submitted.</li><li><b>Combat Card reveal:</b> reveal both selections together, apply their effects, update Attack and Defend Values, and list every newly applied effect.</li><li><b>Result and confirmation:</b> compare the final Values. Attack above Defend deals the difference as combat Damage; a tie or lower Attack deals none. After both Players confirm and close the combat screen, resolve and animate the Attacker's post-combat effects first, followed by the Defender's post-combat effects.</li></ol><p>Cancelling a played Card's effect does not cancel external modifiers unless their own rules say so. Choices intrinsic to the already played Attack or Defend Card are combat effects, but are not additional Combat Cards from Hand.</p><h3>Status Cards</h3><p>Status Cards occupy Hand space and apply their effects while held. Their orange highlight distinguishes them from regular Cards. Each Status specifies whether it may be discarded or Removed. At the five-Card end-of-turn Hand limit, non-discardable Status Cards cannot be chosen for a normal discard. By default, a Blessing is Removed from its holder's Deck whenever that holder uses or discards it, unless the Blessing explicitly states otherwise.</p></article></div>`;
 }
 
-function renderFighter(id: PlayerId, elementId: string, side: 'left' | 'right') {
+function renderFighterHud() {
+  const ids = hudSeatPlayerIds();
+  document.querySelector('.hud')?.classList.toggle('three-player', ids.length > 2);
+  byId('p3Stats').classList.toggle('hidden', !ids[2]);
+  byId('hudPortrait3').hidden = !ids[2];
+  ids.forEach((id, index) => renderFighter(id, index + 1));
+}
+
+function renderFighter(id: PlayerId, slot: number) {
   const player = gameState.players[id];
-  const element = byId(elementId);
-  element.className = `fighter ${side}${elementId === 'p3Stats' ? ' violet' : ''}`;
-  element.style.setProperty('--fighter-color', playerUiColor(id));
+  const side = slot === 1 ? 'left' : 'right';
+  const element = byId(`p${slot}Stats`);
+  const color = playerUiColor(id);
+  const identity = `${gameState.matchStartedAt ?? ''}:${id}:${player.character}`;
+  element.className = `fighter ${side}${slot === 3 ? ' violet' : ''}`;
+  element.style.setProperty('--fighter-color', color);
   // Combat is resolved in state before its authored attack animation reaches
-  // the victim. Preserve the last presented HP/statuses until that hit frame.
-  if (combatImpactUiDeferred() && element.querySelector('.hp-copy')) return;
+  // the victim. Keep HP, statuses and portrait condition together at that hit.
+  const updateHealth = element.dataset.fighterIdentity !== identity || !combatImpactUiDeferred();
+  renderHudPortrait(byId(`hudPortrait${slot}`), player, {
+    active: gameState.phase !== 'finished' && gameState.activePlayerId === id,
+    imageUrl: characterProfile(player.character), identity, side, color, updateHealth,
+  });
+  if (!updateHealth) return;
+  element.dataset.fighterIdentity = identity;
   const hpPercent = player.hp / player.maxHp * 100;
   const manaMode = player.manaMode === 'consume' ? '<small>CONSUME</small>' : '';
   const mana = player.character === 'magician' ? `<div class="mana-storage" title="Classic Wizardry Mana: ${player.manaPoints}/3">${[1, 2, 3].map((point) => `<i class="${point <= player.manaPoints ? 'filled' : ''}"></i>`).join('')}${manaMode}</div>` : '';
@@ -2710,7 +2823,11 @@ function renderFighter(id: PlayerId, elementId: string, side: 'left' | 'right') 
   const totalDamage = player.matchStats?.totalDamage ?? 0;
   const removedCount = Object.values(gameState.players).some((candidate) => candidate.character === 'kazka')
     ? `<small class="fighter-removed-count" title="Negative Status Cards in Removed Deck · ${Math.max(0, (player.removedDeck?.length ?? 0) - (player.weaverRemovedAtLastChoice ?? 0))} since the last Choice Event">REMOVE ${player.removedDeck?.length ?? 0}</small>` : '';
-  element.innerHTML = `<div><span>${id === 'P1' ? 'PLAYER 01' : id === 'P2' ? 'PLAYER 02' : 'PLAYER 03'}${title}</span><strong>${player.name}</strong>${removedCount}</div><div class="fighter-vitals"><div class="fighter-damage" aria-label="${escapeHtml(player.name)} total damage dealt: ${totalDamage}"><span>TOTAL DAMAGE</span><b>${totalDamage}</b></div><div class="hp-copy"><b>${player.hp}</b> / ${player.maxHp} HP</div></div><div class="hp-track"><i style="width:${hpPercent}%"></i>${abilityIcon || statusIcons ? `<div class="hud-status-strip" aria-label="${escapeHtml(player.name)} ability and statuses">${abilityIcon}${statusIcons}</div>` : ''}</div>${mana}${pyro}`;
+  element.innerHTML = `<div class="fighter-identity"><span>PLAYER 0${id.slice(1)}${title}</span>
+    <div class="fighter-name-line"><strong>${escapeHtml(player.name)}</strong><div class="hp-copy"><b>${player.hp}</b> / ${player.maxHp} HP</div></div>
+    ${removedCount}</div>
+    <div class="fighter-damage" aria-label="${escapeHtml(player.name)} total damage dealt: ${totalDamage}"><span>TOTAL DAMAGE</span><b>${totalDamage}</b></div>
+    <div class="hp-track"><i style="width:${hpPercent}%"></i>${abilityIcon || statusIcons ? `<div class="hud-status-strip" aria-label="${escapeHtml(player.name)} ability and statuses">${abilityIcon}${statusIcons}</div>` : ''}</div>${mana}${pyro}`;
 }
 
 function playerUiColor(playerId: PlayerId) {
@@ -3543,7 +3660,7 @@ function renderCombatReveal() {
   const modal = byId('combatRevealModal');
   const reveal = gameState.combatReveal;
   activeCombatSummary = false;
-  modal.classList.toggle('hidden', !reveal);
+  modal.classList.toggle('hidden', isReplayViewer || !reveal);
   if (!reveal) {
     modal.style.removeProperty('--combat-attack-portrait');
     modal.style.removeProperty('--combat-defend-portrait');
@@ -3657,8 +3774,8 @@ function renderCombatReveal() {
     }
     combatRevealWasVisible = false;
     combatSummaryHidden = false;
-    modal.innerHTML = lastCombatSummaryOpen ? lastCombatSummaryHtml : '';
-    modal.classList.toggle('hidden', !lastCombatSummaryOpen || !lastCombatSummaryHtml);
+    modal.innerHTML = !isReplayViewer && lastCombatSummaryOpen ? lastCombatSummaryHtml : '';
+    modal.classList.toggle('hidden', isReplayViewer || !lastCombatSummaryOpen || !lastCombatSummaryHtml);
     modal.querySelector('#closeCombatSummary')?.addEventListener('click', () => {
       lastCombatSummaryOpen = false;
       renderCombatReveal();
@@ -3884,6 +4001,7 @@ function renderCombatReveal() {
       target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) }
     : null;
   combatRevealWasVisible = true;
+  if (isReplayViewer) return;
   const attackDefinition = cardDefinition({ instanceId: '', cardId: reveal.attackCardId });
   const attack = attackDefinition;
   const attackRulesHtml = cardRulesHtml(attack, false);
@@ -4106,6 +4224,7 @@ function renderCombatReveal() {
 }
 
 function acknowledgeCombatReveal() {
+  if (isReplayViewer) return;
   if (!gameState.combatReveal) return;
   if (mode === 'online') {
     submitOnlineCombatAcknowledgement(gameState.combatReveal.expiresAt);
@@ -4125,6 +4244,7 @@ function acknowledgeCombatReveal() {
   debugRecorder.state(second.state);
   syncOraclePresentation(gameState, second.state);
   gameState = second.state;
+  completedHotseatReplay = hotseatReplay.capture(gameState) ?? completedHotseatReplay;
   renderAll();
 }
 
@@ -4415,6 +4535,7 @@ function hideCardPreview(event?: Event) {
 }
 
 function canLocalAct(playerId: PlayerId) {
+  if (isReplayViewer) return false;
   const blessingPending = (blessingPresentationQueues.get(playerId) ?? []).some((presentation) => !presentation.released);
   return !blessingPending && (mode === 'hotseat' ? !merylinBotEnabled || playerId === 'P1' : localSeat === playerId);
 }
@@ -5106,7 +5227,7 @@ const STAT_EFFECT_BUBBLE_DURATION_MS = 2500;
 const SLIDE_EARLY_TRIGGER_MS = 100;
 const SLIDE_GLIDE_DURATION_MS = 210;
 const DIRECT_SLIDE_GLIDE_DURATION_MS = 320;
-type PerkUseLabel = { element: HTMLDivElement; cardId: CardTypeId; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
+type PerkUseLabel = { element: HTMLDivElement; cardId?: CardTypeId; objectId?: string; combatPosition?: Cell; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
 const perkUseLabels = new Map<PlayerId, PerkUseLabel>();
 const PERK_LABEL_HOLD_MS = 1900;
 const PERK_LABEL_FADE_MS = 850;
@@ -5529,6 +5650,7 @@ frameWorkProfiler.observeLongFrames(
 );
 // Keep camera and visual-setting shortcuts documented in src/hotkeys.ts.
 window.addEventListener('keydown', (event) => {
+  if (isReplayViewer || replayLibrary.dialogOpen) return;
   if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === 'KeyR' || event.code === 'KeyD')) {
     event.preventDefault();
@@ -5630,7 +5752,8 @@ renderer.setAnimationLoop((time) => {
   const deltaSeconds = Math.min(frameDeltaMs / 1000, 0.05);
   previousFrameTime = time;
   // Loading owns the first render, including the time before prewarming begins.
-  if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene)) return;
+  if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene) || replayLibrary.active) return;
+  if (isReplayViewer) updateReplayPlayback(time);
   const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
   if (nagrandOuterRingGroup.visible) updateNagrandBrazierFire(time);
@@ -6164,10 +6287,8 @@ function spawnDamageVisual(playerId: PlayerId, amount: number, collision: boolea
 
 function refreshCombatImpactUi() {
   updateCharacterHealthBars(true);
-  const hudPlayerIds = hudSeatPlayerIds();
-  renderFighter(hudPlayerIds[0], 'p1Stats', 'left');
-  renderFighter(hudPlayerIds[1], 'p2Stats', 'right');
-  if (hudPlayerIds[2]) renderFighter(hudPlayerIds[2], 'p3Stats', 'right');
+  if (isReplayViewer) return;
+  renderFighterHud();
 }
 
 function spawnHealingVisual(playerId: PlayerId, amount: number) {
@@ -9473,16 +9594,23 @@ function spawnPerkUseLabel(event: PerkUseEvent) {
     if (character) loganAttackVisuals.push(new PreparationVisual(scene, character.position,
       performance.now(), event.level ?? 1, character));
   }
-  if (!perkLabelsVisible) return;
+  spawnCardUseLabel(event);
+}
+
+function spawnCardUseLabel(event: Omit<PerkUseEvent, 'cardId'> & { cardId?: CardTypeId; objectId?: string; combatPosition?: Cell }) {
+  if (!perkLabelsVisible && !isReplayViewer) return;
   perkUseLabels.get(event.playerId)?.element.remove();
   const element = document.createElement('div');
   element.className = 'perk-use-label';
+  element.classList.toggle('replay-combat-label', Boolean(event.combatPosition));
   element.style.setProperty('--player-color', playerUiColor(event.playerId));
   element.innerHTML = cardTextHtml(event.level ? `${event.name} - lvl${event.level}` : event.name);
   overheadStatusLayer.appendChild(element);
   perkUseLabels.set(event.playerId, {
     element,
     cardId: event.cardId,
+    objectId: event.objectId,
+    combatPosition: event.combatPosition,
     startedAt: performance.now(),
     fadeDuration: PERK_LABEL_FADE_MS,
     cellKey: cellLabel(gameState.players[event.playerId].position),
@@ -9495,6 +9623,7 @@ function clearPerkUseLabels() {
 }
 
 function fadePerkUseLabelForMovement(playerId: PlayerId, cellKey: string, cause?: GameState['players'][PlayerId]['visualMovementCause'], sourceCardId?: CardTypeId) {
+  if (isReplayViewer) return;
   const label = perkUseLabels.get(playerId);
   if (!label || label.cellKey === cellKey) return;
   label.cellKey = cellKey;
@@ -9504,10 +9633,12 @@ function fadePerkUseLabelForMovement(playerId: PlayerId, cellKey: string, cause?
 }
 
 function updatePerkUseLabels(time: number) {
+  const combatLabels: { element: HTMLDivElement; x: number; bottom: number; width: number; height: number }[] = [];
   perkUseLabels.forEach((label, playerId) => {
-    const group = dummyGroups.get(playerId);
+    const object = label.objectId ? objectGroups.get(label.objectId) : undefined;
+    const group = object ?? dummyGroups.get(playerId);
     const healthBar = characterHealthBars.get(playerId);
-    if (!perkLabelsVisible || !group?.visible || !healthBar) {
+    if (!label.combatPosition && ((!perkLabelsVisible && !isReplayViewer) || !group?.visible || !healthBar)) {
       label.element.classList.add('hidden');
       return;
     }
@@ -9519,14 +9650,27 @@ function updatePerkUseLabels(time: number) {
       perkUseLabels.delete(playerId);
       return;
     }
-    perkLabelScreenPosition.copy(healthBar.position).project(camera);
+    if (object) perkLabelScreenPosition.copy(object.position).addScaledVector(camera.up, 2.4);
+    else if (group?.visible && healthBar) perkLabelScreenPosition.copy(healthBar.position);
+    else if (label.combatPosition) perkLabelScreenPosition.copy(worldPosition(label.combatPosition)).y += 2.4;
+    perkLabelScreenPosition.project(camera);
     const onScreen = perkLabelScreenPosition.z >= -1 && perkLabelScreenPosition.z <= 1;
-    label.element.classList.toggle('hidden', !onScreen);
+    label.element.classList.toggle('hidden', !onScreen && !label.combatPosition);
     const projectedY = (-perkLabelScreenPosition.y * 0.5 + 0.5) * renderedBoardHeight;
-    const statusTop = overheadStatusBounds.get(playerId)?.top ?? projectedY - 26;
-    positionOverlay(label.element, (perkLabelScreenPosition.x * 0.5 + 0.5) * renderedBoardWidth, Math.min(projectedY - 26, statusTop - 10));
+    const statusTop = (object ? undefined : overheadStatusBounds.get(playerId)?.top) ?? projectedY - 26;
+    const x = (perkLabelScreenPosition.x * 0.5 + 0.5) * renderedBoardWidth;
+    const bottom = Math.min(projectedY - 26, statusTop - 10);
+    if (label.combatPosition) combatLabels.push({ element: label.element,
+      x: Number.isFinite(x) ? x : renderedBoardWidth / 2, bottom: Number.isFinite(bottom) ? bottom : renderedBoardHeight / 2,
+      width: label.element.offsetWidth, height: label.element.offsetHeight });
+    else positionOverlay(label.element, x, bottom);
     label.element.style.opacity = String(THREE.MathUtils.clamp(opacity, 0, 1));
   });
+  if (combatLabels.length) {
+    const headerBottom = byId('replayStatus').getBoundingClientRect().bottom - boardEl.getBoundingClientRect().top;
+    const positions = layoutReplayLabels(combatLabels, renderedBoardWidth, renderedBoardHeight, headerBottom);
+    positions.forEach(({ x, bottom }, index) => positionOverlay(combatLabels[index].element, x, bottom));
+  }
 }
 
 function playSpectreAnimation(group: THREE.Group, name: SpectreAnimationName, fade = 0.12) {
@@ -13014,6 +13158,7 @@ function updateFyreAttackPreview(preview?: typeof fyreAttackPreview) {
 }
 
 function updateFyrebanksPreview() {
+  if (isReplayViewer) return;
   const player = gameState.players[actingPlayer()];
   if (player.character !== 'fyrebanks' || !canLocalAct(player.id) || !['active', 'defending', 'choosing-ray-of-fire-square', 'choosing-lens-target'].includes(gameState.phase)
     || (gameState.phase === 'defending' ? gameState.pendingAttack?.defenderId : gameState.activePlayerId) !== player.id) {
@@ -13341,6 +13486,7 @@ function highlightCells() {
 }
 
 function updateMovementPathPreview() {
+  if (isReplayViewer) return;
   let preview: MovementPreview | undefined = lensPreviewRoute;
   const showMovement = movementPreviewEnabled || movementPreviewAltKeys.size > 0;
   const wantsPreview = showMovement || shieldPreviewRoutes.size > 0 || [...movementPreviewRoutes.values()].some(entry => entry.kind === 'ability'
@@ -13498,6 +13644,7 @@ function updateMovementPathPreview() {
 }
 
 function updateTargetHighlights(time: number) {
+  if (isReplayViewer) return;
   const selected = selection.getSnapshot().context.selection;
   if (!targetHighlightsDirty && targetHighlightState === gameState && targetHighlightSelection === selected) {
     animateTargetHighlights(time);
@@ -14172,6 +14319,10 @@ function resize() {
   renderedBoardHeight = height;
   renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
   fitCameraToArena(visualBoardWidth(), visualBoardHeight(), true);
+  if (playback) {
+    playback.boardPose = { position: camera.position.clone(), target: controls.target.clone() };
+    playback.shot = false;
+  }
 }
 
 let browserCharacter: SelectableCharacter = CHARACTER_BROWSER_ORDER[0];
@@ -14721,6 +14872,10 @@ export async function prepareStartupGameGraphics() {
   wrecknaLichTexture = await loadGameArtworkTexture(wrecknaLichIconSource);
   wrecknaLichTexture.colorSpace = THREE.SRGBColorSpace;
   renderer.initTexture(wrecknaLichTexture);
+  if (isReplayViewer) {
+    await receiveReplay();
+    return;
+  }
   for (const character of STARTUP_CHARACTERS) {
     getCharacterPreviewModel(character);
     if (character !== 'kazka') {
@@ -14741,6 +14896,177 @@ export async function prepareStartupGameGraphics() {
   }
   setAssetPreparationStatus();
   queueMicrotask(joinRoomFromUrl);
+}
+
+function receiveReplay() {
+  document.body.classList.add('replay-viewer');
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape') window.parent.postMessage('gridfall-replay-exit', location.origin);
+    if (assetLoading.hidden || event.key === 'Escape') event.stopImmediatePropagation();
+  }, { capture: true });
+  return new Promise<void>((resolve, reject) => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'gridfall-replay') return;
+      window.removeEventListener('message', receive);
+      if (!isMatchReplay(event.data.replay)) { reject(new Error('Invalid match replay.')); return; }
+      startReplay(event.data.replay).then(resolve, reject);
+    };
+    window.addEventListener('message', receive);
+    window.parent.postMessage('gridfall-replay-ready', location.origin);
+  });
+}
+
+async function startReplay(replay: MatchReplay) {
+  const cursor = new ReplayCursor(replay);
+  gameState = cursor.state;
+  await prepareGameResources(visualArena().id, Object.values(gameState.players).map(player => player.character));
+  lightingArenaId = visualArena().id;
+  setArenaLightingDefaults();
+  lobby.classList.add('hidden');
+  game.classList.remove('hidden');
+  controls.enabled = false;
+  const status = document.createElement('div');
+  status.id = 'replayStatus';
+  status.className = 'replay-status';
+  status.setAttribute('role', 'status');
+  game.append(status);
+  syncBoard();
+  updateCharacterHealthBars(true);
+  resize();
+  playback = { cursor, nextAt: performance.now(), deadline: 0, gap: 0,
+    boardPose: { position: camera.position.clone(), target: controls.target.clone() }, shot: false, finished: false };
+  updateReplayStatus();
+}
+
+function updateReplayStatus() {
+  const view = playback;
+  if (!view) return;
+  const winner = gameState.winner && gameState.players[gameState.winner];
+  byId('replayStatus').textContent = view.finished ? winner ? `Replay complete · ${winner.name} wins` : 'Replay complete · Draw'
+    : `Round ${gameState.turn} · ${gameState.players[gameState.activePlayerId].name}`;
+}
+
+function setReplayCamera(pose: ReplayCameraPose) {
+  cameraMotion.input(() => {
+    camera.position.copy(pose.position);
+    controls.target.copy(pose.target);
+  });
+}
+
+function frameReplayShot(subjects: THREE.Vector3[], wide: boolean) {
+  const view = playback!;
+  if (!subjects.length || (wide && (view.shot || gameState.combatReveal))) return;
+  const attack = gameState.pendingAttack;
+  const blockers: THREE.Box3[] = [];
+  for (let y = 0; y < visualBoardHeight(); y++) for (let x = 1; x <= visualBoardWidth(); x++) {
+    const cell = { x, y };
+    if (!(gameState.elevations[cellLabel(cell)] > 0)) continue;
+    const pos = worldPosition(cell);
+    blockers.push(new THREE.Box3(new THREE.Vector3(pos.x - .95, pos.y - 2, pos.z - .95),
+      new THREE.Vector3(pos.x + .95, pos.y, pos.z + .95)));
+  }
+  for (const object of gameState.objects) {
+    if (object.hp <= 0 || object.id === attack?.defenderTombId || object.id === attack?.defenderReplicaId || object.id === attack?.attackerReplicaId) continue;
+    if (object.kind !== 'wall-pillar' && object.kind !== 'wooden-box' && object.kind !== 'tomb') continue;
+    const pos = worldPosition(object.position);
+    const height = object.kind === 'wall-pillar' ? 3 : 1.35;
+    const half = object.kind === 'wall-pillar' ? .58 : .78;
+    blockers.push(new THREE.Box3(new THREE.Vector3(pos.x - half, pos.y, pos.z - half),
+      new THREE.Vector3(pos.x + half, pos.y + height, pos.z + half)));
+  }
+  const pose = replayCameraPose(view.boardPose, subjects, blockers, camera.fov, camera.aspect, wide);
+  if (pose === view.boardPose) return;
+  setReplayCamera(pose);
+  view.shot = true;
+}
+
+function showReplayCard(playerId: PlayerId, cardId: CardTypeId, name?: string, combatPosition?: Cell, objectId?: string) {
+  spawnCardUseLabel({ playerId, cardId, combatPosition, objectId, name: name ?? cardDefinition({ instanceId: '', cardId }).name });
+}
+
+function applyReplayFrame(frame: ReplayFrame, state: GameState) {
+  const previous = gameState;
+  gameState = state;
+  syncOraclePresentation(previous, state);
+  if ((gameState.perkUndoRevision ?? 0) !== (previous.perkUndoRevision ?? 0)) resetPerkUndoVisuals();
+  startResolvedFireSpell(previous, state);
+  for (const cue of frame.cues ?? []) if (cue.kind === 'orkk') applyOrkkVisualIntent(orkkVisualIntentForAction(cue.event));
+  renderCombatReveal();
+  syncBoard();
+  updateCharacterHealthBars(true);
+  for (const cue of frame.cues ?? []) {
+    if (cue.kind === 'perk') spawnPerkUseLabel(cue.event);
+    if (cue.kind === 'card') showReplayCard(cue.playerId, cue.cardId);
+    if (cue.kind === 'action') spawnCardUseLabel(cue);
+    if (cue.kind === 'wizard') applyWizardPowerVisualIntent(wizardPowerVisualIntentForAction(cue.event));
+    if (cue.kind === 'force') applyObiWanPowerVisualIntent(obiWanPowerVisualIntentForAction(cue.event));
+    if (cue.kind === 'spectre') applySpectreVisualIntent(spectreVisualIntentForAction(cue.event));
+  }
+  if (frame.beat === 'combat-ready' && frame.combat) {
+    const { attacker, defender, attack, defense, modifiers } = frame.combat;
+    const label = (id: PlayerId, card: CardTypeId | null) => [
+      card ? cardDefinition({ instanceId: '', cardId: card }).name : 'Take the hit',
+      ...(modifiers?.[id] ?? []).map(cardId => cardDefinition({ instanceId: '', cardId }).name),
+    ].join(' + ');
+    const pending = gameState.pendingAttack;
+    const attackPosition = pending?.attackerPosition ?? gameState.players[attacker].position;
+    const defensePosition = pending?.defenderPosition ?? gameState.players[defender].position;
+    frameReplayShot([
+      worldPosition(attackPosition), worldPosition(defensePosition),
+      ...(pending?.lensAttack ? [worldPosition(pending.lensAttack.position)] : []),
+    ], false);
+    showReplayCard(attacker, attack, label(attacker, attack), attackPosition, pending?.attackerReplicaId);
+    showReplayCard(defender, defense ?? attack, label(defender, defense), defensePosition, pending?.defenderReplicaId ?? pending?.defenderTombId);
+  } else if (frame.beat === 'action') {
+    const moving = Object.values(state.players).filter(player => cellLabel(player.position) !== cellLabel(previous.players[player.id].position));
+    frameReplayShot(moving.flatMap(player => [
+      worldPosition(previous.players[player.id].position),
+      worldPosition(player.position),
+    ]), true);
+  }
+  if (frame.beat === 'turn') updateReplayStatus();
+}
+
+function updateReplayPlayback(time: number) {
+  const view = playback;
+  if (!view || view.finished || time < view.nextAt) return;
+  if (view.gap > 0) {
+    const busy = botActionPresentationActive(time) || Boolean(gameState.phase === 'finished' && finishingBlowVisualsActive(time));
+    if (busy && time < view.deadline) {
+      view.quietSince = undefined;
+      return;
+    }
+    view.quietSince ??= time;
+    if (time - view.quietSince < view.gap) return;
+    view.quietSince = undefined;
+    view.gap = 0;
+  }
+  if (view.shot && !gameState.combatReveal && gameState.phase !== 'choosing-frostmourne') {
+    view.shot = false;
+    setReplayCamera(view.boardPose);
+    view.nextAt = time + 420;
+    return;
+  }
+  for (let i = 0; i < 16; i++) {
+    const step = view.cursor.next();
+    if (!step) {
+      view.finished = true;
+      updateReplayStatus();
+      return;
+    }
+    applyReplayFrame(step.frame, step.state);
+    switch (step.frame.beat) {
+      case 'state': continue;
+      case 'combat-ready': view.nextAt = time + 420; return;
+      case 'combat-impact': if (gameState.phase === 'choosing-frostmourne') continue; view.gap = 430; break;
+      case 'finish': view.gap = 650; break;
+      case 'turn': view.gap = 420; break;
+      case 'action': view.gap = step.frame.cues?.length ? 620 : 220; break;
+    }
+    view.deadline = time + 8000;
+    view.nextAt = time + 30;
+    return;
+  }
 }
 
 let arenaGraphicsPreparation: Promise<void> | undefined;

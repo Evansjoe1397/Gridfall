@@ -56,6 +56,12 @@ export const HOTKEY_SECTIONS: readonly ShortcutSection[] = [
     ],
   },
   {
+    title: 'Replays',
+    shortcuts: [
+      { keys: ['Esc'], action: 'Exit Match Replay or close Saved Replays.', detail: 'Works while either replay window is open, including while the replay battlefield is loading.' },
+    ],
+  },
+  {
     title: 'Visual settings',
     shortcuts: [
       { keys: ['Shift', 'V'], action: 'Toggle visual polish.', detail: 'Enabled by default, including polished Nagrand tiles. The Pipe remains unchanged.' },

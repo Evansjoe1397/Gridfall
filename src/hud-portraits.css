@@ -1,0 +1,194 @@
+.hud .fighter {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.hud .fighter.right { grid-template-columns: auto minmax(0, 1fr); }
+.fighter.right .fighter-identity { grid-column: 2; grid-row: 1; }
+.fighter.right .fighter-damage { grid-column: 1; grid-row: 1; justify-content: flex-start; }
+.fighter-identity { min-width: 0; }
+.fighter-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 clamp(6px, 1vw, 14px);
+}
+.fighter.right .fighter-name-line { flex-direction: row-reverse; }
+.fighter-name-line strong { overflow-wrap: anywhere; }
+.fighter-name-line .hp-copy {
+  align-self: baseline;
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fighter-name-line .hp-copy b {
+  color: color-mix(in srgb, var(--fighter-color) 57%, white);
+}
+.fighter .fighter-damage { align-self: center; }
+
+.hud:has(#p3Stats.hidden) {
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 29vw, 510px) minmax(0, 1fr);
+}
+.hud.three-player {
+  grid-template-columns: clamp(255px, 28vw, 440px) repeat(3, minmax(0, 1fr));
+}
+.hud .turn-core {
+  --portrait-width: clamp(54px, 6vw, 100px);
+  --portrait-height: clamp(54px, 8vh, 92px);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(4px, .9vw, 12px);
+  min-width: 0;
+  padding: 3px clamp(4px, .6vw, 10px);
+  border-color: color-mix(in srgb, #759b90 40%, transparent);
+}
+.three-player .turn-core { --portrait-width: clamp(38px, 4.2vw, 68px); }
+.hud .turn-copy { min-width: 0; }
+.hud .turn-copy strong { line-height: 1; margin: 5px 0; overflow-wrap: anywhere; }
+.hud .turn-copy small { line-height: 1.25; overflow-wrap: anywhere; }
+.hud-portrait-opponents { display: flex; gap: 4px; }
+
+.hud-portrait {
+  --portrait-flip: 1;
+  --wound-ink: #430e25;
+  --blood-ink: #8d1226;
+  position: relative;
+  box-sizing: border-box;
+  isolation: isolate;
+  overflow: hidden;
+  width: var(--portrait-width);
+  height: var(--portrait-height);
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--portrait-color) 48%, #182321);
+  background:
+    radial-gradient(ellipse at 50% 56%, color-mix(in srgb, var(--portrait-color) 32%, transparent), transparent 76%),
+    linear-gradient(160deg, #241d20 0%, #101918 62%, #080e0e 100%);
+  box-shadow: 0 2px 8px #0006;
+  pointer-events: none;
+  transition: border-color .2s, box-shadow .2s;
+}
+.hud-portrait.is-mirrored { --portrait-flip: -1; }
+.hud-portrait.is-magical {
+  --wound-ink: #332748;
+  --blood-ink: #94caff;
+}
+.hud-portrait.is-active {
+  border-color: color-mix(in srgb, var(--portrait-color) 72%, white);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--portrait-color) 48%, transparent), 0 2px 8px #0006;
+}
+.hud-portrait::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: linear-gradient(transparent 70%, #0409087d);
+}
+.hud-portrait-reaction, .hud-portrait-breath { position: absolute; inset: 0; }
+.hud-portrait-breath {
+  transform-origin: 50% 92%;
+  animation: hud-portrait-breathe var(--breath-period, 3.8s) ease-in-out infinite;
+}
+.hud-portrait-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 40%;
+}
+.hud-portrait-dummy {
+  position: absolute;
+  inset: 43% 16% -28%;
+  border-radius: 48% 48% 12% 12%;
+  color: var(--portrait-color);
+  background: linear-gradient(112deg, #12181f, currentColor 56%, #1d2631);
+  box-shadow: inset 0 3px 6px #f4e9d760;
+}
+.hud-portrait-dummy::before {
+  content: '';
+  position: absolute;
+  width: 55%;
+  height: 60%;
+  left: 23%;
+  bottom: 87%;
+  border-radius: 45% 49% 40% 40%;
+  background: radial-gradient(ellipse at 58% 38%, #b8c4d1, currentColor 54%, #1d2631 92%);
+  box-shadow: inset 0 -3px 4px #080f15a8;
+}
+.hud-portrait-bruises, .hud-portrait-cuts, .hud-portrait-bleed {
+  position: absolute;
+  left: var(--wound-x);
+  top: var(--wound-y);
+  transition: opacity .35s;
+}
+.hud-portrait-bruises {
+  width: 39%;
+  height: 28%;
+  transform: translate(-56%, -45%) rotate(-20deg);
+  background: radial-gradient(ellipse at 55% 45%, var(--wound-ink), transparent 69%);
+  mix-blend-mode: multiply;
+  opacity: var(--portrait-bruising, 0);
+}
+.hud-portrait-cuts {
+  width: 16%;
+  height: 8%;
+  transform: translate(-65%, -23%) rotate(-24deg);
+  border-radius: 42% 5% 48% 4%;
+  background: linear-gradient(transparent 10%, var(--wound-ink) 24% 47%, var(--blood-ink) 52% 62%, transparent 82%);
+  opacity: var(--portrait-bleeding, 0);
+}
+.hud-portrait-bleed {
+  width: 4%;
+  height: 19%;
+  border-radius: 30% 20% 53% 45%;
+  background: linear-gradient(var(--blood-ink), var(--blood-ink) 44%, transparent 99%);
+  transform: translate(-100%, 3%) rotate(8deg);
+  opacity: var(--portrait-bleeding, 0);
+}
+.hud-portrait.is-bleeding .hud-portrait-bleed { animation: hud-portrait-drip 1.6s linear infinite; }
+.hud-portrait.is-defeated .hud-portrait-breath {
+  animation: none;
+  transform: translateY(8%) scaleX(var(--portrait-flip)) rotate(5deg);
+  filter: grayscale(.85) brightness(.59);
+}
+
+@keyframes hud-portrait-breathe {
+  0%, 100% { transform: scaleX(var(--portrait-flip)); }
+  42% {
+    transform: translateY(var(--breath-rise, -1px)) scale(var(--portrait-flip), var(--breath-scale, 1.01));
+  }
+}
+@keyframes hud-portrait-drip {
+  0% { transform: translate(-100%, -3%) rotate(8deg) scaleY(.45); }
+  76% { transform: translate(-130%, 24%) rotate(10deg) scaleY(1.06); }
+  100% { transform: translate(-130%, 31%) rotate(10deg) scaleY(.87); }
+}
+
+@media (max-width: 1000px) and (min-width: 801px) {
+  .hud:has(#p3Stats.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hud:not(.three-player) .turn-core { width: min(385px, 100%); }
+}
+@media (max-width: 800px) {
+  .hud:has(#p3Stats.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hud.three-player { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hud.three-player .turn-core { grid-column: 1 / -1; grid-row: 1; }
+  .hud.three-player :is(#p1Stats, #p2Stats, #p3Stats) { grid-row: 2; }
+  .hud.three-player #p1Stats { grid-column: 1; }
+  .hud.three-player #p2Stats { grid-column: 2; }
+  .hud.three-player #p3Stats { grid-column: 3; }
+  .hud .turn-core {
+    --portrait-width: clamp(52px, 12vw, 72px);
+    --portrait-height: clamp(49px, 7.5vh, 64px);
+  }
+  .hud.three-player .turn-core { --portrait-width: clamp(42px, 10vw, 62px); }
+}
+@media (max-width: 500px) {
+  .fighter-name-line { column-gap: 6px; }
+  .fighter-damage { gap: 2px; white-space: normal; }
+  .fighter-damage span { font-size: 7px; }
+  .hud .fighter { padding-inline: 5px; gap: 3px 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-portrait-breath, .hud-portrait.is-bleeding .hud-portrait-bleed { animation: none; }
+  .hud-portrait-breath { transform: scaleX(var(--portrait-flip)); }
+}

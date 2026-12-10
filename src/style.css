@@ -195,8 +195,6 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .activate-consume { margin: 5px auto 2px; padding: 5px 10px; border: 1px solid #5d9fc1; background: rgba(15,49,67,.92); color: #bfeaff; font: 700 9px Inter, sans-serif; letter-spacing: .09em; text-transform: uppercase; cursor: pointer; box-shadow: 0 0 12px rgba(70,180,235,.18); }
 .activate-consume:hover { border-color: #8edaff; background: #17445a; color: #fff; }
 .hp-copy { align-self: center; font-size: 11px; color: #8aa69f; }.hp-copy b { color: white; font-size: 22px; }
-.fighter-vitals { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; min-width: 0; }
-.fighter-vitals .hp-copy { align-self: flex-end; white-space: nowrap; }
 .fighter-damage { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; color: #b4c8c3; font: 700 10px 'Barlow Condensed', sans-serif; letter-spacing: .08em; }
 .fighter-damage span { color: #7eaaa0; font-size: 9px; letter-spacing: .1em; }
 .fighter-damage b { color: var(--fighter-color, var(--player-one)); font-size: 14px; }

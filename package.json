@@ -17,6 +17,7 @@
     "check:pyro-discharge-stall": "tsx scripts/check-pyro-discharge-stall.ts",
     "check:frame-stalls": "tsx scripts/check-frame-stalls.ts",
     "check:camera": "tsx scripts/check-smooth-camera.ts",
+    "check:match-replay": "tsx scripts/check-match-replay.ts",
     "check:reconnection": "tsx scripts/check-reconnection.ts",
     "check:animation-stalls": "tsx scripts/check-animation-stalls.ts",
     "audit:performance": "tsx scripts/audit-performance.ts",
