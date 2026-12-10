@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, createHotseatTestState, type GameCommand } from '../shared/game.ts';
+import { applyCommand, cellLabel, createHotseatTestState, createTrenchTestState, type GameCommand } from '../shared/game.ts';
 import { chooseNagrandCommand } from '../src/nagrand-bot.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { BotDecisionPacer } from '../src/bot-pacing.ts';
 
 const ast = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
-const code = ['botPresentationBusy', 'botActionPresentationActive'].map(name => {
+const code = ['botPresentationBusy', 'botActionPresentationActive', 'finishingBlowVisualsActive'].map(name => {
   const fn = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name); assert.ok(fn); return fn.getText(ast);
 }).join('\n');
 let movement = false, impact = false;
 const context: any = {
   gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
   combatAnimationImpactPending: () => impact, actionMovementAndEffectsActive: () => movement,
-  finishingBlowVisualsActive: () => false, arcaneBarriersActive: () => false,
+  arcaneBarriersActive: () => false, damageNumbers: [], statEffectBubbles: [],
   dummyGroups: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
   loganPowerWaits: new Map(), merylinImpactWaits: new Map(), orkkAttackImpactWaits: new Map(), obiWanAttackImpactWaits: new Map(), johnCastWaits: new Map(),
   loganAttackVisuals: [], repentFireAnimations: [], manaConsumeAnimations: [], stoicShellHealAnimations: [], counterspellVisuals: [],
@@ -51,4 +51,40 @@ const decision = chooseNagrandCommand(observeMerylinMatch(state)); assert.ok(dec
 step(decision.command); context.gameState = state;
 assert.equal(state.phase, 'active'); assert.equal(context.botPresentationBusy(500), true, 'Ordinary actions keep waiting for the pending hit');
 impact = false; assert.equal(context.botPresentationBusy(500), false);
-console.log('Merged bot presentation checks passed: upstream animation/effect gate, local pending queues and quiet window, plus actual Frostmourne choice/hit sequencing.');
+
+// Round 6 on The Trench stalled after a legal Force Throw. Its held animation
+// waited for the two targeting choices that the bot's presentation gate was blocking.
+state = createTrenchTestState(true, 'john-christ', 'shinobi');
+state.phase = 'active'; state.activePlayerId = 'P2';
+state.players.P1.position = { x: 1, y: 3 };
+state.players.P2.position = { x: 2, y: 4 };
+state.players.P2.movementRemaining = 0;
+state.players.P2.hand = [{ instanceId: 'throw', cardId: 'force-throw' }];
+state.objects = state.objects.filter(object => object.kind === 'wall-pillar');
+state.objects.push({ id: 'box', name: 'Wooden Box', kind: 'wooden-box', hp: 1, maxHp: 1, position: { x: 6, y: 2 } });
+step({ type: 'play-perk', playerId: 'P2', cardInstanceId: 'throw', destination: 'echo' });
+assert.equal(state.phase, 'choosing-force-throw-target');
+context.gameState = state;
+const power = { phase: 'playing' };
+context.dummyGroups.set('P2', { userData: { obiWanAnimation: { power } } });
+assert.equal(context.botPresentationBusy(1000), true, 'The wind-up still gets time to play.');
+power.phase = 'holding';
+assert.equal(context.finishingBlowVisualsActive(2000), true, 'The finishing-blow gate still sees a held pose by default.');
+assert.equal(context.botPresentationBusy(2000), false, 'The bot must be able to select an object while the pose is held.');
+const throwPacer = new BotDecisionPacer();
+assert.equal(throwPacer.delay(2000, context.botPresentationBusy(2000)), 500);
+assert.equal(throwPacer.delay(2500, context.botPresentationBusy(2500)), 0, 'The quiet window expires while waiting for targeting.');
+const target = chooseNagrandCommand(observeMerylinMatch(state));
+assert.ok(target?.command.type === 'force-throw-target');
+step(target.command); context.gameState = state;
+assert.equal(state.phase, 'choosing-force-throw-direction');
+assert.equal(context.botPresentationBusy(3500), false, 'A held pose also permits the direction choice.');
+const direction = chooseNagrandCommand(observeMerylinMatch(state));
+assert.ok(direction?.command.type === 'force-throw-direction');
+step(direction.command); context.gameState = state;
+assert.equal(state.phase, 'active');
+assert.equal(cellLabel(state.objects.find(object => object.id === 'box')!.position), 'F1');
+power.phase = 'resolving';
+assert.equal(context.botPresentationBusy(4500), true, 'The throw animation still plays before the next ordinary action.');
+
+console.log('Merged bot presentation checks passed: pacing, pending visuals, Frostmourne, and both Force Throw targeting choices.');

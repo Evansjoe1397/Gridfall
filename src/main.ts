@@ -376,8 +376,9 @@ function botPresentationBusy(now: number): boolean {
   // Reveal acknowledgements release the attack animation. Waiting for that
   // not-yet-started animation here would deadlock the combat window.
   if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
+  // Held targeting poses are waiting for the bot's next choice.
   return botActionPresentationActive(now) || combatAnimationImpactPending() || now < postCombatVisualNotBefore
-    || finishingBlowVisualsActive(now) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
+    || finishingBlowVisualsActive(now, false) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
     || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0
     || pendingDamageVisuals.size > 0 || pendingCombatDamageVisuals.length > 0
     || impactTriggeredCharacterMovements.size > 0;
@@ -9048,14 +9049,15 @@ function botActionPresentationActive(time: number) {
   return false;
 }
 
-function finishingBlowVisualsActive(time: number) {
+function finishingBlowVisualsActive(time: number, includeHeldPowers = true) {
   if (actionMovementAndEffectsActive()) return true;
   if (damageNumbers.length > 0 || statEffectBubbles.length > 0 || stoicShellHealAnimations.length > 0 || manaConsumeAnimations.length > 0) return true;
   for (const group of dummyGroups.values()) {
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
-    if (wizard?.power) return true;
+    if (wizard?.power && (includeHeldPowers || wizard.power.phase !== 'holding')) return true;
     const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
-    if (obiWan?.power || (obiWan?.attack && !obiWan.attack.finished)) return true;
+    if (obiWan?.power && (includeHeldPowers || obiWan.power.phase !== 'holding')) return true;
+    if (obiWan?.attack && !obiWan.attack.finished) return true;
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
     if (orkk?.deathEndsAt === undefined && orkk?.oneShotUntil && time < orkk.oneShotUntil) return true;
     const spectre = group.userData.spectreAnimation as SpectreAnimationState | undefined;
