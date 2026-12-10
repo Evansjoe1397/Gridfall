@@ -8,6 +8,7 @@ const step = (state: GameState, command: Parameters<typeof applyCommand>[1]): Ga
   assert.equal(result.ok, true, result.ok ? '' : result.error);
   return result.state;
 };
+const flood = (state: GameState, buttonId = 'pipe-button-1') => step(state, { type: 'press-pipe-button', playerId: state.activePlayerId, buttonId });
 const boxLabels = (state: GameState): string[] => state.objects.filter((object) => object.kind === 'wooden-box').map((object) => `${String.fromCharCode(64 + object.position.x)}${object.position.y + 1}`);
 const withoutBoxes = (state: GameState): GameState => { state.objects = state.objects.filter((object) => object.kind !== 'wooden-box'); return state; };
 const checkPipeBoxes = (state: GameState): void => {
@@ -112,11 +113,34 @@ for (const [phase, pendingKey, command] of [
 
 state.players.P1.position = cell('B3');
 state.players.P2.position = cell('B7');
-state = step(state, { type: 'press-pipe-button', playerId: 'P1', buttonId: 'pipe-button-1' });
+state = flood(state);
 assert.equal(state.players.P1.actionsRemaining, 1, 'Pressing a Button spends one Action.');
 assert.equal(isShallowWater(state, cell('B8')), true);
 assert.equal(isShallowWater(state, cell('G1')), false);
 assert.equal(THE_PIPE_ARENA.drawSquares.includes('B8'), true);
+let expiringFlood = structuredClone(state);
+
+for (const [enemySquare, expectedZone] of [['B8', 1], ['G1', 2], ['D5', 1], ['F5', 2], ['D4', 1]] as const) {
+  const dry = withoutBoxes(createPipeTestState(true, 'shinobi', 'dummy'));
+  dry.players.P2.position = cell(enemySquare);
+  dry.players.P1.position = cell('F7');
+  const flooded = flood(dry, 'pipe-button-2');
+  assert.deepEqual(flooded.pipeFloodUntil, { [expectedZone]: 4 }, `Select the nearest Trench Square to an enemy at ${enemySquare}.`);
+}
+
+for (const firstZone of [1, 2] as const) {
+  const secondZone = firstZone === 1 ? 2 : 1;
+  for (const enemySquare of ['B8', 'G1']) {
+    const partial = withoutBoxes(createPipeTestState(true, 'shinobi', 'dummy'));
+    partial.players.P1.position = cell('B3');
+    partial.players.P2.position = cell(enemySquare);
+    partial.pipeTurnIndex = 3;
+    partial.pipeFloodUntil = { [firstZone]: 5, [secondZone]: 3 };
+    const both = flood(partial);
+    assert.deepEqual(both.pipeFloodUntil, { [firstZone]: 5, [secondZone]: 7 }, 'Flood the other Trench and preserve the existing timer.');
+    assert.deepEqual(flood(both).pipeFloodUntil, {}, 'Either button press with two active zones drains both.');
+  }
+}
 
 state.players.P1.position = cell('B5');
 assert.equal(movementCost(state, state.players.P1, movementPath(state, state.players.P1, cell('B6'))), 2, 'Entering shallow water costs two MOV.');
@@ -134,21 +158,24 @@ state = step(state, { type: 'move', playerId: 'P1', to: cell('A7') });
 assert.equal(state.players.P1.movementRemaining, 0, 'A water-to-water move spends exactly two MOV.');
 
 state.players.P1.position = cell('B3');
-state = step(state, { type: 'press-pipe-button', playerId: 'P1', buttonId: 'pipe-button-1' });
+state = flood(state);
 assert.equal(state.players.P1.actionsRemaining, 0);
-assert.equal(isShallowWater(state, cell('G1')), true, 'An already flooded closer zone makes the other zone flood.');
+assert.equal(isShallowWater(state, cell('G1')), true, 'The second press floods the remaining dry Trench.');
 const noAction = applyCommand(state, { type: 'press-pipe-button', playerId: 'P1', buttonId: 'pipe-button-1' });
 assert.equal(noAction.ok, false, 'Pressing cannot activate a Button with no Actions remaining.');
 assert.equal(isShallowWater(noAction.state, cell('G1')), true, 'A rejected press leaves flooding unchanged.');
 state.players.P1.actionsRemaining = 1;
-state = step(state, { type: 'press-pipe-button', playerId: 'P1', buttonId: 'pipe-button-1' });
+state = flood(state);
 assert.equal(state.players.P1.actionsRemaining, 0);
-assert.equal(isShallowWater(state, cell('G1')), false, 'When both zones are flooded, the farther zone drains.');
+assert.equal(isShallowWater(state, cell('G1')), false, 'When both zones are flooded, Zone 2 drains.');
+assert.equal(isShallowWater(state, cell('B8')), false, 'When both zones are flooded, Zone 1 drains too.');
 
-state.players.P1.hand = [];
-state.players.P2.hand = [];
-for (let index = 0; index < 4; index++) state = step(state, { type: 'end-turn', playerId: state.activePlayerId });
-assert.equal(isShallowWater(state, cell('B8')), false, 'Flooding expires after four player turns including activation.');
+expiringFlood.players.P1.hand = [];
+expiringFlood.players.P2.hand = [];
+for (let index = 0; index < 3; index++) expiringFlood = step(expiringFlood, { type: 'end-turn', playerId: expiringFlood.activePlayerId });
+assert.equal(isShallowWater(expiringFlood, cell('B8')), true, 'The Trench is still flooded after three player turns.');
+expiringFlood = step(expiringFlood, { type: 'end-turn', playerId: expiringFlood.activePlayerId });
+assert.equal(isShallowWater(expiringFlood, cell('B8')), false, 'Flooding expires after four player turns including activation.');
 
 function waterSlide(from: string, slide: string, floodedZone: 1 | 2, enemyAt = 'H7'): GameState {
   const slideState = withoutBoxes(createPipeTestState(false, 'shinobi', 'orkk'));

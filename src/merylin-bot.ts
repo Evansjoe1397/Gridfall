@@ -1,12 +1,12 @@
-import { cardDefinition } from '../shared/game.ts';
+import { cardDefinition, isBurningCard } from '../shared/game.ts';
 import { createNagrandPlanner } from './nagrand-bot-core.ts';
-import { isBurningCard } from '../shared/game.ts';
 export type { NagrandDecision as MerylinDecision } from './nagrand-bot-core.ts';
 
 const planner = createNagrandPlanner({
   character: 'merylin', name: 'Merylin',
   focus: ['lightbringer', 'frostmourne', 'yamato', 'oracle'],
   forecastFinishingMoves: true,
+  forecastAttackingMoves: true,
   resources(state, id) {
     const player = state.players[id];
     // Beyond the immediate payment, carrying Burning threatens another turn's
@@ -21,7 +21,10 @@ const planner = createNagrandPlanner({
     const canAdvance = state.activePlayerId === id && !player.perkUsed && player.spellEcho[0] && echoCount < 3;
     const advancement = canAdvance ? 3 + (waitingPerk ? 6 : 0) : 0;
     const developed = Math.max(0, echoCount - 1) * 7;
-    return -burning * 12 + developed + advanced + openInsertion + advancement;
+    // Keep a defense available through Guard, the Hand limit and forced discards.
+    const keepsDefense = player.hand.some(card => cardDefinition(card).kind === 'defend');
+    const reserve = keepsDefense ? player.hp <= 6 ? 4.5 : 3 : 0;
+    return -burning * 12 + developed + advanced + openInsertion + advancement + reserve;
   },
 });
 export const chooseMerylinCommand = planner.choose;

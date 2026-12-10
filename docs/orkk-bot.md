@@ -1,6 +1,12 @@
-# Da Orkk on Nagrand
+# Da Orkk tactical bot
+
+Da Orkk is selectable on Nagrand, The Trench and The Pipe in Standard Hotseat duels. He uses the [shared arena and Yellow Square logic](merylin-bot.md).
 
 Knee Blast's printed/base Attack Value is **2**. Rage and other normal combat modifiers are applied by the shared rules used by the bot's forecasts.
+
+## December 10 review of Yellow Squares and Dash
+
+In The Trench against human Merylin (`1796908229792-w8ggut2`), Orkk went A4 → B5 → A4 → B5 at 4 HP in Round 8 (client 714–741). At 1 HP in Round 11 he paid Teef Strike for a Dash and returned to A4 (client 968–992). The shared planner now checks enemy attack access at the proposed finishing Square before taking a low-HP Yellow detour. It also compares finishing on an already occupied Yellow against paying for Dash or moving away. From the recorded positions Orkk now stops at B5 in Round 8 and Guards on A4 in Round 11. The useful Exhaust payment in Round 8 remains available. `check:recent-bot-matches` covers both sequences.
 
 ## Five-game review, November 28: loaded Hands and High Ground
 

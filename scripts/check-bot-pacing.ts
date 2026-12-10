@@ -80,7 +80,7 @@ now += 100; context.updateOrkkAttackImpacts(now); assert.equal(hits, 3);
 let activeVisuals = false;
 Object.assign(context, { gameState: { combatReveal: null }, combatAnimationImpactPending: () => false,
   postCombatVisualNotBefore: 0, finishingBlowVisualsActive: () => activeVisuals,
-  spellblockVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
+  spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
   pendingDamageVisuals: new Map(), pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map() });
 runInNewContext(ts.transpile(extract('botPresentationBusy'), { target: ts.ScriptTarget.ES2022 }), context);
 assert.equal(context.botPresentationBusy(now), false);

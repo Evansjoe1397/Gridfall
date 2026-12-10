@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardDefinition, simulateGameCommand, type GameCommand, type GameState } from '../shared/game.ts';
+import { cardDefinition, isBonusDrawSquare, simulateGameCommand, type GameCommand, type GameState } from '../shared/game.ts';
 import { observeMerylinMatch, type MerylinObservation } from '../src/merylin-bot-observation.ts';
 import { chooseOrkkCommand, orkkCandidates } from '../src/orkk-bot.ts';
 
@@ -38,13 +38,14 @@ assert.ok(result.state.players.P2.hand.some(c => c.cardId === 'da-blokk'), 'Reta
 assert.equal(result.state.players.P2.hp, 22);
 
 // Round 16 after the recorded Kyk: retreat once and finish; no D4 -> D5 -> D4.
-// The later approach-threat forecast prefers A4 over the old D4 stopping point.
+// From C4 the same retreat can reach D1 and secure the next-turn Yellow draw.
 result = finish(snapshot(1468));
 assert.equal(result.commands.filter(c => c.type === 'move').length, 1);
-assert.deepEqual(result.state.players.P2.position, { x: 1, y: 3 });
+assert.ok(isBonusDrawSquare(result.state, result.state.players.P2.position));
+assert.equal(result.state.players.P2.hp, 2);
 const fromD4 = finish(snapshot(1475));
 assert.equal(fromD4.commands.filter(c => c.type === 'move').length, 1);
-assert.deepEqual(fromD4.state.players.P2.position, { x: 2, y: 2 });
+assert.ok(fromD4.state.players.P2.position.y <= 2, 'Reach the low-risk side of the ridge from D4.');
 assert.ok(result.state.players.P2.hand.some(c => c.cardId === 'da-blokk'));
 
 // Public 8-HP target, 3 Rage: do not impose the old flat 6-HP pressure cutoff.

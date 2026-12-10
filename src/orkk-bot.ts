@@ -1,25 +1,24 @@
 import { cardDefinition, kykDirectionAllowed, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
-import { createNagrandPlanner } from './nagrand-bot-core.ts';
+import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 import { isBurningCard } from '../shared/game.ts';
 
-const cells = Array.from({ length: 64 }, (_, i) => ({ x: i % 8 + 1, y: Math.floor(i / 8) }));
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 /** Targets and directions are public; the shared engine validates paths and collisions. */
 function orkkChoices(state: GameState, id: PlayerId): GameCommand[] | undefined {
   const make = (type: string, fields: Record<string, unknown> = {}) => ({ type, playerId: id, ...fields }) as GameCommand;
   switch (state.phase) {
-    case 'choosing-arkane-arow-target': return cells.map((to) => make('arkane-arow-target', { to }));
+    case 'choosing-arkane-arow-target': return botArenaCells(state).map((to) => make('arkane-arow-target', { to }));
     case 'choosing-arm-da-wiz-choice': return ['recall', 'create'].map((choice) => make('arm-da-wiz-choice', { choice }));
     case 'choosing-arm-da-wiz-create-payment': return ['rage', 'hp'].map((payment) => make('arm-da-wiz-create-payment', { payment }));
     case 'choosing-arm-da-wiz-target': return state.objects.filter((o) => o.kind === 'orkk-shield' && o.ownerId === id).map((o) => make('arm-da-wiz-target', { objectId: o.id }));
     case 'choosing-kyk-target': return [...state.objects, ...Object.values(state.players).filter((p) => p.id !== id)]
       .filter((o) => distance(o.position, state.players[id].position) === 1
-        && cells.some((to) => distance(to, o.position) === 1 && kykDirectionAllowed(state.players[id].position, o.position, to)))
+        && botArenaCells(state).some((to) => distance(to, o.position) === 1 && kykDirectionAllowed(state.players[id].position, o.position, to)))
       .map((o) => make('kyk-target', { objectId: o.id }));
     case 'choosing-kyk-direction': {
       const target = state.objects.find((o) => o.id === state.forceThrow?.targetId) ?? Object.values(state.players).find((p) => p.id === state.forceThrow?.targetId);
-      return target ? cells.filter((to) => distance(to, target.position) === 1).map((to) => make('kyk-direction', { to })) : [];
+      return target ? botArenaCells(state).filter((to) => distance(to, target.position) === 1).map((to) => make('kyk-direction', { to })) : [];
     }
     default: return undefined;
   }

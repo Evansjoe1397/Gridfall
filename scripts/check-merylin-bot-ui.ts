@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { createHotseatTestState } from '../shared/game.ts';
+import { arenaForState, createHotseatTestState, createPipeTestState, createTrenchTestState, type GameState } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
-import { nagrandDecisionPending } from '../src/nagrand-bot.ts';
+import { DUEL_BOT_CHARACTERS, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 import { BotDecisionPacer } from '../src/bot-pacing.ts';
 
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
@@ -23,11 +23,12 @@ class FakeWorker {
   postMessage(value: unknown) { sent.push(value); }
   terminate() {}
 }
-const state = createHotseatTestState(true, 'shinobi', 2, process.argv.includes('--orkk') ? 'orkk' : 'merylin');
+const opponent = process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
+const state = createHotseatTestState(true, 'shinobi', 2, opponent);
 state.activePlayerId = 'P2'; state.phase = 'active';
 state.players.P1.hand = [{ instanceId: 'private-human-card', cardId: 'hello-there' }];
 const context: Record<string, any> = {
-  gameState: state, mode: 'hotseat', localSeat: null, merylinBotEnabled: true,
+  gameState: state, mode: 'hotseat', localSeat: null, merylinBotEnabled: true, isReplayViewer: false,
   merylinBotWorker: null, merylinBotTimer: undefined, merylinBotRevision: 0,
   merylinBotBusy: false, merylinBotRequestedState: null,
   merylinBotPacer: new BotDecisionPacer(), merylinBotPacingState: null,
@@ -81,9 +82,19 @@ assert.equal(dispatched.length, 2);
 context.scheduleMerylinBot(); flush(); assert.ok(now - readyAt >= 1000, 'Every bot decision has a readable minimum interval');
 context.merylinBotEnabled = false;
 
-assert.match(extract('showHotseatOpponentSelect'), /arena === 'nagrand'/);
-assert.match(extract('showHotseatOpponentSelect'), /startHotseatState\(state, true\)/);
-assert.match(extract('showHotseatOpponentSelect'), /\['orkk', 'merylin'\]/, 'Both character-specific bots remain selectable');
+assert.match(extract('showHotseatOpponentSelect'), /startHotseat\(playerCharacter, 'duel', character, arena, true\)/);
+const starts: { state: GameState; bot: boolean }[] = [];
+const startup = { createHotseatTestState, createPipeTestState, createTrenchTestState, DUEL_BOT_CHARACTERS, selectedPerkMode: true,
+  startHotseatState: (create: () => GameState, bot: boolean) => starts.push({ state: create(), bot }) };
+runInNewContext(ts.transpile(extract('startHotseat') + `
+  for (const arena of ['nagrand', 'trench', 'pipe']) {
+    for (const bot of DUEL_BOT_CHARACTERS) startHotseat('shinobi', 'duel', bot, arena, true);
+  }
+`), startup);
+assert.deepEqual(starts.map(({ state }) => arenaForState(state).id), ['nagrand', 'trench', 'pipe'].flatMap(arena => DUEL_BOT_CHARACTERS.map(() => arena)));
+assert.ok(starts.every(({ state, bot }) => bot && !state.perkMode && state.players.P2.name.endsWith(' · Bot')));
+assert.deepEqual(DUEL_BOT_CHARACTERS, ['orkk', 'merylin', 'shinobi']);
+assert.match(extract('showHotseatOpponentSelect'), /of DUEL_BOT_CHARACTERS/, 'All registered bots are selectable');
 assert.match(extract('dispatch'), /command\.playerId === 'P2' && !fromBot/);
 assert.match(extract('renderCombatReveal'), /merylinBotEnabled \? 'P1'/, 'Private Combat Card UI never switches to bot Hand');
-console.log('Merylin bot UI/controller checks passed: Nagrand entry, human-only input/perspective, sanitized Worker messages, stale responses, recovery and leaving bot mode.');
+console.log('Bot UI/controller checks passed: all duel arenas, human-only input/perspective, sanitized Worker messages, stale responses, recovery and leaving bot mode.');

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { Box3, PerspectiveCamera, Ray, Vector3 } from 'three';
-import { applyCommand, createHotseatTestState, type GameCommand, type GameState } from '../shared/game.ts';
+import ts from 'typescript';
+import { applyCommand, createHotseatTestState, type GameCommand, type GameState, type PlayerState } from '../shared/game.ts';
 import { isMatchReplay, MatchReplayRecorder, REPLAY_CHUNK_CHARS, replayChunks, replayCues, ReplayChunkAssembler, ReplayCursor, type MatchReplay } from '../shared/match-replay.ts';
 import { replayCameraPose } from '../src/replay-camera.ts';
 import { layoutReplayLabels } from '../src/replay-label-layout.ts';
+import { hudPortraitCondition, type renderHudPortrait } from '../src/hud-portraits.ts';
 
 function fixture() {
   const state = createHotseatTestState(true, 'orkk', 2, 'shinobi');
@@ -88,6 +92,69 @@ assert.equal(cursor.state.phase, 'finished');
 assert.equal(cursor.state.players.P2.hp, state.players.P2.hp);
 assert.equal(recorder.capture(state), undefined, 'Finished broadcasts cannot publish duplicate replays');
 
+// The replay's portrait strip uses the recorded HP and waits for the shared impact cue.
+assert.ok(ready);
+let replayState = new ReplayCursor(replay).state;
+let impactPending = false;
+const playback = { finished: false };
+const visiblePortraits = new Map<string, ReturnType<typeof hudPortraitCondition>>();
+const portraitSeats = new Map<string, { identity: string; side: 'left' | 'right'; active: boolean }>();
+const source = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+const sourceFunctions = ['renderReplayPortraits', 'refreshCombatImpactUi'].map(name => {
+  const fn = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+  assert.ok(fn, name);
+  return fn.getText(source);
+}).join('\n');
+const refresh = runInNewContext(`${ts.transpile(sourceFunctions, { target: ts.ScriptTarget.ES2022 })}\nrefreshCombatImpactUi`, {
+  get gameState() { return replayState; },
+  playback, isReplayViewer: true,
+  updateCharacterHealthBars: () => {},
+  renderFighterHud: () => { throw new Error('Replay attempted to render the live HUD'); },
+  combatImpactUiDeferred: () => impactPending,
+  byId: (id: string) => id,
+  characterProfile: (character: string) => character,
+  playerUiColor: (id: string) => id,
+  renderHudPortrait: (slot: string, player: PlayerState, { identity, side, active, updateHealth }: Parameters<typeof renderHudPortrait>[2]) => {
+    portraitSeats.set(slot, { identity, side, active });
+    if (!visiblePortraits.has(slot) || updateHealth) visiblePortraits.set(slot, hudPortraitCondition(player.character, player.hp, player.maxHp));
+  },
+});
+refresh();
+assert.equal(visiblePortraits.size, 2);
+assert.deepEqual(portraitSeats.get('hudPortrait1'), { identity: 'P1:orkk', side: 'left', active: true });
+assert.deepEqual(portraitSeats.get('hudPortrait2'), { identity: 'P2:shinobi', side: 'right', active: false });
+assert.ok(visiblePortraits.get('hudPortrait2')!.critical > 0);
+assert.equal(visiblePortraits.get('hudPortrait2')?.defeated, false);
+impactPending = true;
+replayState = ready.state;
+refresh();
+assert.equal(visiblePortraits.get('hudPortrait2')?.defeated, false, 'The reveal keeps the initial portrait condition.');
+replayState = impacts[0].state;
+refresh();
+assert.equal(visiblePortraits.get('hudPortrait2')?.defeated, false, 'Pending impacts preserve the previous portrait condition.');
+impactPending = false;
+refresh();
+assert.equal(visiblePortraits.get('hudPortrait2')?.defeated, true, 'The visual impact updates the portrait.');
+
+replayState = createHotseatTestState(true, 'orkk', 3, 'merylin');
+replayState.phase = 'active';
+replayState.activePlayerId = 'P3';
+replayState.players.P1.hp = 4;
+refresh();
+assert.equal(portraitSeats.get('hudPortrait1')?.identity, 'P1:orkk', 'The replay keeps each fighter in their original seat.');
+assert.equal(portraitSeats.get('hudPortrait3')?.active, true);
+assert.ok(visiblePortraits.get('hudPortrait1')!.critical > .9);
+replayState.players.P1.hp = replayState.players.P1.maxHp;
+refresh();
+assert.equal(visiblePortraits.get('hudPortrait1')?.wear, 0, 'Healing clears the portrait damage.');
+
+playback.finished = true;
+impactPending = true;
+replayState.players.P1.hp = 0;
+refresh();
+assert.equal(visiblePortraits.get('hudPortrait1')?.defeated, true, 'Playback ends with the recorded final portrait condition.');
+assert.equal(portraitSeats.get('hudPortrait3')?.active, false);
+
 state = fixture();
 capture();
 state.winner = null;
@@ -126,19 +193,19 @@ for (const subject of raisedSubjects) {
   assert.ok(Math.abs(overhead.x) <= .78 + 1e-8 && overhead.y <= .60 + 1e-8);
 }
 
-function expectReadableLabels(labels: Parameters<typeof layoutReplayLabels>[0], width: number, height: number) {
-  const placed = layoutReplayLabels(labels, width, height, 42).map(({ x, bottom }, i) => ({
+function expectReadableLabels(labels: Parameters<typeof layoutReplayLabels>[0], width: number, height: number, headerBottom: number) {
+  const placed = layoutReplayLabels(labels, width, height, headerBottom).map(({ x, bottom }, i) => ({
     left: x - labels[i].width / 2, right: x + labels[i].width / 2, top: bottom - labels[i].height, bottom,
   }));
   for (const label of placed) {
-    assert.ok(label.left >= 12 && label.right <= width - 12 && label.top >= 50 && label.bottom <= height - 12);
+    assert.ok(label.left >= 12 && label.right <= width - 12 && label.top >= headerBottom + 8 && label.bottom <= height - 12);
   }
   const [a, b] = placed;
   assert.ok(a.right + 8 <= b.left || b.right + 8 <= a.left || a.bottom + 8 <= b.top || b.bottom + 8 <= a.top);
 }
 
-expectReadableLabels([{ x: -85, bottom: -60, width: 250, height: 40 }, { x: 940, bottom: 550, width: 260, height: 42 }], 800, 500);
-expectReadableLabels([{ x: 60, bottom: -30, width: 220, height: 40 }, { x: 95, bottom: -50, width: 260, height: 40 }], 800, 500);
-expectReadableLabels([{ x: 220, bottom: -30, width: 240, height: 66 }, { x: 240, bottom: -50, width: 260, height: 52 }], 320, 360);
+expectReadableLabels([{ x: -85, bottom: -60, width: 250, height: 40 }, { x: 940, bottom: 550, width: 260, height: 42 }], 800, 500, 86);
+expectReadableLabels([{ x: 60, bottom: -30, width: 220, height: 40 }, { x: 95, bottom: -50, width: 260, height: 40 }], 800, 500, 86);
+expectReadableLabels([{ x: 220, bottom: -30, width: 240, height: 66 }, { x: 240, bottom: -50, width: 260, height: 52 }], 320, 360, 58);
 
-console.log('Match replay capture, combat release, privacy, transport, reset, camera and label layout checks passed.');
+console.log('Match replay capture, combat release, privacy, transport, reset, camera, portrait damage and label layout checks passed.');

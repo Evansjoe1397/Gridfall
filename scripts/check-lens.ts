@@ -72,12 +72,23 @@ const relay = place(state);
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
 assert.deepEqual(state.objects.find((object) => object.id === relay)?.lensFacing, { x: 2, y: 0 }, 'Direct target fallback uses a later reachable Lens.');
 
-// Latest user correction: only maximum Range exactly 3 + adjacent Lens grants 2 FP at Range 2.
+// Adjacent outgoing targets magnify incoming FP; outgoing Range 2 always grants 1 FP.
 for (let range = 1; range <= 5; range++) for (let lensDistance = 1; lensDistance <= Math.min(range, 4); lensDistance++) {
   state = setup(); state.players.P1.position = cell('A2'); state.players.P1.attackRange = range;
   const lens = { x: 1 + lensDistance, y: 1 };
   assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 1, y: 1 }), Math.min(3, range - lensDistance + 2));
-  assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 2, y: 1 }), range === 3 && lensDistance === 1 ? 2 : 1);
+  assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 2, y: 1 }), 1);
+}
+for (const stack of [false, true]) for (const [range, incoming, outgoing, fp] of [
+  [2, 1, 1, 3], [2, 2, 1, 2], [3, 2, 1, 3], [3, 1, 2, 1], [3, 2, 2, 1],
+] as const) {
+  state = setup('arch-beam', stack);
+  state.players.P1.position = cell('A2'); state.players.P1.attackRange = range;
+  state.players.P2.position = { x: 1 + incoming + outgoing, y: 1 };
+  place(state, `${String.fromCharCode(65 + incoming)}2`);
+  state = target(select(state));
+  assert.equal(state.pendingAttack?.fyrePoints, fp, `Range ${range}, incoming ${incoming}, outgoing ${outgoing}`);
+  state = defend(state); assert.equal(state.combatReveal?.attackTotal, fp, 'Arch Beam uses the captured Lens FP');
 }
 for (const stack of [false, true]) {
   state = setup('arch-beam', stack); place(state);
@@ -102,9 +113,9 @@ for (const stack of [false, true]) {
   state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 3);
   state = defend(state); assert.equal(state.combatReveal?.attackTotal, 3);
   state = setup('arch-beam', stack); state.players.P1.attackRange = 3; place(state);
-  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 2);
+  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1);
   state = setup('arch-beam', stack); state.players.P1.attackRange = 4; place(state);
-  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1, 'Range 4 does not meet the latest exact-3 requirement.');
+  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1, 'Outgoing Range 2 stays at 1 FP even with increased maximum Range.');
 
   state = setup('dragon-claws', stack); place(state); state = select(state);
   assert.equal(state.phase, 'confirming-lens-destruction');
@@ -147,7 +158,7 @@ for (const stack of [false, true]) {
   assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'D2', 'C2', 'B2', 'A2', 'B2'], 'The used Lens stays transparent and free on the return leg, without resetting the budget twice.');
   assert.ok(state.objects.some((object) => object.kind === 'lens'));
   state = setup('pyrodash', stack); state.players.P1.attackRange = 3; place(state);
-  state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2', 'G2']);
+  state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2']);
   state = setup('pyrodash', stack); state.players.P2.position = cell('C3'); place(state);
   state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'C3', 'C4', 'C5', 'C6', 'C7']);
   for (const direction of [{ x: 1, y: 0 }, { x: 1, y: 1 }]) {
@@ -158,7 +169,7 @@ for (const stack of [false, true]) {
     assert.deepEqual(pyrodashDirectionAt(state, { x: 3 + direction.x, y: 1 + direction.y }), direction);
     assert.equal(applyCommand(state, { type: 'pyrodash-direction', playerId: 'P1', dx: -1, dy: 0 }).ok, false);
     state = step(state, { type: 'pyrodash-direction', playerId: 'P1', dx: direction.x, dy: direction.y });
-    assert.deepEqual(labels(state), direction.y ? ['C2', 'D3', 'E4', 'F5'] : ['C2', 'D2', 'E2', 'F2']);
+    assert.deepEqual(labels(state), direction.y ? ['C2', 'D3', 'E4'] : ['C2', 'D2', 'E2']);
   }
   state = setup('pyrodash', stack); place(state);
   state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2'], 'Default Range 2 grants 1 FP, hence 2 paid Squares after the Lens reset; crossing the enemy is free.');

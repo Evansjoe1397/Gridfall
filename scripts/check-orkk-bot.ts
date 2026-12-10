@@ -132,7 +132,7 @@ for (const cardId of ['arkane-arow', 'arm-da-wiz', 'encourage', 'kyk', 'consume-
 }
 state = setup(); assert.ok(orkkDecisionPending(state, 'P2')); assert.ok(nagrandDecisionPending(state, 'P2'));
 state.perkMode = true; assert.equal(chooseOrkkCommand(observeMerylinMatch(state)), null);
-state = setup(); (state as GameState & { arenaId: string }).arenaId = 'pipe';
+state = setup(); (state as GameState & { arenaId: string }).arenaId = 'lordaeron';
 assert.equal(chooseOrkkCommand(observeMerylinMatch(state)), null);
 // Sanitized projected states from the complete November 21 recording. No private
 // enemy Cards or actual draw order enter the regression planner observations.

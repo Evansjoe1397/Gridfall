@@ -4,7 +4,7 @@ import { applyCommand, cardDefinition, CharacterIdSchema, createHotseatTestState
 const definition = STARTING_DECKS.fyrebanks;
 assert.deepEqual(definition.attackFocus, ['pocket-lens', 'immolate-improved']);
 assert.deepEqual(definition.defendFocus, ['wall-of-fire', 'breezy']);
-assert.deepEqual(definition.perkPhase, ['lens', 'fyrestarter']); assert.equal(definition.reserve, 'evocation');
+assert.deepEqual(definition.perkPhase, ['ray-of-fire', 'fyrestarter']); assert.equal(definition.reserve, 'evocation');
 assert.equal(new Set(Object.values(definition).flat()).size, 15, 'Complete roster: nine base Cards plus six phase Cards.');
 assert.equal(CharacterIdSchema.safeParse('fyrebanks').success, true, 'Fyrebanks is available in online multiplayer.');
 function step(state: GameState, command: GameCommand): GameState {
@@ -60,7 +60,7 @@ for (const selected of [...definition.attackFocus, ...definition.defendFocus]) {
   for (const id of ['P1', 'P2'] as const) assert.deepEqual(phaseCardCandidates(state, id).sort(), [...definition.attackFocus, ...definition.defendFocus].filter((card) => card !== selected).sort());
   state = finishRewards(state); state = boundary(state, 10);
   assert.equal((state as GameStateWithQuestPhases).questPhases!.phaseReward?.phase, 2);
-  assert.deepEqual(phaseCardCandidates(state, 'P1'), ['lens', 'fyrestarter']);
+  assert.deepEqual(phaseCardCandidates(state, 'P1'), ['ray-of-fire', 'fyrestarter']);
   state = finishRewards(state); state = boundary(state, 15);
   assert.equal(state.phase, 'choosing-phase-three-card', 'Phase 3 refinement also includes Fyrebanks.');
   state = finishRewards(state); assert.equal(state.phase, 'active');
@@ -92,6 +92,6 @@ for (const [winner, round] of [['P1', 6], ['P2', 11]] as const) {
 }
 assert.equal(state.series?.match, 3); assert.equal(state.phase, 'choosing-phase-card');
 assert.equal((state as GameStateWithQuestPhases).questPhases!.phaseReward?.phase, 2);
-assert.deepEqual(phaseCardCandidates(state, 'P1'), ['lens', 'fyrestarter']);
+assert.deepEqual(phaseCardCandidates(state, 'P1'), ['ray-of-fire', 'fyrestarter']);
 state = finishRewards(state); assert.equal(state.turn, 1); assert.equal(state.phase, 'active');
 console.log('Fyrebanks Focus checks passed: all four opening choices, reserve/top-card/second-player draw, real Phase 1/2/3 transitions, arenas/FFA/series, ownership/back, Perk Mode and Hotseat gate.');

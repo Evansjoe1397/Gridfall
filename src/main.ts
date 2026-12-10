@@ -1,7 +1,9 @@
 import { interactionPlayer } from './interaction-player.ts';
+import { BLESSING_HAND_LIMIT_DESCRIPTION } from '../shared/game.ts';
+import { availableNecronomiconTombSquares, type NecronomiconPlacementState } from '../shared/game.ts';
 import { burningResistance, hasUsedFyrestarterDash, isBurningCard, isFyrebanksPiloting, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
-import { nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
+import { DUEL_BOT_CHARACTERS, nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
 import { AppleObjects } from './apple-objects.ts';
 import { loadGameArtworkTexture, loadGameModel, prepareGameResources, setAssetPreparationStatus, settleGameAssetPreparations, trackGameAssetPreparation } from './game-assets.ts';
 import { initializeSceneTextures } from './material-warmup.ts';
@@ -53,7 +55,7 @@ import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMO
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath } from '../shared/game.ts';
-import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION } from '../shared/game.ts';
+import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
@@ -69,7 +71,7 @@ import { installCardReferencePopup } from './card-reference-popup.ts';
 import { debugRecorder } from './debug-recorder.ts';
 import { BotDecisionPacer } from './bot-pacing.ts';
 import { intersectBoardTargets } from './board-picking.ts';
-import { updateStoicShellAura } from './stoic-shell-aura.ts';
+import { createStoicShellHealVisual, updateStoicShellAura } from './stoic-shell-aura.ts';
 import wrecknaLichIconSource from './assets/icons/skull.png?url';
 import * as THREE from 'three';
 import { installOrkkRageEyes } from './orkkRageEyes.ts';
@@ -378,7 +380,7 @@ function botPresentationBusy(now: number): boolean {
     || finishingBlowVisualsActive(now) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
     || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0
     || pendingDamageVisuals.size > 0 || pendingCombatDamageVisuals.length > 0
-    || impactTriggeredCharacterMovements.size > 0 || blessingPresentationQueues.size > 0;
+    || impactTriggeredCharacterMovements.size > 0;
 }
 
 function scheduleMerylinBot() {
@@ -1162,12 +1164,12 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   shinobi: { name: 'Obi Wan Shinobi', hp: 20, movement: 2, attackRange: 1, trait: 'Lightsaber', traitIcon: 'lightsaber', traitDescription: "If Shinobi did not move during his turn, gain +1 ATT, +1 DEF, and +1 MOV until the end of his next turn. Movement caused by Shinobi's own Attack or Defence does not prevent this trait." },
   orkk: { name: 'Da Orkk', hp: 24, movement: 3, attackRange: 1, trait: 'Rage', traitIcon: 'rage', traitDescription: "Gain 1 Rage when Da Orkk takes damage from a card or action, at most once per overall effect. Burning Cards resolved together during Dash or at turn end grant at most 1 Rage in total, even with Double! active. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Attack Cards gain the full bonus from all Rage and consume the applied stacks after combat, except when attacking an Object. Remove 1 Rage at turn end." },
   magician: { name: 'Long Hat Logan', hp: 17, movement: 3, attackRange: 2, trait: 'Classic Wizardry', traitIcon: 'magic', traitDescription: 'Generate 1 Mana after resolving an Attack or Perk spell, up to 3. At 3 Mana, Logan may Consume it at the start of his turn to gain +1 Attack Range and enable advanced spell effects until turn end.' },
-  'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell.' },
+  'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell. ' + BLESSING_HAND_LIMIT_DESCRIPTION },
   spectre: { name: 'Spectre', hp: 16, movement: 3, attackRange: 1, trait: 'Replica', traitIcon: 'replica', traitDescription: 'Create immobile replicas. Spectre and her replicas share Hand, Actions, HP, modifiers, and combat; any body may originate melee Attacks, while positional effects use the body involved.' },
   wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Spend 2 MOV to enter a Tomb; restore 1 HP when beginning a turn inside it.' },
   merylin: { name: 'Merylin Pendragon', hp: 20, movement: 2, attackRange: 1, trait: 'Swordcraft', traitIcon: 'attack', traitDescription: 'Summon swords from other realms through Card and Perk effects. Summon enables one Attack Card and is consumed when that Attack is used.' },
   kazka: { name: 'Kazka', title: 'The Narrator', hp: 18, movement: 2, attackRange: 3, trait: 'Weaver of Stories', traitIcon: 'weaver', traitDescription: KAZKA_TRAIT_DESCRIPTION },
-  fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Focus Lens · Pyro Charges', traitIcon: 'focus-lens', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION}` },
+  fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Fire Points · Pyro Charges · Fire Soul', traitIcon: 'fire-points', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION} ${FIRE_SOUL_DESCRIPTION}` },
 };
 const ONLINE_CHARACTER_ORDER: OnlineCharacter[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks'];
 const CHARACTER_BROWSER_ORDER: SelectableCharacter[] = [...STARTUP_CHARACTERS];
@@ -1213,7 +1215,7 @@ function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: Hot
   const panel = byId('onlineWaiting');
   const playerName = CHARACTER_SELECT_INFO[playerCharacter].name;
   const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : arena === 'trench' ? 'THE TRENCH' : arena === 'pipe' ? 'THE PIPE' : 'NAGRAND ARENA';
-  panel.innerHTML = `<p class="eyebrow">HOTSEAT DUEL · ${arenaName}</p><h2>Choose the Enemy</h2><p>Step 2 of 2 · ${playerName} will fight a training Dummy or a character controlled by Player 2.</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}${dummySelectButton()}</div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
+  panel.innerHTML = `<p class="eyebrow">HOTSEAT DUEL · ${arenaName}</p><h2>Choose the Enemy</h2><p>Step 2 of 2 · Choose a Tactical Bot, training Dummy, or character controlled by Player 2.</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}${dummySelectButton()}</div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
   const dummyButton = panel.querySelector<HTMLButtonElement>('[data-hotseat-opponent="dummy"]')!;
   renderPerkModeSwitch(panel);
   if (seriesMode) {
@@ -1221,16 +1223,12 @@ function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: Hot
     panel.querySelectorAll('p')[1]!.textContent = `Step 2 of 2 · Choose the Character controlled by Player 2 against ${playerName}.`;
   }
   if (!seriesMode) dummyButton.addEventListener('click', () => startHotseat(playerCharacter, 'duel', 'dummy', arena));
-  if (!seriesMode && arena === 'nagrand') {
-    for (const character of ['orkk', 'merylin'] as const) {
-      const name = character === 'orkk' ? 'Da Orkk' : 'Merylin';
+  if (!seriesMode) {
+    for (const character of DUEL_BOT_CHARACTERS) {
+      const { name } = CHARACTER_SELECT_INFO[character];
       const bot = document.createElement('button'); bot.className = 'character-choice-card';
-      bot.innerHTML = `<strong>${name} · Tactical Bot</strong><small>Single player · Nagrand · Standard mode</small><p>Play against ${name}. The bot cannot see your hidden Hand or unrevealed Attack.</p>`;
-      bot.onclick = () => void startHotseatState(() => {
-        const state = createHotseatTestState(false, playerCharacter, 2, character);
-        state.players.P2.name = `${name} · Bot`;
-        return state;
-      }, true);
+      bot.innerHTML = `<strong>${name} · Tactical Bot</strong><small>Single player · ${arenaName} · Standard mode</small>`;
+      bot.onclick = () => startHotseat(playerCharacter, 'duel', character, arena, true);
       panel.querySelector('.character-choices')!.prepend(bot);
     }
   }
@@ -1261,17 +1259,18 @@ function startHotseatSeries(seriesMode: BestOfThreeMode, characters: Record<'P1'
   void startHotseatState(() => createBestOfThreeState(seriesMode, characters, true, perkMode));
 }
 
-function startHotseat(character: HotseatCharacter, format: GameFormat, opponentCharacter: HotseatOpponent = 'dummy', arena: HotseatArena = 'nagrand') {
-  const perkMode = selectedPerkMode;
+function startHotseat(character: HotseatCharacter, format: GameFormat, opponentCharacter: HotseatOpponent = 'dummy', arena: HotseatArena = 'nagrand', bot = false) {
+  const perkMode = !bot && selectedPerkMode;
   void startHotseatState(() => {
     const state = format === 'duel' && arena === 'pipe'
       ? createPipeTestState(false, character, opponentCharacter)
       : format === 'duel' && arena === 'trench'
       ? createTrenchTestState(false, character, opponentCharacter)
       : createHotseatTestState(false, character, format === 'ffa' ? 3 : 2, opponentCharacter);
+    if (bot) state.players.P2.name += ' · Bot';
     if (perkMode) enablePerkMode(state);
     return state;
-  });
+  }, bot);
 }
 
 function startHotseatState(createState: () => GameState, bot = false, restarting = false): Promise<void> {
@@ -2039,7 +2038,7 @@ function renderRequiredDiscardNotice() {
 }
 
 function renderUI() {
-  if (game.classList.contains('hidden')) return;
+  if (isReplayViewer || game.classList.contains('hidden')) return;
   renderPrivateNotice();
   renderRequiredDiscardNotice();
   const actor = gameState.players[gameState.activePlayerId];
@@ -2054,7 +2053,7 @@ function renderUI() {
   byId('turnLabel').style.color = activeColor;
   byId('turnLabel').style.textShadow = `0 0 12px ${activeColor}`;
   byId('phaseLabel').textContent = gameState.phase === 'defending' ? 'DEFENCE RESPONSE' : gameState.phase === 'finished' ? 'MATCH COMPLETE' : 'SELECT AN ACTION';
-  if (merylinBotEnabled && merylinDecisionPending(gameState, 'P2')) byId('phaseLabel').textContent = `${gameState.players.P2.character === 'orkk' ? 'DA ORKK' : 'MERYLIN'} BOT · CHOOSING`;
+  if (merylinBotEnabled && merylinDecisionPending(gameState, 'P2')) byId('phaseLabel').textContent = `${gameState.players.P2.name.toUpperCase()} · CHOOSING`;
   if (gameState.phase !== 'finished' && !canLocalAct(interactionPlayer(gameState))) byId('phaseLabel').textContent = 'WAITING FOR OPPONENT';
   showTurnAnnouncement(actor);
   byId('activeTitle').textContent = actor.character === 'magician' ? 'THE MAGICIAN' : actor.character === 'orkk' ? 'WIZARD OF STRENGTH' : actor.character === 'shinobi' ? 'LIGHTSABER WIZARD' : actor.character === 'john-christ' ? 'UNDUYING WIZARD' : actor.character === 'spectre' ? 'THE LIVING SHADOW' : actor.character === 'wreckna' ? 'THE LICH' : actor.character === 'merylin' ? 'KNIGHTRESS WIZARD' : actor.character === 'kazka' ? 'THE NARRATOR' : actor.character === 'fyrebanks' ? 'FIRE MAGE' : 'TRAINING DUMMY';
@@ -2161,6 +2160,7 @@ function renderUI() {
   if ((gameState.phase as string) === 'choosing-necronomicon-tomb') prompt.textContent = `Necronomicon: select a Tomb within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-decay-target') prompt.textContent = `Curse: select an enemy within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-sap-target') prompt.textContent = `Sap: select an enemy within Range ${(gameState as GameState & { sap?: { range: number } }).sap?.range ?? effectiveAttackRange(gameState, actor)} · Escape to cancel`;
+  if (gameState.phase === 'choosing-necronomicon-extra-tomb') prompt.textContent = 'Necronomicon: create a Tomb on an adjacent highlighted Square, or select Skip Tomb';
   if (gameState.phase === 'choosing-sap-defend') prompt.textContent = `${gameState.players[actingPlayer()].name}: choose a Defend Card to reveal for Sap`;
   if ((gameState.phase as string) === 'choosing-decay-discard') {
     const decay = (gameState as GameState & { decay?: { targetId?: PlayerId; remaining: number } }).decay;
@@ -2496,7 +2496,7 @@ function characterTraitHtml(ru: boolean) {
   }
   const character = player.character as HotseatCharacter;
   const info = CHARACTER_SELECT_INFO[character];
-  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('focus-lens')}</span><div><small>CHARACTER TRAIT</small><h3>Focus Lens</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2, requires melee, deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
+  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('fire-points')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Points</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2, requires melee, deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><header><span>${gameIcon('fire-soul')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Soul</h3></div></header><p>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
   if (!info.trait) return `<h2 id="hintsTitle">${escapeHtml(player.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><p class="empty-advice">${ru ? 'Черты и карты этого персонажа будут добавлены позже.' : 'Traits and Cards for this character will be added later.'}</p>`;
   if (character === 'kazka') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>CHARACTER TRAIT</small><h3>${escapeHtml(info.trait)}</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><strong>Turn records, Removed Deck choices, and Narrative effect rules are active. No Narrative Cards have been added yet.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${player.attackRange}</b></span></footer></article>`;
   if (character === 'merylin') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>${ru ? 'ОСОБЕННОСТЬ ПЕРСОНАЖА' : 'CHARACTER TRAIT'}</small><h3>Swordcraft</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><p class="character-hint-detail">Attack Cards require an active Summon. Using an Attack consumes the current Summon. If that Attack grants Summon, the new Summon is applied after the spent one and can enable another Attack during the same turn.</p><strong>Current state: ${player.merylinSummonActive ? 'Summon active · Attack enabled' : 'no Summon · Attacks disabled'}.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>MELEE</b></span></footer></article>`;
@@ -2943,9 +2943,9 @@ function playerAbilityIcon(player: GameState['players'][PlayerId]) {
   if (player.character === 'fyrebanks') {
     const pending = gameState.pendingAttack;
     const points = pending?.attackerId === player.id ? pending.fyrePoints ?? 0 : 0;
-    const label = player.traitBlocked ? 'Focus Lens · Trait Blocked' : `Focus Lens · ${points} FP`;
-    const lens = `<div class="trait-icon hud-ability-icon focus-lens-trait" tabindex="0" aria-label="${label}">${gameIcon('focus-lens')}<span class="trait-tooltip"><b>${label}</b>${escapeHtml(FOCUS_LENS_DESCRIPTION)}${points ? ` This Attack: ${points} FP.` : ' No FP is stored.'}</span></div>`;
-    return lens + `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="Pyro Charges: ${player.pyroCharges ?? 0}">${gameIcon('pyro-charges')}<em>${player.pyroCharges ?? 0}</em><span class="trait-tooltip"><b>Pyro Charges</b>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</span></div>`;
+    const label = player.traitBlocked ? 'Fire Points · Trait Blocked' : `Fire Points · ${points} FP`;
+    const lens = `<div class="trait-icon hud-ability-icon focus-lens-trait" tabindex="0" aria-label="${label}">${gameIcon('fire-points')}<span class="trait-tooltip"><b>${label}</b>${escapeHtml(FOCUS_LENS_DESCRIPTION)}${points ? ` This Attack: ${points} FP.` : ' No FP is stored.'}</span></div>`;
+    return lens + `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="Pyro Charges: ${player.pyroCharges ?? 0}">${gameIcon('pyro-charges')}<em>${player.pyroCharges ?? 0}</em><span class="trait-tooltip"><b>Pyro Charges</b>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</span></div>` + `<div class="trait-icon hud-ability-icon fire-soul-trait" tabindex="0" aria-label="Fire Soul${player.traitBlocked ? ': Trait Blocked' : ''}">${gameIcon('fire-soul')}<span class="trait-tooltip"><b>Fire Soul${player.traitBlocked ? ' · Trait Blocked' : ''}</b>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</span></div>`;
   }
   return `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="${escapeHtml(info.trait)}">${gameIcon(info.traitIcon)}<span class="trait-tooltip"><b>${escapeHtml(info.trait)}</b>${escapeHtml(info.traitDescription)}</span></div>`;
 }
@@ -3036,6 +3036,15 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
 
 function renderHand() {
   const viewerId = actingPlayer();
+  const handElement = byId('hand');
+  if (gameState.phase === 'choosing-necronomicon-extra-tomb') {
+    const casterId = (gameState as GameState & NecronomiconPlacementState).necronomiconExtraTomb?.casterId;
+    handElement.innerHTML = viewerId === casterId && canLocalAct(casterId)
+      ? '<div class="hand-waiting"><strong>Necronomicon: choose an adjacent highlighted Square</strong><button id="necronomiconSkipTomb">Skip Tomb</button></div>'
+      : '<div class="hand-waiting">Waiting for Necronomicon Tomb placement.</div>';
+    document.querySelector('#necronomiconSkipTomb')?.addEventListener('click', () => dispatch({ type: 'necronomicon-extra-tomb-square', playerId: viewerId, to: null }));
+    return;
+  }
   const actualViewer = gameState.players[viewerId];
   const viewer = { ...actualViewer, hand: actualViewer.hand.filter((card) => !unreleasedBlessingForCard(card.instanceId)) };
   const hasHeldExhaust = actualViewer.hand.some((instance) => instance.cardId === 'exhaust');
@@ -3054,7 +3063,6 @@ function renderHand() {
       ? `<b class="exhaust-reduced-value" title="${baseValue} − 1 from Exhaust in Hand">${Math.max(0, baseValue - 1)}</b>`
       : `<b>${baseValue}</b>`;
   };
-  const handElement = byId('hand');
   handElement.classList.toggle('compact-hand', compactHandMode);
   handElement.classList.toggle('hand-overflow', viewer.hand.length > 5);
   handElement.style.setProperty('--hand-count', String(Math.max(1, viewer.hand.length)));
@@ -5229,6 +5237,7 @@ const SLIDE_GLIDE_DURATION_MS = 210;
 const DIRECT_SLIDE_GLIDE_DURATION_MS = 320;
 type PerkUseLabel = { element: HTMLDivElement; cardId?: CardTypeId; objectId?: string; combatPosition?: Cell; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
 const perkUseLabels = new Map<PlayerId, PerkUseLabel>();
+let replayHeaderBottom = 0;
 const PERK_LABEL_HOLD_MS = 1900;
 const PERK_LABEL_FADE_MS = 850;
 const PERK_LABEL_MOVE_FADE_MS = 360;
@@ -5346,7 +5355,9 @@ const manaShieldPool = new CombatVisualPool(() => createIdleVisual(() =>
   new ManaShieldVisual(combatVisualStaging, effectWarmupOrigin, 0, 2.8, true)), effect => effect.root);
 const johnBlessedBeams: { playerId: PlayerId; wait: JohnCastWait; effect: JohnBlessedBeam }[] = [];
 const johnCastProjectiles: { playerId: PlayerId; group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; callbacks: Array<() => void> }[] = [];
-type BlessingPresentation = BlessingAnimation & { released: boolean; attackObserved: boolean };
+type BlessingPresentation = BlessingAnimation & { released: boolean; attackObserved: boolean; waitingSince?: number; finishBy?: number };
+const BLESSING_ATTACK_START_GRACE_MS = 1200;
+const BLESSING_WAIT_TIMEOUT_MS = 6000;
 const processedBlessingAnimations = new Set<string>();
 const blessingPresentationQueues = new Map<PlayerId, BlessingPresentation[]>();
 const moonwaveAnimations: { animationId: string; casterId: PlayerId; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number | null; fallbackAt: number; deadline: number; duration: number }[] = [];
@@ -5354,7 +5365,7 @@ const destructionRouteProgress = new Map<string, number>();
 const repentFireAnimations: { animationId: string; fire: JohnRepentFire }[] = [];
 const holyFireAnimations: { animationId: string; group: THREE.Group; flames: THREE.Mesh[]; ring?: THREE.Mesh; startedAt: number; duration: number; style: 'holy-fire' | 'cleanse-immolate' }[] = [];
 const processedStoicShellHeals = new Set<string>();
-const stoicShellHealAnimations: { group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; crown: THREE.Mesh; light: THREE.PointLight; startedAt: number }[] = [];
+const stoicShellHealAnimations: (ReturnType<typeof createStoicShellHealVisual> & { startedAt: number })[] = [];
 const processedManaConsumeEvents = new Set<string>();
 const manaConsumeAnimations: { parent: THREE.Group; group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; light: THREE.PointLight; startedAt: number }[] = [];
 const impactAnimations = new Map<PlayerId, number>();
@@ -5912,8 +5923,6 @@ renderer.setAnimationLoop((time) => {
       const pulse = 1 + Math.sin(time * 0.0045) * 0.055;
       shellAura.scale.set(pulse, pulse * 1.02, pulse);
       shellAura.rotation.y = time * 0.00045;
-      const light = shellAura.getObjectByName('StoicShellAuraLight') as THREE.PointLight | undefined;
-      if (light) light.intensity = 2.8 + Math.sin(time * 0.006) * 0.7;
     }
     updateManaOrbAnimation(group, time);
     if (group.userData.character === 'fyrebanks') {
@@ -6287,8 +6296,8 @@ function spawnDamageVisual(playerId: PlayerId, amount: number, collision: boolea
 
 function refreshCombatImpactUi() {
   updateCharacterHealthBars(true);
-  if (isReplayViewer) return;
-  renderFighterHud();
+  if (isReplayViewer) renderReplayPortraits();
+  else renderFighterHud();
 }
 
 function spawnHealingVisual(playerId: PlayerId, amount: number) {
@@ -8598,14 +8607,15 @@ function enemyAttackAnimationActive(defenderId: PlayerId, time: number) {
   return false;
 }
 
-function startJohnBlessingAnimation(state: JohnAnimationState, presentation: BlessingPresentation) {
-  if (!johnAnimationAvailableInForm('Blessing', state.spirit)) return false;
-  state.actions[state.current].fadeOut(0.08);
+function startJohnBlessingAnimation(state: JohnAnimationState, presentation: BlessingPresentation, time: number) {
   const action = state.actions.Blessing;
+  if (!action || !johnAnimationAvailableInForm('Blessing', state.spirit)) return false;
+  state.actions[state.current].fadeOut(0.08);
   action.stop();
   action.reset().setEffectiveTimeScale(1).fadeIn(0.08).play();
   state.current = 'Blessing';
   state.blessing = { presentation };
+  presentation.finishBy = time + action.getClip().duration * 1000 + 900;
   if (state.staff) applyJohnScepterPose(state.staff, 'Blessing');
   return true;
 }
@@ -8624,8 +8634,27 @@ function releaseBlessingPresentation(presentation: BlessingPresentation) {
   const group = dummyGroups.get(presentation.playerId);
   const player = gameState.players[presentation.playerId];
   if (group && player) updateStoicShellAura(group, displayedStoicShell(presentation.playerId, player.stoicShell));
-  renderUI();
+  if (isReplayViewer) updateCharacterHealthBars(true);
+  else renderUI();
   if (gameState.objectPushAnimations.some((event) => event.arcaneBarrier?.waitForAttackEffectIds?.includes(presentation.id))) syncBoard();
+}
+
+function finishBlessingPresentation(presentation: BlessingPresentation, state?: JohnAnimationState) {
+  const queue = blessingPresentationQueues.get(presentation.playerId);
+  if (queue?.[0] === presentation) {
+    queue.shift();
+    if (!queue.length) blessingPresentationQueues.delete(presentation.playerId);
+  }
+  if (state?.blessing?.presentation === presentation) {
+    state.blessing = undefined;
+    if (state.current === 'Blessing' && state.deathEndsAt === undefined) {
+      state.actions.Blessing.fadeOut(0.16);
+      state.actions.Idle.reset().setEffectiveTimeScale(1).fadeIn(0.16).play();
+      state.current = 'Idle';
+      if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
+    }
+  }
+  releaseBlessingPresentation(presentation);
 }
 
 function updateBlessingPresentationQueues(time: number) {
@@ -8635,35 +8664,34 @@ function updateBlessingPresentationQueues(time: number) {
     const player = gameState.players[playerId];
     const group = dummyGroups.get(playerId);
     const state = group?.userData.johnNormalAnimation as JohnAnimationState | undefined;
-    if (!player || player.character !== 'john-christ' || player.hp <= 0) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
+    if (!player || player.character !== 'john-christ' || player.hp <= 0 || !johnAnimationAvailableInForm('Blessing', player.spiritForm)) {
+      finishBlessingPresentation(presentation, state);
       continue;
     }
-    // Gameplay must never wait for a clip that does not exist in the active
-    // form. Resolve the event immediately and skip only its presentation.
-    if (!johnAnimationAvailableInForm('Blessing', player.spiritForm)) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
-      continue;
-    }
-    if (!state) {
-      if (group?.userData.characterModelLoadSettled !== false) {
-        releaseBlessingPresentation(presentation);
-        queue.shift();
+    if (presentation.finishBy !== undefined) {
+      if (state?.blessing?.presentation !== presentation || state.current !== 'Blessing' || time >= presentation.finishBy) {
+        finishBlessingPresentation(presentation, state);
       }
       continue;
     }
-    if (state.blessing) continue;
-    if (presentation.source === 'attack' && presentation.playAttackFirst) {
-      if (johnAttackAnimationActive(playerId)) presentation.attackObserved = true;
-      if (!presentation.attackObserved || state.attack) continue;
+    presentation.waitingSince ??= time;
+    const waited = time - presentation.waitingSince;
+    // Resolve the visual event even if a model or an attack never becomes ready.
+    if (waited >= BLESSING_WAIT_TIMEOUT_MS) {
+      finishBlessingPresentation(presentation, state);
+      continue;
     }
+    if (!state) {
+      if (group?.userData.characterModelLoadSettled !== false) finishBlessingPresentation(presentation);
+      continue;
+    }
+    if (johnAttackAnimationActive(playerId)) {
+      presentation.attackObserved = true;
+      continue;
+    }
+    if (presentation.source === 'attack' && presentation.playAttackFirst && !presentation.attackObserved && waited < BLESSING_ATTACK_START_GRACE_MS) continue;
     if (presentation.source === 'block' && enemyAttackAnimationActive(playerId, time)) continue;
-    if (!startJohnBlessingAnimation(state, presentation)) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
-    }
+    if (!startJohnBlessingAnimation(state, presentation, time)) finishBlessingPresentation(presentation);
   }
 }
 
@@ -8911,7 +8939,7 @@ function resetPerkUndoVisuals() {
   for (const { mesh } of moonwaveAnimations.splice(0)) removeEffect(mesh);
   for (const { group } of johnCastProjectiles.splice(0)) removeEffect(group);
   for (const { group } of holyFireAnimations.splice(0)) removeEffect(group);
-  for (const { group } of stoicShellHealAnimations.splice(0)) removeEffect(group);
+  for (const animation of stoicShellHealAnimations.splice(0)) animation.dispose();
   for (const { group } of manaConsumeAnimations.splice(0)) removeEffect(group);
   for (const { line } of replicatePullAnimations.splice(0)) removeEffect(line);
   for (const { line } of spectreRelocateTethers.splice(0)) removeEffect(line);
@@ -9002,7 +9030,7 @@ function botActionPresentationActive(time: number) {
   if (combatAnimationImpactPending() || (Number.isFinite(postCombatVisualNotBefore) && time < postCombatVisualNotBefore)
     || actionMovementAndEffectsActive() || loganPowerWaits.size > 0 || loganAttackVisuals.length > 0
     || merylinImpactWaits.size > 0 || orkkAttackImpactWaits.size > 0 || obiWanAttackImpactWaits.size > 0 || johnCastWaits.size > 0
-    || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0
+    || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0 || blessingPresentationQueues.size > 0
     || spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual || counterspellVisuals.length > 0 || arcaneBarriersActive()) return true;
   for (const group of dummyGroups.values()) {
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
@@ -9599,13 +9627,17 @@ function spawnPerkUseLabel(event: PerkUseEvent) {
 
 function spawnCardUseLabel(event: Omit<PerkUseEvent, 'cardId'> & { cardId?: CardTypeId; objectId?: string; combatPosition?: Cell }) {
   if (!perkLabelsVisible && !isReplayViewer) return;
-  perkUseLabels.get(event.playerId)?.element.remove();
+  removePerkUseLabel(event.playerId);
   const element = document.createElement('div');
   element.className = 'perk-use-label';
   element.classList.toggle('replay-combat-label', Boolean(event.combatPosition));
   element.style.setProperty('--player-color', playerUiColor(event.playerId));
   element.innerHTML = cardTextHtml(event.level ? `${event.name} - lvl${event.level}` : event.name);
   overheadStatusLayer.appendChild(element);
+  if (event.combatPosition) {
+    element.style.visibility = 'hidden';
+    overlayMeasurements.observe(element);
+  }
   perkUseLabels.set(event.playerId, {
     element,
     cardId: event.cardId,
@@ -9617,9 +9649,16 @@ function spawnCardUseLabel(event: Omit<PerkUseEvent, 'cardId'> & { cardId?: Card
   });
 }
 
+function removePerkUseLabel(playerId: PlayerId) {
+  const label = perkUseLabels.get(playerId);
+  if (!label) return;
+  if (label.combatPosition) overlayMeasurements.forget(label.element);
+  label.element.remove();
+  perkUseLabels.delete(playerId);
+}
+
 function clearPerkUseLabels() {
-  perkUseLabels.forEach((label) => label.element.remove());
-  perkUseLabels.clear();
+  for (const playerId of perkUseLabels.keys()) removePerkUseLabel(playerId);
 }
 
 function fadePerkUseLabelForMovement(playerId: PlayerId, cellKey: string, cause?: GameState['players'][PlayerId]['visualMovementCause'], sourceCardId?: CardTypeId) {
@@ -9646,8 +9685,7 @@ function updatePerkUseLabels(time: number) {
     if (!label.fadeStartedAt && time >= naturalFadeAt) label.fadeStartedAt = naturalFadeAt;
     const opacity = label.fadeStartedAt ? 1 - (time - label.fadeStartedAt) / label.fadeDuration : 1;
     if (opacity <= 0) {
-      label.element.remove();
-      perkUseLabels.delete(playerId);
+      removePerkUseLabel(playerId);
       return;
     }
     if (object) perkLabelScreenPosition.copy(object.position).addScaledVector(camera.up, 2.4);
@@ -9660,16 +9698,21 @@ function updatePerkUseLabels(time: number) {
     const statusTop = (object ? undefined : overheadStatusBounds.get(playerId)?.top) ?? projectedY - 26;
     const x = (perkLabelScreenPosition.x * 0.5 + 0.5) * renderedBoardWidth;
     const bottom = Math.min(projectedY - 26, statusTop - 10);
-    if (label.combatPosition) combatLabels.push({ element: label.element,
-      x: Number.isFinite(x) ? x : renderedBoardWidth / 2, bottom: Number.isFinite(bottom) ? bottom : renderedBoardHeight / 2,
-      width: label.element.offsetWidth, height: label.element.offsetHeight });
-    else positionOverlay(label.element, x, bottom);
+    if (label.combatPosition) {
+      const size = overlayMeasurements.dimensions(label.element);
+      if (!size?.width || !size.height) return;
+      combatLabels.push({ element: label.element, ...size,
+        x: Number.isFinite(x) ? x : renderedBoardWidth / 2, bottom: Number.isFinite(bottom) ? bottom : renderedBoardHeight / 2 });
+    } else positionOverlay(label.element, x, bottom);
     label.element.style.opacity = String(THREE.MathUtils.clamp(opacity, 0, 1));
   });
   if (combatLabels.length) {
-    const headerBottom = byId('replayStatus').getBoundingClientRect().bottom - boardEl.getBoundingClientRect().top;
-    const positions = layoutReplayLabels(combatLabels, renderedBoardWidth, renderedBoardHeight, headerBottom);
-    positions.forEach(({ x, bottom }, index) => positionOverlay(combatLabels[index].element, x, bottom));
+    const positions = layoutReplayLabels(combatLabels, renderedBoardWidth, renderedBoardHeight, replayHeaderBottom);
+    positions.forEach(({ x, bottom }, index) => {
+      const { element } = combatLabels[index];
+      positionOverlay(element, x, bottom);
+      element.style.visibility = '';
+    });
   }
 }
 
@@ -10535,16 +10578,9 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
   if (state.blessing) {
     state.mixer.update(deltaSeconds);
     const action = state.actions.Blessing;
-    if (action.time >= JOHN_BLESSING_RELEASE_SECONDS) releaseBlessingPresentation(state.blessing.presentation);
-    if (action.isRunning() && action.time < action.getClip().duration - 1 / 120) return;
-    releaseBlessingPresentation(state.blessing.presentation);
-    const queue = playerId ? blessingPresentationQueues.get(playerId) : undefined;
-    if (queue?.[0] === state.blessing.presentation) queue.shift();
-    state.blessing = undefined;
-    action.fadeOut(0.16);
-    state.actions.Idle.reset().setEffectiveTimeScale(1).fadeIn(0.16).play();
-    state.current = 'Idle';
-    if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
+    const presentation = state.blessing.presentation;
+    if (!action.isRunning() || action.time >= action.getClip().duration - 1 / 120) finishBlessingPresentation(presentation, state);
+    else if (action.time >= JOHN_BLESSING_RELEASE_SECONDS) releaseBlessingPresentation(presentation);
     return;
   }
   const movement = playerId ? movementAnimations.get(playerId) : undefined;
@@ -10710,19 +10746,10 @@ function syncStoicShellHealAnimations() {
     if (!eventId) continue;
     if (processedStoicShellHeals.has(eventId)) continue;
     processedStoicShellHeals.add(eventId);
-    const group = new THREE.Group();
-    const beamMaterial = new THREE.MeshBasicMaterial({ color: 0xfff2a0, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.82, 6.4, 32, 1, true), beamMaterial);
-    beam.position.y = 3.2;
-    const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xffdc4d, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.68, 48), ringMaterial);
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
-    const crownMaterial = new THREE.MeshBasicMaterial({ color: 0xffffc7, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const crown = new THREE.Mesh(new THREE.RingGeometry(0.34, 1.05, 64), crownMaterial);
-    crown.rotation.x = -Math.PI / 2; crown.position.y = 6.18;
-    const light = new THREE.PointLight(0xffe77d, 10, 7); light.position.y = 2.2;
-    group.add(beam, ring, crown, light); group.position.copy(worldPosition(player.position)); scene.add(group);
-    stoicShellHealAnimations.push({ group, beam, ring, crown, light, startedAt: performance.now() });
+    const visual = createStoicShellHealVisual();
+    visual.group.position.copy(worldPosition(player.position));
+    scene.add(visual.group);
+    stoicShellHealAnimations.push({ ...visual, startedAt: performance.now() });
   }
 }
 
@@ -10730,20 +10757,9 @@ function updateStoicShellHealAnimations(time: number) {
   for (let index = stoicShellHealAnimations.length - 1; index >= 0; index--) {
     const animation = stoicShellHealAnimations[index];
     const progress = Math.min(1, (time - animation.startedAt) / 2100);
-    const pulse = 0.76 + Math.sin(progress * Math.PI * 6) * 0.14;
-    animation.beam.scale.set(pulse, 1, pulse);
-    animation.ring.scale.setScalar(0.7 + progress * 1.8);
-    animation.crown.rotation.z = progress * Math.PI * 1.5;
-    animation.crown.scale.setScalar(0.86 + Math.sin(progress * Math.PI) * 0.35);
-    (animation.beam.material as THREE.MeshBasicMaterial).opacity = 0.72 * (1 - progress);
-    (animation.ring.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - progress);
-    (animation.crown.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - progress);
-    animation.light.intensity = 10 * (1 - progress);
+    animation.update(progress);
     if (progress < 1) continue;
-    scene.remove(animation.group);
-    animation.beam.geometry.dispose(); (animation.beam.material as THREE.Material).dispose();
-    animation.ring.geometry.dispose(); (animation.ring.material as THREE.Material).dispose();
-    animation.crown.geometry.dispose(); (animation.crown.material as THREE.Material).dispose();
+    animation.dispose();
     stoicShellHealAnimations.splice(index, 1);
   }
 }
@@ -13440,7 +13456,9 @@ function highlightCells() {
       else if (attackTargetValid && selected.kind === 'attack' && (selectedCard?.cardId === 'moonlight' || selectedCard?.cardId === 'shield-bash' || selectedCard?.cardId === 'knee-blast') && objectOnCell && !playerOnCell) command = { type: 'attack', playerId: activePlayer.id, cardInstanceId: selected.cardInstanceId, targetId: objectOnCell.id, targetKind: 'object' };
       if (command) movementPreviewRoutes.set(mesh, { kind: 'ability', command });
     }
-    const targetSquareValid = attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
+    const necronomiconExtraTombValid = gameState.phase === 'choosing-necronomicon-extra-tomb'
+      && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
+    const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
     const valid = gameState.phase === 'choosing-lens-target' ? lensTargetValid : gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const highlightColor = gameState.phase === 'choosing-lens-target' ? (lensTargetValid ? 0xffd45a : 0x000000) : gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? 0x19d3a2 : 0x000000;
@@ -13936,6 +13954,10 @@ function onBoardClick(event: MouseEvent) {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const choice = (gameState as GameState & { wrecknaPhylacteryChoice?: { casterId: PlayerId } | null }).wrecknaPhylacteryChoice;
     if (objectHit && choice) dispatch({ type: 'wreckna-phylactery-replace', playerId: choice.casterId, objectId: objectHit });
+  } else if (gameState.phase === 'choosing-necronomicon-extra-tomb') {
+    const cellHit = hits.find((hit) => hit.object.userData.cell);
+    const casterId = (gameState as GameState & NecronomiconPlacementState).necronomiconExtraTomb?.casterId;
+    if (cellHit && casterId) dispatch({ type: 'necronomicon-extra-tomb-square', playerId: casterId, to: cellHit.object.userData.cell });
   } else if ((gameState.phase as string) === 'choosing-necronomicon-tomb') {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const necronomicon = (gameState as GameState & { necronomicon?: { casterId: PlayerId } | null }).necronomicon;
@@ -14099,7 +14121,7 @@ function onBoardClick(event: MouseEvent) {
       const normallyAttackable = Boolean(object && !isFixedWallObject(object));
       if (object && (normallyAttackable || moonlightCanTargetWall) && selectedAttackCanReach(attacker, selectedAttackCard, object.position)) {
         const targetsWall = moonlightCanTargetWall && (isFixedWallObject(object) || object.kind === 'orkk-shield');
-        const message = object.kind === 'pipe-button' ? 'The button remains intact and floods or drains a Trench zone. Attack Card effects still resolve.' : targetsWall
+        const message = object.kind === 'pipe-button' ? 'The Button stays intact. It floods one Trench, or drains both if both are flooded. Attack Card effects still resolve.' : targetsWall
           ? 'Moonlight leaves this Wall Object standing and creates the moonwave behind it.'
           : 'This destructible Object will be destroyed by the Attack Card.';
         const attack = () => {
@@ -14314,6 +14336,8 @@ function onBoardDoubleClick(event: MouseEvent) {
 function resize() {
   const width = boardEl.clientWidth; const height = boardEl.clientHeight;
   if (width < 1 || height < 1) return;
+  const replayHud = isReplayViewer ? document.getElementById('replayHud') : null;
+  if (replayHud) replayHeaderBottom = replayHud.getBoundingClientRect().bottom - boardEl.getBoundingClientRect().top;
   if (width === renderedBoardWidth && height === renderedBoardHeight) return;
   renderedBoardWidth = width;
   renderedBoardHeight = height;
@@ -14925,17 +14949,37 @@ async function startReplay(replay: MatchReplay) {
   lobby.classList.add('hidden');
   game.classList.remove('hidden');
   controls.enabled = false;
+  const hud = document.createElement('header');
+  hud.id = 'replayHud';
+  hud.className = 'replay-hud';
   const status = document.createElement('div');
   status.id = 'replayStatus';
   status.className = 'replay-status';
   status.setAttribute('role', 'status');
-  game.append(status);
+  hud.append(byId('hudPortrait1'), status, byId('hudPortrait2').parentElement!);
+  game.append(hud);
+  new ResizeObserver(() => resize()).observe(hud);
   syncBoard();
-  updateCharacterHealthBars(true);
-  resize();
   playback = { cursor, nextAt: performance.now(), deadline: 0, gap: 0,
     boardPose: { position: camera.position.clone(), target: controls.target.clone() }, shot: false, finished: false };
   updateReplayStatus();
+  refreshCombatImpactUi();
+  resize();
+}
+
+function renderReplayPortraits() {
+  const view = playback;
+  if (!view) return;
+  const updateHealth = view.finished || !combatImpactUiDeferred();
+  const ids = Object.keys(gameState.players).sort() as PlayerId[];
+  ids.forEach((id, index) => {
+    const player = gameState.players[id];
+    renderHudPortrait(byId(`hudPortrait${index + 1}`), player, {
+      active: !view.finished && gameState.activePlayerId === id,
+      imageUrl: characterProfile(player.character), identity: `${id}:${player.character}`,
+      side: index === 0 ? 'left' : 'right', color: playerUiColor(id), updateHealth,
+    });
+  });
 }
 
 function updateReplayStatus() {
@@ -14993,7 +15037,7 @@ function applyReplayFrame(frame: ReplayFrame, state: GameState) {
   for (const cue of frame.cues ?? []) if (cue.kind === 'orkk') applyOrkkVisualIntent(orkkVisualIntentForAction(cue.event));
   renderCombatReveal();
   syncBoard();
-  updateCharacterHealthBars(true);
+  refreshCombatImpactUi();
   for (const cue of frame.cues ?? []) {
     if (cue.kind === 'perk') spawnPerkUseLabel(cue.event);
     if (cue.kind === 'card') showReplayCard(cue.playerId, cue.cardId);
@@ -15051,6 +15095,7 @@ function updateReplayPlayback(time: number) {
     const step = view.cursor.next();
     if (!step) {
       view.finished = true;
+      renderReplayPortraits();
       updateReplayStatus();
       return;
     }

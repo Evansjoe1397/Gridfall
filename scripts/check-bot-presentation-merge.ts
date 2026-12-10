@@ -16,7 +16,7 @@ const context: any = {
   gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
   combatAnimationImpactPending: () => impact, actionMovementAndEffectsActive: () => movement,
   finishingBlowVisualsActive: () => false, arcaneBarriersActive: () => false,
-  dummyGroups: new Map(), spellblockVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
+  dummyGroups: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
   loganPowerWaits: new Map(), merylinImpactWaits: new Map(), orkkAttackImpactWaits: new Map(), obiWanAttackImpactWaits: new Map(), johnCastWaits: new Map(),
   loganAttackVisuals: [], repentFireAnimations: [], manaConsumeAnimations: [], stoicShellHealAnimations: [], counterspellVisuals: [],
   pendingDamageVisuals: new Map(), pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map(),
@@ -28,6 +28,9 @@ context.dummyGroups.set('P2', { userData: { orkkAnimation: { oneShotUntil: 1000 
 assert.equal(context.botPresentationBusy(0), true); context.dummyGroups.clear();
 context.pendingDamageVisuals.set('late-projectile', [{}]); assert.equal(context.botPresentationBusy(0), true); context.pendingDamageVisuals.clear();
 context.manaConsumeAnimations.push({}); assert.equal(context.botPresentationBusy(0), true); context.manaConsumeAnimations.pop();
+context.blessingPresentationQueues.set('P1', [{}]);
+assert.equal(context.botActionPresentationActive(0), true, 'Replay pacing allows queued Blessings to begin');
+context.blessingPresentationQueues.clear();
 impact = true; context.gameState.combatReveal = {}; assert.equal(context.botPresentationBusy(0), false);
 
 // Preserve upstream's Frostmourne deadlock fix while retaining local pacing.

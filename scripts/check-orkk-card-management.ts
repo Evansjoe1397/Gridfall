@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { simulateGameCommand, cardDefinition, createHotseatTestState, type GameState, type GameCommand } from '../shared/game.ts';
+import { simulateGameCommand, cardDefinition, createHotseatTestState, isBonusDrawSquare, type GameState, type GameCommand } from '../shared/game.ts';
 import { observeMerylinMatch, type MerylinObservation } from '../src/merylin-bot-observation.ts';
 import { chooseOrkkCommand } from '../src/orkk-bot.ts';
 
@@ -54,7 +54,13 @@ assert.deepEqual(choose(altered), choose(state), 'Unknown enemy Cards and own sh
 // reveal a debuff, so subsequent decisions must replan from the actual Hand.
 state = snapshot(595); assert.equal(choose(state).type, 'free-move');
 // Guard can still trade Exhaust for a useful Card instead of a poor exchange.
-state = snapshot(130); assert.equal(choose(state).type, 'guard');
+state = snapshot(130); command = choose(state);
+if (command.type === 'move') {
+  state = step(state, command);
+  assert.ok(isBonusDrawSquare(state, state.players.P2.position), 'Spend leftover MOV on the Yellow draw before Guard.');
+  command = choose(state);
+}
+assert.equal(command.type, 'guard');
 state = step(state, choose(state)); command = choose(state);
 assert.equal(command.type, 'discard-card');
 if (command.type === 'discard-card') assert.equal(state.players.P2.hand.find(c => c.instanceId === command.cardInstanceId)?.cardId, 'exhaust');

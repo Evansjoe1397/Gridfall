@@ -32,17 +32,56 @@ for (const stack of [false, true]) for (const defense of ['tomb-block', 'graveya
   let state = defend(declare(initial, objectTarget), defense !== null);
   const reveal = state.combatReveal!;
   assert.ok(reveal);
-  const incoming = Math.max(0, reveal.attackTotal - reveal.defendTotal), expectedDamage = Math.max(0, incoming - 1);
+  const incoming = Math.max(0, reveal.attackTotal - reveal.defendTotal), expectedDamage = defense === null ? 0 : Math.max(0, incoming - 1);
   assert.equal(reveal.combatDamage, expectedDamage, 'Combat summary uses actual HP rollover');
   assert.equal(state.players.P2.hp, 10 - expectedDamage);
   assert.equal(state.objects.some(o => o.id === 'occupied'), incoming === 0, 'First actual Damage breaks the Tomb; wins/ties preserve it');
-  assert.equal(state.players.P2.matchStats?.combatDamageBlocked, reveal.attackTotal - expectedDamage, 'Tomb absorption is counted exactly once');
+  assert.equal(state.players.P2.matchStats?.combatDamageBlocked ?? 0, defense === null ? 0 : reveal.attackTotal - expectedDamage, 'Only defended Tomb absorption counts as blocked Damage');
+  assert.equal(state.players.P1.rageStacks, rage, 'Tomb attacks preserve Rage');
   assert.equal(state.players.P1.matchStats?.attackDamage ?? 0, expectedDamage, 'Attack stats count rollover only');
   assert.equal(state.players.P1.matchStats?.totalDamage ?? 0, expectedDamage);
   assert.equal(state.objectPushAnimations.filter(e => e.objectId === 'occupied' && e.destroy).length, incoming > 0 ? 1 : 0);
   assert.equal(state.objectPushAnimations.filter(e => e.damage?.playerId === 'P2').reduce((total, e) => total + e.damage!.amount, 0), expectedDamage);
   state = ack(state); assert.equal(state.players.P2.hp, 10 - expectedDamage, 'Acknowledgement cannot apply rollover twice');
   assert.ok(!state.objects.some(o => o.kind === 'tomb' && o.id !== 'occupied'), 'Inside Tomb Block cannot create a replacement Tomb');
+}
+
+// Repent's area Damage reaches the occupant without damaging a surviving Tomb.
+for (const stack of [false, true]) for (const objectTarget of [false, true]) for (const defense of ['graveyard', 'tomb-block', null] as const) {
+  let state = setup(stack, 0, defense);
+  state.players.P1.character = 'john-christ';
+  state.players.P1.hand = [{ instanceId: 'attack', cardId: 'repent' }];
+  state = defend(declare(state, objectTarget), defense !== null);
+  assert.equal(state.players.P2.hp, 10, 'No combat Damage reaches HP');
+  assert.equal(state.objects.some(o => o.id === 'occupied'), defense !== null, 'Only an unopposed combat hit breaks the Tomb');
+  const johnHp = state.players.P1.hp;
+  state = ack(state);
+  const cancelled = defense === 'tomb-block';
+  assert.equal(state.players.P1.hp, johnHp - (cancelled ? 0 : 1));
+  assert.equal(state.players.P2.hp, cancelled ? 10 : 8, 'Repent deals its full 2 area Damage inside the Tomb');
+  assert.equal(state.objects.some(o => o.id === 'occupied'), defense !== null);
+  assert.equal(state.players.P2.wrecknaInsideTombId, defense !== null ? 'occupied' : null);
+  assert.equal(state.objectPushAnimations.filter(e => e.objectId === 'occupied' && e.destroy).length, defense !== null ? 0 : 1);
+  assert.equal(state.players.P1.matchStats?.attackDamage ?? 0, cancelled ? 0 : 2);
+}
+
+// After-combat effects can reach the exposed occupant once the Tomb is gone.
+for (const stack of [false, true]) for (const objectTarget of [false, true]) for (const attack of ['cleanse', 'enfeeble', 'knee-blast', 'displace'] as const) {
+  let state = setup(stack, attack === 'knee-blast' ? 2 : 0, null);
+  state.players.P1.character = attack === 'cleanse' ? 'john-christ' : attack === 'enfeeble' ? 'wreckna' : attack === 'displace' ? 'spectre' : 'orkk';
+  state.players.P1.hand = [{ instanceId: 'attack', cardId: attack }];
+  state = defend(declare(state, objectTarget), false);
+  assert.equal(state.players.P2.hp, 10);
+  assert.equal(state.combatReveal?.combatDamage, 0);
+  assert.ok(!state.objects.some(o => o.id === 'occupied'));
+  state = ack(state);
+  if (attack === 'cleanse') assert.ok(state.players.P2.hand.some(c => c.cardId === 'burning'));
+  if (attack === 'enfeeble') {
+    assert.ok(state.players.P2.hand.some(c => c.cardId === 'exhaust'));
+    assert.ok(state.players.P2.hand.some(c => c.cardId === 'grave-chill'));
+  }
+  if (attack === 'knee-blast' || attack === 'displace') assert.ok(state.players.P2.position.x > 3, 'Push moves exposed Wreckna');
+  if (attack === 'knee-blast') assert.equal(state.players.P1.rageStacks, 2);
 }
 
 // Later damage in the same combat cannot reuse the old Tomb ID for immunity.
@@ -62,7 +101,7 @@ assert.ok(state.objects.some(o => o.id === 'occupied')); assert.equal(state.play
 state = setup(true, 0, null);
 state.players.P2.hand = [{ instanceId: 'oracle', cardId: 'oracle', oracleValue: 1 }];
 state = ack(defend(declare(state), false));
-assert.equal(state.players.P2.hp, 8);
+assert.equal(state.players.P2.hp, 10, 'Declining an unavailable defense sacrifices the Tomb without HP rollover');
 
 for (const phylacteryTomb of [false, true]) {
   state = setup(true, 5, 'tomb-block'); state.players.P2.hp = 2;

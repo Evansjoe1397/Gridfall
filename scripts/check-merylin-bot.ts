@@ -218,8 +218,8 @@ assert.deepEqual(observeMerylinMatch(state), observeMerylinMatch(otherDefense), 
 assert.ok(!JSON.stringify(observeMerylinMatch(state)).includes('private-defense'));
 assert.equal(bot(state).command.type, 'lightbringer-swap-decision', 'Lightbringer can resume without reading the secret defense');
 
-const unsupported = setup(); (unsupported as GameState & { arenaId: string }).arenaId = 'pipe';
-assert.equal(chooseMerylinCommand(observeMerylinMatch(unsupported)), null, 'The first bot is explicitly limited to Nagrand');
+const unsupported = setup(); (unsupported as GameState & { arenaId: string }).arenaId = 'lordaeron';
+assert.equal(chooseMerylinCommand(observeMerylinMatch(unsupported)), null, 'Free For All arenas are outside duel bot scope');
 unsupported.perkMode = true; (unsupported as GameState & { arenaId: string }).arenaId = 'nagrand';
 assert.equal(chooseMerylinCommand(observeMerylinMatch(unsupported)), null, 'Perk Mode is not silently treated as supported');
 

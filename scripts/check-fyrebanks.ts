@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { FIRE_SOUL_DESCRIPTION } from '../shared/game.ts';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
@@ -62,7 +63,7 @@ for (const create of [() => createHotseatTestState(true, 'fyrebanks', 2, 'fyreba
     assert.equal(fighter.hand[0].cardId, 'evocation', 'Evocation is always the base Perk in Hand.');
     assert.equal(fighter.deck.length, 6);
     const pool = [...fighter.hand, ...fighter.deck];
-    assert.deepEqual(pool.map((card) => card.cardId).sort(), ['dragon-claws', 'pyrodash', 'arch-beam', 'block-with-flames', 'fire-shield', 'counterflame', 'evocation', 'flame-ward', 'ray-of-fire'].sort(), 'Exactly the nine specified base Cards, once each.');
+    assert.deepEqual(pool.map((card) => card.cardId).sort(), ['dragon-claws', 'pyrodash', 'arch-beam', 'block-with-flames', 'fire-shield', 'counterflame', 'evocation', 'flame-ward', 'lens'].sort(), 'Exactly the nine specified base Cards, once each.');
     for (const kind of ['attack', 'defend', 'perk']) assert.equal(pool.filter((card) => cardDefinition(card).kind === kind).length, 3);
     assert.equal(new Set(pool.map((card) => card.instanceId)).size, 9);
   }
@@ -374,7 +375,13 @@ assert.deepEqual(['attack', 'defend', 'perk', 'combat'].flatMap((kind) => Array.
 const composer = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerAbilityIcon')!;
 const gameState = attack(setup(3));
 const code = ts.transpileModule(composer.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const render = runInNewContext(code + '\nplayerAbilityIcon;', { gameState, CHARACTER_SELECT_INFO: { fyrebanks: { trait: 'Focus Lens' } }, FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value }) as (player: GameState['players']['P1']) => string;
-assert.match(render(gameState.players.P1), /focus-lens/); assert.match(render(gameState.players.P1), /Focus Lens · 3 FP/);
+const render = runInNewContext(code + '\nplayerAbilityIcon;', { gameState, CHARACTER_SELECT_INFO: { fyrebanks: { trait: 'Fire Points' } }, FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value }) as (player: GameState['players']['P1']) => string;
+const traitHtml = render(gameState.players.P1);
+assert.match(traitHtml, /data-icon="fire-points"/); assert.match(traitHtml, /Fire Points · 3 FP/);
+assert.match(traitHtml, /data-icon="pyro-charges"/); assert.match(traitHtml, /data-icon="fire-soul"/);
+assert.equal((traitHtml.match(/class="trait-icon /g) ?? []).length, 3);
+for (const description of [FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION]) assert.ok(traitHtml.includes(description));
+const blockedHtml = render({ ...gameState.players.P1, traitBlocked: true });
+assert.match(blockedHtml, /Fire Points · Trait Blocked/); assert.match(blockedHtml, /Fire Soul · Trait Blocked/);
 gameState.pendingAttack = null; assert.match(render(gameState.players.P1), /No FP is stored/);
 console.log(`Fyrebanks checks passed: Hotseat setup, ${cases} Range/distance combats, FP timing/cancellation, Burning, replicas, model and HUD.`);

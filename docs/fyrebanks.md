@@ -16,7 +16,7 @@ Fyrebanks' base starting pool contains exactly nine Cards, one copy of each:
 
 - Attacks: Dragon Claws, Pyrodash, Arch Beam.
 - Defends: Block with Flames, Fire Shield, Counterflame.
-- Perks: Evocation, Flame Ward, Ray of Fire.
+- Perks: Evocation, Flame Ward, Summon Lens.
 
 Evocation is the base Perk and always starts in Hand. Normal Hotseat matches now use opening Focus setup, with Evocation plus two random base Cards in Hand and the chosen Focus Card on top of the Deck. The later player receives the usual extra opening draw while leaving that Focus Card on top. The base nine plus the selected Focus Card form the initial ten-card pool. The nine-card factory setup remains available only when tests explicitly bypass opening choices. No default Cards enter either pool. This replaces the temporary latest-five test Hand and supersedes older setup notes below. Applies to both Hotseat seats, arenas and series; future authored Cards do not automatically join the base pool.
 
@@ -26,7 +26,7 @@ The other six Cards complete his standard progression:
 | --- | --- |
 | Attack Focus | Pocket Lens, Immolate Improved |
 | Defend Focus | Wall of Fire, Breezy |
-| Perk phase | Summon Lens, Fyrestarter |
+| Perk phase | Ray of Fire, Fyrestarter |
 
 Opening Focus offers the four Attack/Defend Cards. Phase 1 offers the unchosen Card of the starting Focus plus both opposite-Focus Cards; Phase 2 offers the two Perks. Phase 3 uses normal duplication/removal. Series deciding matches grant missing phase rewards normally. Perk Mode uses the same roster, starting reserve, sidelined base Perks and phase pools as other completed characters. Fyrebanks is available in both Hotseat and online multiplayer.
 
@@ -34,9 +34,11 @@ Character: 16 HP, Movement Range 2, Attack Range 2. Available for either seat, t
 
 The character card browser retains all 15 authored Fyrebanks Attack/Defend/Perk Cards, including those outside the base starting pool; default Attack 2, Attack 3 and Defend 1 are excluded. The separate Status tab retains Burning, which his effects create during play.
 
-The Trait consists of **Focus Lens** and **Pyro Charges**. Their icons sit below the fighter's HP bar with explanations. Focus Lens explains current-combat FP in its tooltip without a point badge; Pyro Charges has a separate three-slot meter and irregularly orbiting flameballs. FP and Pyro Charges are separate resources; FP never persists between combats.
+Fyrebanks has three displayed Traits: **Fire Points**, **Pyro Charges** and **Fire Soul**. Their separate icons sit below the fighter's HP bar and appear in character hints. Fire Points uses a flame emblem and explains current-combat FP without a point badge; Pyro Charges keeps its counter, separate three-slot meter and orbiting flameballs; Fire Soul uses a flame shield for Burning resistance and Dash MOV. FP and Pyro Charges remain separate resources; FP never persists between combats.
 
-The [Lens Object and Summon Lens Perk](lens.md) can magnify Attacks and modify combat FP. Summon Lens Level 1 creates a Lens on a chosen adjacent Square. Each Fyrebanks can have two Lenses, and a third summon replaces their oldest. Level 2 optionally pushes the new Lens 1 Square with 1 collision Damage. Level 3 arms independent Burning after the next magnified combat's two post-combat effects finish. At outgoing distance 2, only an adjacent Lens with maximum Attack Range exactly 3 grants 2 FP. Every other case grants 1 FP.
+The displayed descriptions follow the user's concise wording. Fire Soul now reads: "If you have a Pyro Charge stored - block damage from Discarding or withholding Burning cards equal to your stored Pyro Charges (up to 2). Gain +1 MOV per discarded Burning card while Dashing." The user confirmed this wording rather than changing effects. Mechanics remain unchanged: MOV restoration needs previously spent MOV, discharge uses fixed Range 3 and line of sight, and ordinary Burning Dash bonus MOV requires an unblocked Trait and at least one stored Charge.
+
+The [Lens Object and Summon Lens Perk](lens.md) can magnify Attacks and modify combat FP. Summon Lens Level 1 creates a Lens on a chosen adjacent Square. Each Fyrebanks can have two Lenses, and a third summon replaces their oldest. Level 2 optionally pushes the new Lens 1 Square with 1 collision Damage. Level 3 arms independent Burning after the next magnified combat's two post-combat effects finish. A target adjacent to the outgoing Lens grants normal incoming FP plus 1, capped at 3. A target at outgoing distance 2 always grants 1 FP.
 
 For an Attack declared at distance `D` with effective maximum Attack Range `R`:
 

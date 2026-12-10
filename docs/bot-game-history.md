@@ -1,6 +1,6 @@
 # Rolling bot game history
 
-Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin and Da Orkk use this now. Eligibility comes from controller roles in `metadata.game.botMatch.players`, not a character allowlist, so future bots use the same path. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
+Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin, Da Orkk and Obi Wan Shinobi use the same recorder. Eligibility comes from controller roles in `metadata.game.botMatch.players`. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
 
 The archive retains the **ten most recent completed games**, plus **three recent unfinished/abandoned games**, globally across local tabs. Starting or abandoning test games cannot displace those ten completed games. On the eleventh completion, the oldest completed game rolls out. Browser recovery independently protects recent bot sessions alongside the existing current/previous debug recovery. The disk archive survives refreshes, closing the game and restarting the local server.
 
@@ -21,6 +21,7 @@ Say **"Learn from the last three games"**, **"Learn from the last five Da Orkk g
 ```sh
 npm run bot:history -- --games 3
 npm run bot:history -- --games 5 --bot orkk
+npm run bot:history -- --games 3 --bot shinobi
 npm run bot:history -- --games 3 --skip 2
 npm run bot:history -- --games 3 --include-unfinished
 npm run debug:read -- .gridfall-bot-games/SESSION.jsonl

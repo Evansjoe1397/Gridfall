@@ -23,8 +23,7 @@ FP uses the declaration's effective maximum Attack Range. For two Lenses, measur
 | Target distance from Lens | Combat FP |
 | --- | --- |
 | 1 Square | Normal FP against the Lens, plus 1; capped at 3 |
-| 2 Squares, adjacent Lens, maximum Attack Range **exactly 3** | 2 |
-| 2 Squares, every other case (including maximum Range 2 or 4+) | 1 |
+| 2 Squares, regardless of incoming distance or maximum Attack Range | 1 |
 
 Blocked Focus Lens grants 0 FP. FP remains local to this combat and only powers the Card's defined effects.
 
