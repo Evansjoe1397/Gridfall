@@ -25,6 +25,7 @@ import { OracleVisual } from './oracleVisual.ts';
 import { arcaneBarriersActive, spawnArcaneBarrier, updateArcaneBarriers } from './arcaneBarrierVisuals.ts';
 import { isLoganSpell, LoganAttackVisual, startLoganBoltSequence, type LoganSpell } from './loganAttackVisuals.ts';
 import { ShizzleVisual, shizzleMovementDuration } from './shizzleVisual.ts';
+import { applySlidePose, slideRouteSample, slideTimeline, type SlideTimeline } from './slideAnimation.ts';
 import { applyCharacterHologram } from './characterHologram.ts';
 import { SnowballEffectVisual } from './snowballEffectVisual.ts';
 import { GrimoireCleanseVisual } from './grimoireCleanseVisual.ts';
@@ -5233,9 +5234,6 @@ const objectCalloutBubbles: ObjectCalloutBubble[] = [];
 const CHARACTER_CALLOUT_DURATION_MS = 2500;
 const OBJECT_CALLOUT_DURATION_MS = 2500;
 const STAT_EFFECT_BUBBLE_DURATION_MS = 2500;
-const SLIDE_EARLY_TRIGGER_MS = 100;
-const SLIDE_GLIDE_DURATION_MS = 210;
-const DIRECT_SLIDE_GLIDE_DURATION_MS = 320;
 type PerkUseLabel = { element: HTMLDivElement; cardId?: CardTypeId; objectId?: string; combatPosition?: Cell; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
 const perkUseLabels = new Map<PlayerId, PerkUseLabel>();
 let replayHeaderBottom = 0;
@@ -5373,7 +5371,7 @@ const impactAnimations = new Map<PlayerId, number>();
 const damageNumbers: { sprite: THREE.Sprite; playerId: PlayerId; lane: number; startedAt: number; origin: THREE.Vector3 }[] = [];
 const statEffectBubbles: { element: HTMLDivElement; playerId: PlayerId; slot: number; startedAt: number }[] = [];
 const lastVisualCells = new Map<PlayerId, string>();
-type CharacterMovementAnimation = { pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideSegmentIndex?: number; slideStartsAtMs?: number };
+type CharacterMovementAnimation = { pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideTimeline?: SlideTimeline };
 const movementAnimations = new Map<PlayerId, CharacterMovementAnimation>();
 const pendingOnlineDanceSteps = new Map<PlayerId, number>();
 
@@ -5840,7 +5838,8 @@ renderer.setAnimationLoop((time) => {
       const shadow = (gameState as GameState & { spectreShadow?: { casterId: PlayerId } | null }).spectreShadow;
       updateSpectreShadowFootMist(group, !defeated && shadow?.casterId === id && movementAnimations.has(id), deltaSeconds);
     }
-    if (defeated) {
+    const movement = movementAnimations.get(id);
+    if (defeated && !movement?.slideTimeline) {
       movementAnimations.delete(id);
       if (group.userData.character === 'magician') updateWizardAnimation(group, false, deltaSeconds);
       if (group.userData.character === 'orkk') updateOrkkAnimation(group, id, false, deltaSeconds);
@@ -5861,7 +5860,6 @@ renderer.setAnimationLoop((time) => {
       }
       return;
     }
-    const movement = movementAnimations.get(id);
     group.userData.holdIdle = holdIdle;
     syncCharacterIdleHold(group, holdIdle);
     const moving = Boolean(movement);
@@ -6018,8 +6016,9 @@ renderer.setAnimationLoop((time) => {
   animateHotPotato(time);
   animateQuestFlags(time);
   const hudStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
-  updateCharacterHealthBars();
   updateDamageVisuals(time);
+  const restoreSlidePoses = applyActiveSlidePoses(time);
+  updateCharacterHealthBars();
   updatePerkUseLabels(time);
   updateCharacterCalloutBubbles(time);
   updateObjectCalloutBubbles(time);
@@ -6033,6 +6032,7 @@ renderer.setAnimationLoop((time) => {
   const renderStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
   for (const dash of fyrebanksDashVisuals.values()) dash.fire.update(time);
   renderer.render(scene, camera);
+  for (const restore of restoreSlidePoses) restore();
   if (mode === 'hotseat' && gameState.phase === 'finishing-fyrebanks-dash'
     && fyrebanksDashVisuals.get(gameState.activePlayerId)?.landing?.finished) {
     dispatch({ type: 'finish-fyrebanks-dash', playerId: gameState.activePlayerId }, merylinBotEnabled && gameState.activePlayerId === 'P2');
@@ -6340,8 +6340,9 @@ function spawnCharacterCalloutBubble(playerId: PlayerId, text: 'Dash' | 'Slide' 
   overheadStatusLayer.appendChild(element);
   const now = performance.now();
   const movement = movementAnimations.get(playerId);
-  const slideDelay = text === 'Slide' && movement?.slideStartsAtMs !== undefined
-    ? Math.max(0, movement.startedAt + movement.slideStartsAtMs - now)
+  const slideStart = movement?.slideTimeline?.segments.find((segment) => segment.slide)?.start;
+  const slideDelay = text === 'Slide' && movement && slideStart !== undefined
+    ? Math.max(0, movement.startedAt + slideStart - now)
     : 0;
   const queuedForPlayer = characterCalloutBubbles.filter((bubble) => bubble.playerId === playerId).length;
   characterCalloutBubbles.push({ element, playerId, startedAt: now, delay: slideDelay + queuedForPlayer * 120, worldPosition });
@@ -7104,6 +7105,11 @@ function updateSpellProjectiles(time: number) {
   releaseCompletedEffectDamageVisuals();
 }
 
+function characterMovementElapsed(animation: CharacterMovementAnimation, time: number) {
+  const elapsed = time - animation.startedAt;
+  return animation.fyrebanksLanding ? fyrebanksLandingMovementElapsed(elapsed, animation.travelSquares ?? 1) : elapsed;
+}
+
 function updateCharacterMovement(time: number) {
   dashWindTrails.update(time);
   portalTeleports.forEach((portal, id) => {
@@ -7143,9 +7149,7 @@ function updateCharacterMovement(time: number) {
       animation.facingApplied = true;
     }
     const travelSquares = animation.travelSquares ?? animation.path?.length ?? 1;
-    const elapsed = animation.fyrebanksLanding
-      ? fyrebanksLandingMovementElapsed(time - animation.startedAt, travelSquares)
-      : time - animation.startedAt;
+    const elapsed = characterMovementElapsed(animation, time);
     const progress = Math.min(1, elapsed / animation.duration);
     const portal = portalTeleports.get(playerId);
     if (portal) {
@@ -7170,20 +7174,14 @@ function updateCharacterMovement(time: number) {
     let eased = animation.verticalOnly ? progress * progress : constantLocomotionSpeed ? progress : progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
     if (animation.shizzle) eased = THREE.MathUtils.smoothstep(progress, .1, 1);
     if (animation.pyrodash) eased = progress;
-    if (animation.flip && !isCharacterSliding(animation, time)) eased = obiWanFlipTravelProgress(progress, animation.flip);
-    if (!animation.pocketLensRecoil && animation.slideSegmentIndex !== undefined && animation.slideStartsAtMs !== undefined) {
-      const segmentCount = Math.max(1, animation.path?.length ?? animation.travelSquares ?? 1);
-      const slideRouteStart = animation.slideStartsAtMs === 0
-        ? 0
-        : THREE.MathUtils.clamp(animation.slideSegmentIndex / segmentCount, 0, 1);
-      if (elapsed < animation.slideStartsAtMs) {
-        const approachProgress = THREE.MathUtils.clamp(elapsed / Math.max(1, animation.slideStartsAtMs), 0, 1);
-        const approachEased = animation.flip ? obiWanFlipTravelProgress(elapsed / animation.flip.durationMs, animation.flip) : constantLocomotionSpeed ? approachProgress : approachProgress < 0.5 ? 2 * approachProgress * approachProgress : 1 - Math.pow(-2 * approachProgress + 2, 2) / 2;
-        eased = approachEased * slideRouteStart;
-      } else {
-        const slideProgress = THREE.MathUtils.clamp((elapsed - animation.slideStartsAtMs) / Math.max(1, animation.duration - animation.slideStartsAtMs), 0, 1);
-        eased = THREE.MathUtils.lerp(slideRouteStart, 1, slideProgress);
-      }
+    if (animation.flip) eased = obiWanFlipTravelProgress(progress, animation.flip);
+    const slideSample = animation.slideTimeline && slideRouteSample(animation.slideTimeline, elapsed);
+    const sliding = Boolean(slideSample?.segment.slide);
+    if (slideSample) {
+      const { segment, progress: part } = slideSample;
+      const travel = !segment.slide && animation.flip && segment.start === 0 ? obiWanFlipTravelProgress(part, animation.flip)
+        : segment.slide || constantLocomotionSpeed ? part : THREE.MathUtils.smoothstep(part, 0, 1);
+      eased = THREE.MathUtils.lerp(segment.from, segment.to, travel) / travelSquares;
     }
     if (animation.pocketLensRecoil && group.visible && !group.userData.defeated) {
       const samples = Math.ceil((animation.travelSquares ?? 1) * 2);
@@ -7219,17 +7217,17 @@ function updateCharacterMovement(time: number) {
         group.rotation.y = characterFacingRotation(group, dx, dz);
       }
     }
-    const proceduralMotion = !animation.pyrodash && !animation.fyrebanksDash && !animation.verticalOnly && !animation.pocketLensRecoil && group.userData.character !== 'magician' && group.userData.character !== 'shinobi'
+    const proceduralMotion = !sliding && !animation.pyrodash && !animation.fyrebanksDash && !animation.verticalOnly && !animation.pocketLensRecoil && group.userData.character !== 'magician' && group.userData.character !== 'shinobi'
       && !group.userData.orkkAnimation && !group.userData.spectreAnimation && !group.userData.johnAnimation
       && !group.userData.merylinAnimation && !fyrebanksWalk;
     if (proceduralMotion) group.position.y += Math.sin(progress * Math.PI) * 0.1;
     const body = group.children[0];
     if (proceduralMotion) body.rotation.z = Math.sin(progress * Math.PI) * 0.055;
-    else if (fyrebanksWalk) body.rotation.z = 0;
+    else if (fyrebanksWalk || sliding) body.rotation.z = 0;
     if (progress >= 1) {
       group.position.copy(animation.to);
       body.rotation.z = 0;
-      if ((fyrebanksWalk && !isCharacterSliding(animation, time)) || (animation.danceThrough && group.userData.obiWanAnimation) || (animation.flip && group.userData.obiWanAnimation && !isCharacterSliding(animation, time))) animation.completed = true;
+      if (!sliding && (fyrebanksWalk || ((animation.danceThrough || animation.flip) && group.userData.obiWanAnimation))) animation.completed = true;
       else {
         movementAnimations.delete(playerId);
         if (animation.danceThrough) renderUI();
@@ -7239,7 +7237,23 @@ function updateCharacterMovement(time: number) {
 }
 
 function isCharacterSliding(animation: CharacterMovementAnimation | undefined, time = performance.now()) {
-  return Boolean(animation && animation.slideStartsAtMs !== undefined && time >= animation.startedAt + animation.slideStartsAtMs);
+  return Boolean(animation?.slideTimeline && time >= animation.startedAt
+    && slideRouteSample(animation.slideTimeline, characterMovementElapsed(animation, time)).segment.slide);
+}
+
+function applyActiveSlidePoses(time: number) {
+  const restores: (() => void)[] = [];
+  for (const [playerId, animation] of movementAnimations) {
+    if (!animation.slideTimeline || !animation.path || time < animation.startedAt) continue;
+    const { segment, progress } = slideRouteSample(animation.slideTimeline, characterMovementElapsed(animation, time));
+    const group = dummyGroups.get(playerId);
+    if (!segment.slide || !group?.visible) continue;
+    const entry = animation.path[segment.slide.entryIndex - 1];
+    const before = animation.path[segment.slide.entryIndex - 2] ?? animation.from;
+    const restore = applySlidePose(group, gameState.players[playerId].character, entry.x - before.x, entry.z - before.z, progress, segment.slide.collided);
+    if (restore) restores.push(restore);
+  }
+  return restores;
 }
 
 function startImpactTriggeredCharacterMovement(animationId: string, startedAt: number, routeProgress = 1) {
@@ -7909,7 +7923,10 @@ function createDummy(color: number) {
   add(new THREE.CapsuleGeometry(0.29, 0.68, 8, 16), material, [0, 1.07, 0]);
   add(new THREE.TorusGeometry(0.31, 0.055, 10, 28), accent, [0, 1.34, 0]).rotation.x = Math.PI / 2;
   for (const side of [-1, 1]) {
-    const arm = add(new THREE.CapsuleGeometry(0.095, 0.58, 5, 10), material, [side * 0.42, 1.12, 0]); arm.rotation.z = side * -0.18;
+    const name = side < 0 ? 'Left' : 'Right';
+    const shoulder = new THREE.Group(); shoulder.name = `Slide${name}Arm`; shoulder.position.set(side * 0.46, 1.39, 0); body.add(shoulder);
+    const arm = add(new THREE.CapsuleGeometry(0.095, 0.58, 5, 10), material, [-side * 0.04, -0.27, 0], shoulder); arm.rotation.z = side * -0.18;
+    const hand = new THREE.Object3D(); hand.name = `Slide${name}Hand`; hand.position.set(-side * 0.09, -0.54, 0); shoulder.add(hand);
     const leg = add(new THREE.CapsuleGeometry(0.12, 0.68, 5, 10), material, [side * 0.16, 0.43, 0]); leg.rotation.z = side * 0.04;
   }
   const base = add(new THREE.CylinderGeometry(0.52, 0.62, 0.12, 32), accent, [0, 0.12, 0], root);
@@ -9541,8 +9558,7 @@ function updateWizardAnimation(group: THREE.Group, moving: boolean, deltaSeconds
   if (moving && movement && !movement.forced && !movement.verticalOnly) {
     const progress = THREE.MathUtils.clamp((performance.now() - movement.startedAt) / movement.duration, 0, 1);
     const segmentCount = Math.max(1, movement.path?.length ?? movement.travelSquares ?? 1);
-    const approach = movement.slideStartsAtMs === undefined ? progress
-      : progress * movement.duration / Math.max(1, movement.slideStartsAtMs) * (movement.slideSegmentIndex ?? segmentCount) / segmentCount;
+    const approach = movement.slideTimeline ? movement.routeProgress ?? 0 : progress;
     const route = merylinRouteMotion([movement.from, ...(movement.path?.length ? movement.path : [movement.to])], approach);
     motion = { squares: movement.travelSquares ?? segmentCount, fastRun: movement.fastRun, travelledDistance: route.travelledDistance, bodyScale: group.children[0].scale.x };
   }
@@ -10206,13 +10222,19 @@ function createWreckna(playerColor = 0x169bd3) {
   for (const side of [-1, 1]) {
     const shoulder = add(new THREE.ConeGeometry(0.25, 0.62, 5), armor, [side * 0.43, 1.58, 0]);
     shoulder.rotation.z = side * -Math.PI / 2; shoulder.rotation.y = Math.PI / 2;
-    const upperArm = add(new THREE.CapsuleGeometry(0.07, 0.43, 5, 9), side > 0 ? boneDark.clone() : boneDark, [side * 0.49, 1.2, 0]);
-    upperArm.name = side > 0 ? 'WrecknaRightArm' : 'WrecknaLeftArm';
+    const name = side > 0 ? 'Right' : 'Left';
+    const arm = new THREE.Group(); arm.name = `Slide${name}Arm`; arm.position.set(side * 0.43, 1.48, 0); body.add(arm);
+    const upperArm = add(new THREE.CapsuleGeometry(0.07, 0.43, 5, 9), side > 0 ? boneDark.clone() : boneDark, [side * 0.06, -0.28, 0], arm);
+    upperArm.name = `Wreckna${name}Arm`;
     upperArm.rotation.z = side * 0.24;
-    const hand = add(new THREE.SphereGeometry(0.105, 12, 9), side > 0 ? bone.clone() : bone, [side * 0.56, 0.91, -0.02]);
-    hand.name = side > 0 ? 'WrecknaRightHand' : 'WrecknaLeftHand';
+    const wrist = new THREE.Group(); wrist.name = `Slide${name}Hand`; wrist.position.set(side * 0.13, -0.57, -0.02); arm.add(wrist);
+    const hand = add(new THREE.SphereGeometry(0.105, 12, 9), side > 0 ? bone.clone() : bone, [0, 0, 0], wrist);
+    hand.name = `Wreckna${name}Hand`;
+    if (side > 0) {
+      const mightLight = new THREE.PointLight(0xff2638, 3.8, 2.5);
+      mightLight.name = 'WrecknaMightLight'; mightLight.position.set(-0.01, 0.22, -0.02); mightLight.visible = false; wrist.add(mightLight);
+    }
   }
-  const mightLight = new THREE.PointLight(0xff2638, 3.8, 2.5); mightLight.name = 'WrecknaMightLight'; mightLight.position.set(0.55, 1.13, -0.04); mightLight.visible = false; body.add(mightLight);
   const skull = add(new THREE.SphereGeometry(0.25, 20, 15), bone, [0, 1.98, 0]); skull.scale.set(0.82, 1, 0.78);
   const jaw = add(new THREE.BoxGeometry(0.27, 0.16, 0.2), boneDark, [0, 1.79, -0.035]); jaw.rotation.x = -0.08;
   for (const side of [-1, 1]) {
@@ -11909,8 +11931,10 @@ function worldPosition(cell: Cell) {
   return new THREE.Vector3((cell.x - (visualBoardWidth() + 1) / 2) * 1.92, highGround ? highGroundY : slide ? slideY : .08 - trenchDepth, (cell.y - (visualBoardHeight() - 1) / 2) * 1.92);
 }
 
-function automaticSlideSegmentIndex(movement: NonNullable<GameState['players'][PlayerId]['visualMovement']>) {
-  if (movement.slideEffectsIgnored) return undefined;
+function recordedSlideSections(movement: NonNullable<GameState['players'][PlayerId]['visualMovement']>) {
+  if (movement.slideEffectsIgnored) return [];
+  if (movement.slideSections) return movement.slideSections;
+  // Older saved replays recorded the gliding path without marking its sections.
   const route = [movement.from, ...movement.path];
   const arena = visualArena();
   for (let entryIndex = 1; entryIndex < route.length - 1; entryIndex++) {
@@ -11920,9 +11944,14 @@ function automaticSlideSegmentIndex(movement: NonNullable<GameState['players'][P
     if (!arena.slideSquares?.includes(cellLabel(slideSquare)) || (gameState.elevations[cellLabel(enteredFrom)] ?? 0) <= 0) continue;
     const dx = slideSquare.x - enteredFrom.x;
     const dy = slideSquare.y - enteredFrom.y;
-    if (forcedTo.x - slideSquare.x === dx && forcedTo.y - slideSquare.y === dy) return entryIndex;
+    if (forcedTo.x - slideSquare.x === dx && forcedTo.y - slideSquare.y === dy) {
+      let exitIndex = entryIndex + 1;
+      while (exitIndex + 1 < route.length && route[exitIndex + 1].x - route[exitIndex].x === dx
+        && route[exitIndex + 1].y - route[exitIndex].y === dy) exitIndex++;
+      return [{ entryIndex, exitIndex, collided: false }];
+    }
   }
-  return undefined;
+  return [];
 }
 
 function syncSpectreShadowTrail() {
@@ -12223,6 +12252,9 @@ function syncBoard() {
     const targetKey = cellLabel(cell);
     const previousKey = lastVisualCells.get(id);
     const recordedMovement = gameState.players[id].visualMovement;
+    const slideAnimationId = recordedMovement?.slideSections?.length ? recordedMovement.animationId : undefined;
+    const newSlide = recordedMovement && slideAnimationId && slideAnimationId !== group.userData.lastSlideAnimationId
+      && cellLabel(recordedMovement.from) === previousKey;
     const deferMovementUntilCombatImpact = previousKey !== undefined
       && previousKey !== targetKey
       && recordedMovement?.sourceCardId === 'knee-blast'
@@ -12241,12 +12273,14 @@ function syncBoard() {
     } else if (character === 'wreckna' && !entombed && !wasVisible) {
       group.position.copy(target);
       movementAnimations.delete(id);
+      group.userData.lastSlideAnimationId = slideAnimationId;
     } else if (fastLightbringerSwap) {
       movementAnimations.set(id, { from: group.position.clone(), to: target.clone(), startedAt: performance.now(), duration: LIGHTBRINGER_SWAP_MS, teleport: true });
     } else if (!previousKey) {
       group.position.copy(target);
       faceCharacterTowardNearestOpponent(group, id);
-    } else if (previousKey !== targetKey || (recordedMovement?.sourceCardId === 'pyrodash' && recordedMovement.animationId !== group.userData.lastPyrodashAnimationId)
+      group.userData.lastSlideAnimationId = slideAnimationId;
+    } else if (previousKey !== targetKey || newSlide || (recordedMovement?.sourceCardId === 'pyrodash' && recordedMovement.animationId !== group.userData.lastPyrodashAnimationId)
       || (recordedMovement?.fyrebanksDash && recordedMovement.animationId !== group.userData.lastFyrebanksDashAnimationId)) {
       fadePerkUseLabelForMovement(id, targetKey, gameState.players[id].visualMovementCause, gameState.players[id].visualMovement?.sourceCardId);
       const movementCancelled = gameState.players[id].visualMovementCause === 'movement-cancelled';
@@ -12270,7 +12304,8 @@ function syncBoard() {
         const walkingPath = recordedPathMatches ? recordedMovement.path : shouldFollowWalkingPath ? movementPath(gameState, { ...gameState.players[id], position: previousCell }, cell) : [];
         const visualPath = movementCancelled ? cancellationPath : walkingPath.map(worldPosition);
         const travelSquares = Math.max(1, visualPath.length || distanceFromWorld(from, target));
-        const slideSegmentIndex = recordedPathMatches && recordedMovement ? automaticSlideSegmentIndex(recordedMovement) : undefined;
+        const slides = recordedPathMatches && recordedMovement ? recordedSlideSections(recordedMovement) : [];
+        if (slideAnimationId) group.userData.lastSlideAnimationId = slideAnimationId;
         const pocketLensRecoil = recordedPathMatches && recordedMovement.sourceCardId === 'pocket-lens'
           && Boolean(recordedMovement.triggerAnimationId);
         const forced = gameState.players[id].visualMovementCause === 'enemy-ability' || pocketLensRecoil;
@@ -12313,18 +12348,10 @@ function syncBoard() {
               : !forced && character === 'john-christ'
                 ? gameState.players[id].spiritForm ? johnSpiritMovementDuration(travelSquares) : johnMovementDuration(travelSquares, fastRun)
               : 320 + travelSquares * 150;
-        const locomotionDuration = slideSegmentIndex === undefined
-          ? fullRouteLocomotionDuration
-          : flip ? fullRouteLocomotionDuration : fullRouteLocomotionDuration * slideSegmentIndex / travelSquares;
-        const directSlide = slideSegmentIndex === 1;
-        const slideStartsAtMs = slideSegmentIndex === undefined ? undefined : directSlide ? 0
-          : fyrebanksDash ? locomotionDuration : Math.max(0, locomotionDuration - SLIDE_EARLY_TRIGGER_MS);
-        const slideSteps = slideSegmentIndex === undefined ? 0 : travelSquares - slideSegmentIndex;
-        const duration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS
-          : slideStartsAtMs === undefined ? locomotionDuration
-          : directSlide ? DIRECT_SLIDE_GLIDE_DURATION_MS + Math.max(0, slideSteps - 1) * SLIDE_GLIDE_DURATION_MS
-            : slideStartsAtMs + slideSteps * SLIDE_GLIDE_DURATION_MS;
-        const movement = { pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideSegmentIndex, slideStartsAtMs };
+        const fixedDuration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS : undefined;
+        const glide = slideTimeline(slides, travelSquares, fullRouteLocomotionDuration, flip?.durationMs, fixedDuration);
+        const duration = glide?.duration ?? fixedDuration ?? fullRouteLocomotionDuration;
+        const movement = { pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideTimeline: glide };
         const trigger = recordedMovement?.triggerAnimationId;
         if (trigger && (recordedMovement.sourceCardId !== 'pocket-lens' || pendingPocketLens.has(trigger))) {
           const queued = impactTriggeredCharacterMovements.get(trigger) ?? [];

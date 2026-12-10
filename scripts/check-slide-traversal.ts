@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { applyCommand, createPipeTestState, createTrenchTestState, movementPath, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
+import { MatchReplayRecorder, ReplayCursor } from '../shared/match-replay.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 const step = (state: GameState, command: GameCommand): GameState => {
@@ -25,11 +26,88 @@ const setup = (mode: Mode, origin = 'C6'): GameState => {
   return state;
 };
 const move = (state: GameState, label: string) => step(state, { type: 'move', playerId: 'P1', to: cell(label) });
+
+function forcedSlideSetup(casterAt: string, obstacleAt?: string, flooded = false): GameState {
+  const state = createPipeTestState(false, 'shinobi', 'dummy');
+  state.phase = 'active';
+  state.activePlayerId = 'P1';
+  state.objects = [];
+  state.players.P1.position = cell(casterAt);
+  Object.assign(state.players.P2, { position: cell('D3'), hp: 10, maxHp: 10 });
+  state.pipeTurnIndex = 0;
+  state.pipeFloodUntil = flooded ? { 2: 4 } : {};
+  if (obstacleAt) state.players.P3 = { ...structuredClone(state.players.P2), id: 'P3', name: 'Bystander', position: cell(obstacleAt) };
+  return state;
+}
+
+function forceThrow(state: GameState): GameState {
+  state.phase = 'choosing-force-throw-direction';
+  state.forceThrow = { casterId: 'P1', level: 3, distance: 3, targetRange: 3, targetKind: 'player', targetId: 'P2', undo: null };
+  return step(state, { type: 'force-throw-direction', playerId: 'P1', to: cell('E3') });
+}
+
+for (const flooded of [false, true]) {
+  const impact = flooded ? 'G3' : 'F3';
+  const pushed = forceThrow(forcedSlideSetup('C3', impact, flooded));
+  assert.deepEqual(pushed.players.P2.position, cell(impact));
+  assert.deepEqual(pushed.players.P2.visualMovement?.path, flooded ? [cell('E3'), cell('F3'), cell('G3')] : [cell('E3'), cell('F3')]);
+  assert.deepEqual(pushed.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: flooded ? 3 : 2, collided: true }]);
+  assert.equal(pushed.players.P2.hp, 9, 'A forced Slide collision damages the slider once, even with Push steps left.');
+  assert.equal(pushed.players.P3.hp, 10, 'The struck character keeps their HP.');
+  assert.deepEqual(pushed.players.P3.position, cell(flooded ? 'H3' : 'G3'), 'The Slide still displaces the struck character.');
+  const damage = pushed.objectPushAnimations.filter((event) => event.damage?.collision);
+  assert.deepEqual(damage.map((event) => [event.damage?.playerId, event.damage?.amount]), [['P2', 1]]);
+  assert.equal(pushed.players.P1.matchStats?.perkDamage, 1, 'Damage belongs to the Perk that caused the Slide.');
+}
+
+for (const blocker of [false, true]) {
+  let pulled = forcedSlideSetup('G3', blocker ? 'F3' : undefined);
+  pulled.players.P1.hand = [{ instanceId: 'pull', cardId: 'force-pull' }];
+  pulled = step(pulled, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'pull', destination: 'direct' });
+  pulled = step(pulled, { type: 'force-pull-target', playerId: 'P1', targetKind: 'player', targetId: 'P2' });
+  assert.deepEqual(pulled.players.P2.position, cell(blocker ? 'E3' : 'F3'));
+  assert.deepEqual(pulled.players.P2.visualMovement?.path, blocker ? [cell('E3')] : [cell('E3'), cell('F3')]);
+  assert.deepEqual(pulled.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: blocker ? 1 : 2, collided: blocker }]);
+  assert.equal(pulled.players.P2.hp, blocker ? 9 : 10, 'Force Pull enters a Slide normally and damages only a slider who collides.');
+  if (blocker) assert.equal(pulled.players.P3.hp, 10);
+}
+
+const longPull = forcedSlideSetup('H3');
+longPull.phase = 'choosing-force-pull-target';
+longPull.forcePull = { casterId: 'P1', level: 2, distance: 2, targetRange: 4, undo: null };
+const afterLongPull = step(longPull, { type: 'force-pull-target', playerId: 'P1', targetKind: 'player', targetId: 'P2' });
+assert.deepEqual(afterLongPull.players.P2.visualMovement?.path, [cell('E3'), cell('F3'), cell('G3')], 'The remaining pull step continues from the end of a clear Slide.');
+assert.deepEqual(afterLongPull.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: 2, collided: false }]);
+assert.equal(afterLongPull.players.P2.hp, 10);
+
+const boxSlide = forcedSlideSetup('C3');
+boxSlide.objects = [{ id: 'box', name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('F3') }];
+const boxResult = forceThrow(boxSlide);
+assert.deepEqual(boxResult.objects[0].position, cell('G3'), 'Moving Boxes retain their usual Slide displacement.');
+assert.equal(boxResult.objects[0].hp, 3);
+assert.equal(boxResult.players.P2.hp, 9);
+
+const atEdge = forcedSlideSetup('C3', undefined, true);
+atEdge.players.P2.hp = 1;
+const recorder = new MatchReplayRecorder('hotseat', () => 'flooded-slide');
+recorder.capture(atEdge);
+const defeated = forceThrow(atEdge);
+assert.equal(defeated.phase, 'finished');
+assert.equal(defeated.players.P2.hp, 0);
+assert.deepEqual(defeated.players.P2.position, cell('H3'), 'Lethal edge collisions keep the last legal position.');
+assert.deepEqual(defeated.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: 4, collided: true }]);
+const replay = recorder.capture(defeated);
+assert.ok(replay);
+const cursor = new ReplayCursor(JSON.parse(JSON.stringify(replay)));
+while (cursor.next()) { /* Advance to the forced Slide and its match-ending impact. */ }
+assert.deepEqual(cursor.state.players.P2.visualMovement, defeated.players.P2.visualMovement, 'Saved replays retain the exact Slide route and collision.');
+
 const assertNoSlide = (state: GameState, label: string, context: string) => {
   assert.deepEqual(state.players.P1.position, cell(label), `${context}: stop at the chosen Square without a Slide.`);
   assert.equal(state.log.some((entry) => entry.includes('slid automatically')), false, `${context}: no automatic Slide log.`);
   assert.equal(state.objectPushAnimations.some((event) => event.callout?.text === 'Slide'), false, `${context}: no Slide callout.`);
   assert.equal(state.players.P1.visualMovement?.slideEffectsIgnored, true, `${context}: presentation must not infer a Slide.`);
+  assert.ok(!state.players.P1.visualMovement?.slideSections?.length, `${context}: no Slide pose is recorded.`);
 };
 
 for (const mode of modes) {

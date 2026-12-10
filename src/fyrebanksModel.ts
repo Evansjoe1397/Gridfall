@@ -47,11 +47,13 @@ export function createFyrebanks(): THREE.Group {
   add('MonocleChain', new THREE.TubeGeometry(chain, 18, .008, 5, false), gold, 0, 0, 0);
   const arms: THREE.Group[] = [];
   for (const side of [-1, 1]) {
+    const name = side < 0 ? 'Left' : 'Right';
     const arm = new THREE.Group(); arm.position.set(side * .3, 1.75, 0); body.add(arm);
+    arm.name = `Slide${name}Arm`;
     const sleeve = add('RedSleeve', new THREE.CylinderGeometry(.12, .19, .65, 16), robe, side * .08, -.28, 0, arm);
     sleeve.rotation.z = side * .2;
     add('GoldenCuff', new THREE.CylinderGeometry(.185, .185, .07, 16), gold, side * .14, -.57, 0, arm);
-    add('Hand', new THREE.SphereGeometry(.095, 12, 8), skin, side * .14, -.67, 0, arm);
+    add(`Slide${name}Hand`, new THREE.SphereGeometry(.095, 12, 8), skin, side * .14, -.67, 0, arm);
     arms.push(arm);
   }
   root.userData.fyreRig = { leftArm: arms[0], rightArm: arms[1], lens } satisfies FyreRig;

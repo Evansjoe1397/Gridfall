@@ -7,6 +7,7 @@ export type PlayerId = z.infer<typeof PlayerIdSchema>;
 export const CharacterIdSchema = z.enum(['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks']);
 export type CharacterId = z.infer<typeof CharacterIdSchema>;
 export type HotseatCharacterId = CharacterId | 'kazka';
+export type SlideSection = { entryIndex: number; exitIndex: number; collided: boolean };
 export const BOARD_SIZE = 8;
 export const CellSchema = z.object({ x: z.number().int().min(1).max(11), y: z.number().int().min(0).max(10) });
 export type Cell = z.infer<typeof CellSchema>;
@@ -435,7 +436,7 @@ export type PlayerState = {
   spellsingerExtraAttacks?: number;
   spellsingerSmartPush?: boolean;
   decayMovementBonus?: number;
-  visualMovement?: { animationId?: string; doubleJumpStep?: 1 | 2; dash?: boolean; fyrebanksDash?: boolean; fastRun?: boolean; from: Cell; path: Cell[]; slideEffectsIgnored?: boolean; triggerAnimationId?: string; triggerRouteProgress?: number; kind?: 'replicate-pull' | 'relocate' | 'lightbringer-swap'; source?: Cell; tetherSource?: Cell; sourceObjectId?: string; sourcePlayerId?: PlayerId; sourceCardId?: CardTypeId; delayMs?: number; durationMs?: number };
+  visualMovement?: { animationId?: string; doubleJumpStep?: 1 | 2; dash?: boolean; fyrebanksDash?: boolean; fastRun?: boolean; from: Cell; path: Cell[]; slideEffectsIgnored?: boolean; slideSections?: SlideSection[]; triggerAnimationId?: string; triggerRouteProgress?: number; kind?: 'replicate-pull' | 'relocate' | 'lightbringer-swap'; source?: Cell; tetherSource?: Cell; sourceObjectId?: string; sourcePlayerId?: PlayerId; sourceCardId?: CardTypeId; delayMs?: number; durationMs?: number };
   visualMovementCause?: 'voluntary' | 'own-card' | 'enemy-ability' | 'movement-cancelled';
   matchStats?: MatchStats;
 };
@@ -4451,29 +4452,58 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
   return ok(state);
 }
 
-function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Cell, voluntaryTraversal = false): Cell | null {
+type SlideForce = { sourceId: PlayerId; sourceKind: 'attack' | 'defense' | 'perk' | 'other' };
+type ResolvedSlide = { path: Cell[]; collided: boolean };
+
+function appendSlidePath(path: Cell[], sections: SlideSection[], slide: ResolvedSlide): void {
+  const entryIndex = path.length; // Index into [origin, ...path].
+  path.push(...slide.path);
+  sections.push({ entryIndex, exitIndex: path.length, collided: slide.collided });
+}
+
+function recordSlideSections(state: GameState, movement: NonNullable<PlayerState['visualMovement']>, sections: SlideSection[]) {
+  movement.slideSections = sections;
+  if (sections.length) movement.animationId ??= `${state.turn}-slide-${++instanceSequence}`;
+  return movement;
+}
+
+function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Cell, traversal?: 'voluntary' | SlideForce, movement: PlayerState['visualMovement'] | null = player.visualMovement): ResolvedSlide | null {
   if (player.hp <= 0 || state.phase === 'finished') return null;
-  if (voluntaryTraversal && ignoresSlideEffects(state, player, player.position)) {
+  if (movement) movement.slideSections ??= [];
+  if (traversal === 'voluntary' && ignoresSlideEffects(state, player, player.position)) {
     if (player.visualMovement) player.visualMovement.slideEffectsIgnored = true;
     return null;
   }
   const arena = arenaForState(state);
-  const slideLabel = cellLabel(player.position);
-  if (!arena.slideSquares?.includes(slideLabel) || !isHighGround(state, enteredFrom)) return null;
+  if (!isHighGroundSlideEntry(state, enteredFrom, player.position)) return null;
   const dx = player.position.x - enteredFrom.x;
   const dy = player.position.y - enteredFrom.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) return null;
-  let slidTo: Cell | null = null;
+  const force = typeof traversal === 'object' ? traversal : undefined;
+  const path: Cell[] = [];
+  const entryPath = movement?.path.slice();
+  let collided = false;
+  const handleImpact = (): void => {
+    collided = true;
+    if (!force) return;
+    const { sourceId, sourceKind } = force;
+    const dealt = sourceKind === 'attack' || sourceKind === 'defense'
+      ? dealCombatCardEffectDamage(state, player, 1, sourceId, sourceKind, true)
+      : dealDamage(state, player, 1, true, sourceId, sourceKind);
+    if (dealt > 0) state.log.unshift(`${player.name} received ${dealt} collision Damage from the forced Slide.`);
+  };
   while (true) {
     const fromLabel = cellLabel(player.position);
     const forced = { x: player.position.x + dx, y: player.position.y + dy };
     if (forced.x < 1 || forced.x > boardWidth(state) || forced.y < 0 || forced.y >= boardHeight(state)) {
+      handleImpact();
       state.log.unshift(`${player.name}'s Slide stopped at the board edge after ${fromLabel}.`);
       break;
     }
 
     const blockingObject = state.objects.find((object) => object.position.x === forced.x && object.position.y === forced.y);
     if (blockingObject) {
+      handleImpact();
+      if (player.hp <= 0 || (state.phase as GamePhase) === 'finished') break;
       if (isWallObject(blockingObject) || blockingObject.kind === 'pipe-button') {
         if (blockingObject.kind === 'tomb') destroyObject(state, blockingObject.id, player.id, 'a Slide collision');
         state.log.unshift(`${player.name}'s Slide stopped at ${blockingObject.name}.`);
@@ -4495,7 +4525,9 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
 
     const blockingPlayer = Object.values(state.players).find((candidate) => candidate.id !== player.id && candidate.hp > 0 && candidate.position.x === forced.x && candidate.position.y === forced.y);
     if (blockingPlayer) {
-      dealDamage(state, blockingPlayer, 1, true, player.id, 'other');
+      if (!blockingObject) handleImpact();
+      if (player.hp <= 0 || (state.phase as GamePhase) === 'finished') break;
+      const dealt = force ? 0 : dealDamage(state, blockingPlayer, 1, true, player.id, 'other');
       if (blockingPlayer.hp > 0) {
         const pushedTo = { x: forced.x + dx, y: forced.y + dy };
         const pushBlocked = pushedTo.x < 1 || pushedTo.x > boardWidth(state) || pushedTo.y < 0 || pushedTo.y >= boardHeight(state)
@@ -4503,7 +4535,7 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
           || state.objects.some((object) => object.position.x === pushedTo.x && object.position.y === pushedTo.y)
           || Object.values(state.players).some((candidate) => candidate.id !== blockingPlayer.id && candidate.hp > 0 && candidate.position.x === pushedTo.x && candidate.position.y === pushedTo.y);
         if (pushBlocked) {
-          state.log.unshift(`${blockingPlayer.name} received 1 collision Damage but could not be pushed by ${player.name}'s Slide.`);
+          state.log.unshift(`${player.name}'s Slide stopped at ${blockingPlayer.name}, who could not be pushed.`);
           break;
         }
         const from = { ...blockingPlayer.position };
@@ -4511,21 +4543,24 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
         blockingPlayer.visualMovement = { from, path: [{ ...pushedTo }] };
         recordQuestMovement(state, blockingPlayer.id, 1, true, pushedTo);
         markCharacterMoved(blockingPlayer, 'enemy-ability');
-        state.log.unshift(`${blockingPlayer.name} received 1 Damage and was pushed to ${cellLabel(pushedTo)} by ${player.name}'s Slide.`);
+        state.log.unshift(`${blockingPlayer.name} was pushed to ${cellLabel(pushedTo)} by ${player.name}'s Slide${dealt > 0 ? ` and received ${dealt} Damage` : ''}.`);
       }
     }
 
     moveCharacterTo(state, player, forced);
-    player.visualMovement?.path.push({ ...forced });
-    slidTo = forced;
+    path.push({ ...forced });
     state.log.unshift(`${player.name} slid automatically from ${fromLabel} to ${cellLabel(forced)} without spending MOV.`);
     if (player.hp <= 0 || (state.phase as GamePhase) === 'finished' || arena.id !== 'pipe' || !isShallowWater(state, forced) || blockingPlayer) break;
   }
-  if (slidTo) {
-    if (player.visualMovement) player.visualMovement.slideEffectsIgnored = false;
-    enqueueCharacterCallout(state, player.id, 'Slide');
+  if (movement && entryPath?.length) {
+    const sections = movement.slideSections ?? [];
+    appendSlidePath(entryPath, sections, { path, collided });
+    recordSlideSections(state, movement, sections);
+    movement.path = entryPath;
+    movement.slideEffectsIgnored = false;
   }
-  return slidTo;
+  if (path.length) enqueueCharacterCallout(state, player.id, 'Slide');
+  return { path, collided };
 }
 
 function enqueueCharacterCallout(state: GameState, playerId: PlayerId, text: 'Slide' | 'Fall') {
@@ -5113,7 +5148,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
       else player.johnCumulativeMovementRemaining = player.movementRemaining;
     }
     const slideEnteredFrom = path.length > 1 ? path[path.length - 2] : movementOrigin;
-    applySlideSquare(state, player, slideEnteredFrom, true);
+    applySlideSquare(state, player, slideEnteredFrom, 'voluntary');
     state.movementUndo?.route?.push(...player.visualMovement.path);
     const tetherMovementCells = path.map((cell) => ({ ...cell }));
     if (tetherMovementCells.length === 0 || cellLabel(tetherMovementCells[tetherMovementCells.length - 1]) !== cellLabel(player.position)) tetherMovementCells.push({ ...player.position });
@@ -7900,6 +7935,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       moveCharacterTo(state, defender, destination);
       defender.visualMovement = { from, path: [destination] };
       markCharacterMoved(defender, 'enemy-ability');
+      applySlideSquare(state, defender, from, { sourceId: pending.attackerId, sourceKind: 'attack' });
       applyElevationDropDamage(state, { kind: 'player', id: defender.id, position: from }, from, destination, pending.attackerId, 'attack');
       state.log.unshift(`Displace pushed ${defender.name} 1 Square away from the attacking body.`);
     }
@@ -8192,7 +8228,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         moveCharacterTo(state, attacker, destination);
         attacker.visualMovement = { from: origin, path: [{ ...destination }] };
         const slideEventStart = state.objectPushAnimations.length;
-        applySlideSquare(state, attacker, origin);
+        applySlideSquare(state, attacker, origin, { sourceId: defender.id, sourceKind: 'defense' });
         for (const event of state.objectPushAnimations.slice(slideEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
         pending.attackerPosition = { ...attacker.position };
         markCharacterMoved(attacker, 'enemy-ability');
@@ -9534,22 +9570,50 @@ function selectForcePullTarget(state: GameState, playerId: PlayerId, targetKind:
   if (targetKind === 'player' && !hasLineOfSight(state, caster.position, target.position)) return fail(state, 'A Wall Object blocks line of sight to that Player.');
   const path = shortestPullPath(state, target, caster.position);
   const pulledObject = target.kind === 'object' ? state.objects.find((object) => object.id === target.id) : null;
-  const steps = Math.min(pulledObject?.heavy ? 1 : pull.distance, path.length);
-  const destination = steps > 0 ? path[steps - 1] : target.position;
-  let previous = target.position;
-  for (const next of path.slice(0, steps)) { applyElevationDropDamage(state, target, previous, next, playerId, 'perk'); previous = next; }
+  let steps = Math.min(pulledObject?.heavy ? 1 : pull.distance, path.length);
   if (target.kind === 'player') {
-    const moved = state.players[target.id as PlayerId]; recordQuestMovement(state, moved.id, steps, false, destination); moveCharacterTo(state, moved, destination, path.slice(0, steps));
-    if (steps > 0) markCharacterMoved(moved, 'enemy-ability');
+    const moved = state.players[target.id as PlayerId];
+    const origin = { ...moved.position };
+    const travelled: Cell[] = [];
+    const slideSections: SlideSection[] = [];
+    let route = path;
+    let pulledSteps = 0;
+    while (pulledSteps < steps && route.length > 0 && moved.hp > 0 && (state.phase as GamePhase) !== 'finished') {
+      const [next, ...rest] = route;
+      const from = { ...moved.position };
+      recordQuestMovement(state, moved.id, 1, false, next);
+      moveCharacterTo(state, moved, next);
+      travelled.push(next);
+      pulledSteps++;
+      const slide = applySlideSquare(state, moved, from, { sourceId: playerId, sourceKind: 'perk' }, null);
+      if (slide) {
+        appendSlidePath(travelled, slideSections, slide);
+        if (slide.collided) break;
+      } else if (moved.hp > 0 && (state.phase as GamePhase) !== 'finished') {
+        applyElevationDropDamage(state, target, from, next, playerId, 'perk');
+      }
+      route = slide && pulledSteps < steps ? shortestPullPath(state, { ...target, position: moved.position }, caster.position) : rest;
+    }
+    steps = pulledSteps;
+    if (steps > 0) {
+      moved.visualMovement = recordSlideSections(state, { from: origin, path: travelled, sourceCardId: 'force-pull' }, slideSections);
+      markCharacterMoved(moved, 'enemy-ability');
+    }
   } else {
-    moveBoardObject(state, state.objects.find((object) => object.id === target.id)!, destination, path.slice(0, steps));
+    const traversed = path.slice(0, steps);
+    let previous = target.position;
+    for (const next of traversed) { applyElevationDropDamage(state, target, previous, next, playerId, 'perk'); previous = next; }
+    moveBoardObject(state, state.objects.find((object) => object.id === target.id)!, previous, traversed);
     recordObjectEffect(state, target.id, playerId, 'Force Pull');
   }
   const pulledReplica = target.kind === 'object' ? state.objects.find((object) => object.id === target.id && object.kind === 'spectre-replica' && object.ownerId !== playerId) : null;
   const statusTarget = target.kind === 'player' ? state.players[target.id as PlayerId] : pulledReplica?.ownerId ? state.players[pulledReplica.ownerId] : null;
-  if (pull.level >= 3 && statusTarget) applyPinned(statusTarget, 1, state, playerId);
-  state.log.unshift(`Force Pull moved ${entityName(state, target)} ${steps} square${steps === 1 ? '' : 's'} toward ${caster.name}${pull.level >= 3 && statusTarget ? ` and applied Pinned to ${statusTarget.name}` : ''}.`);
-  state.forcePull = null; state.phase = 'active';
+  const previousPinned = statusTarget ? pinnedCount(statusTarget) : 0;
+  const appliedPinned = pull.level >= 3 && statusTarget && statusTarget.hp > 0
+    && applyPinned(statusTarget, 1, state, playerId) > previousPinned;
+  state.log.unshift(`Force Pull moved ${entityName(state, target)} ${steps} square${steps === 1 ? '' : 's'} toward ${caster.name}${appliedPinned ? ` and applied Pinned to ${statusTarget.name}` : ''}.`);
+  state.forcePull = null;
+  if ((state.phase as GamePhase) !== 'finished') state.phase = 'active';
   return ok(state);
 }
 function shortestPullPath(state: GameState, target: PushEntity, casterCell: Cell): Cell[] {
@@ -9774,7 +9838,8 @@ function pullEnemiesAlongShieldRecall(state: GameState, shield: BoardObject, ork
       recordQuestMovement(state, moved.id, 1, false, destination);
       moveCharacterTo(state, moved, destination);
       markCharacterMoved(moved, 'enemy-ability');
-      if (triggerAnimationId) moved.visualMovement = { from, path: [{ ...destination }], triggerAnimationId, triggerRouteProgress: (pass.pathIndex + 1) / path.length };
+      moved.visualMovement = { from, path: [{ ...destination }], triggerAnimationId, triggerRouteProgress: triggerAnimationId ? (pass.pathIndex + 1) / path.length : undefined };
+      applySlideSquare(state, moved, from, { sourceId: orkkId, sourceKind: 'other' });
     } else {
       moveBoardObject(state, state.objects.find((object) => object.id === current.id)!, destination);
       state.objectPushAnimations.push({ id: `${state.turn}-${sourceName}-pull-${current.id}-${++instanceSequence}`, objectId: current.id, from, to: { ...destination }, dx: Math.sign(destination.x - from.x), dy: Math.sign(destination.y - from.y), collided: false, path: [{ ...destination }] });
@@ -10057,7 +10122,7 @@ function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cel
   const enteredFrom = path.length > 1 ? path[path.length - 2] : { ...player.position };
   player.visualMovement = { from: { ...player.position }, path: path.map((cell) => ({ ...cell })), sourceCardId: 'shizzle' };
   moveCharacterTo(state, player, to, path, true);
-  applySlideSquare(state, player, enteredFrom, true);
+  applySlideSquare(state, player, enteredFrom, 'voluntary');
   markCharacterMoved(player, 'own-card');
   for (const enemy of passedEnemies) damageCharacterBody(state, enemy, 1, true, playerId, 'perk');
   state.shizzle = null; state.phase = 'active';
@@ -10083,7 +10148,7 @@ function moveShizzle(state: GameState, player: PlayerState, to: Cell): CommandRe
   recordQuestMovement(state, player.id, 1, false, to);
   player.visualMovement = { from: enteredFrom, path: [{ ...to }], sourceCardId: 'shizzle' };
   moveCharacterTo(state, player, to, [to], true);
-  applySlideSquare(state, player, enteredFrom, true);
+  applySlideSquare(state, player, enteredFrom, 'voluntary');
   markCharacterMoved(player, 'own-card');
   shizzle.started = true; shizzle.stepsRemaining -= 1; shizzle.enemyUnderfoot = targetEnemy?.kind === 'player' ? targetEnemy.ownerId : null; shizzleBodies.bodyUnderfoot = targetEnemy ?? null;
   if (passedEnemy && shizzle.level >= 2) damageCharacterBody(state, passedEnemy, 1, true, player.id, 'perk');
@@ -10209,9 +10274,10 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
   if (pushedObject && isFixedWallObject(pushedObject)) return true;
   const start = { ...entity.position };
   const travelled: Cell[] = [];
+  const slideSections: SlideSection[] = [];
   const finishObjectAnimation = (collided: boolean, forceDestroy = false) => {
     if (entity.kind === 'player') {
-      if (travelled.length > 0) state.players[entity.id as PlayerId].visualMovement = { from: start, path: travelled.map((cell) => ({ ...cell })) };
+      if (travelled.length > 0) state.players[entity.id as PlayerId].visualMovement = recordSlideSections(state, { from: start, path: travelled }, slideSections);
       return;
     }
     const current = getPushEntity(state, entity.kind, entity.id);
@@ -10261,18 +10327,20 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
         return true;
       }
     }
-    let slidTo: Cell | null = null;
+    let slide: ReturnType<typeof applySlideSquare> = null;
     if (current.kind === 'player') {
       const movedPlayer = state.players[current.id as PlayerId];
       const enteredFrom = { ...current.position };
       recordQuestMovement(state, current.id as PlayerId, 1, false, next);
       moveCharacterTo(state, movedPlayer, next);
-      slidTo = applySlideSquare(state, movedPlayer, enteredFrom);
+      slide = applySlideSquare(state, movedPlayer, enteredFrom, { sourceId: casterId, sourceKind }, null);
       markCharacterMoved(movedPlayer, current.id === casterId ? 'own-card' : 'enemy-ability');
     }
     else moveBoardObject(state, state.objects.find((object) => object.id === current.id)!, next);
     travelled.push({ ...next });
-    if (slidTo) travelled.push({ ...slidTo });
+    if (slide) appendSlidePath(travelled, slideSections, slide);
+    // The Slide already resolved the impact. Do not resume the push into it.
+    if (slide?.collided) { finishObjectAnimation(false); return false; }
     const ownerId = current.kind === 'player' ? current.id as PlayerId : pushedObject?.kind === 'spectre-replica' ? pushedObject.ownerId : undefined;
     if ((ownerId && state.players[ownerId].hp <= 0) || state.phase === 'finished') { finishObjectAnimation(false); return true; }
     if (dealElevationDamage) applyElevationDropDamage(state, current, movementOrigin, next, casterId, sourceKind);
@@ -10313,8 +10381,8 @@ function resolveSmartPush(state: GameState, body: CharacterBody, casterId: Playe
     recordQuestMovement(state, target.id, 1, false, choice.to);
     moveCharacterTo(state, target, choice.to);
     target.wrecknaInsideTombId = null;
-    const slidTo = applySlideSquare(state, target, from);
-    target.visualMovement = { from, path: [{ ...choice.to }, ...(slidTo ? [{ ...slidTo }] : [])], sourceCardId: 'spellsinger-stance' };
+    target.visualMovement = { from, path: [{ ...choice.to }], sourceCardId: 'spellsinger-stance' };
+    applySlideSquare(state, target, from, { sourceId: casterId, sourceKind: 'perk' });
     markCharacterMoved(target, 'enemy-ability');
   } else {
     const replica = state.objects.find((object) => object.id === entity.id)!;
@@ -10383,6 +10451,7 @@ function resolveSpectreReplicaSquare(state: GameState, playerId: PlayerId, to: C
         moveCharacterTo(state, moved, destination);
         moved.visualMovement = { from, path: [{ ...destination }], kind: 'replicate-pull', source: { ...replica.position }, tetherSource: { ...replica.position }, sourceObjectId: replica.id, sourcePlayerId: playerId, delayMs: 500, durationMs: 1000 };
         markCharacterMoved(moved, 'enemy-ability');
+        applySlideSquare(state, moved, from, { sourceId: playerId, sourceKind: 'perk' });
       } else moveBoardObject(state, state.objects.find((object) => object.id === enemy.id)!, destination);
       applyElevationDropDamage(state, pushTarget, from, destination, playerId, 'perk');
       state.log.unshift(`Replicate pulled ${enemy.name} 1 Square toward the replica, to ${cellLabel(destination)}.`);
@@ -10709,7 +10778,7 @@ function moveDanceThrough(state: GameState, player: PlayerState, to: Cell): Comm
   recordQuestMovement(state, player.id, 1, false, to);
   player.visualMovement = { from: enteredFrom, path: [{ ...to }], sourceCardId: 'dance-through' };
   moveCharacterTo(state, player, to, [to], true);
-  applySlideSquare(state, player, enteredFrom, true);
+  applySlideSquare(state, player, enteredFrom, 'voluntary');
   markCharacterMoved(player, 'own-card');
   dance.stepsRemaining -= 1;
   dance.enemyUnderfoot = targetEnemy?.id ?? null;
@@ -10755,7 +10824,7 @@ function moveDoubleJump(state: GameState, player: PlayerState, to: Cell): Comman
   recordQuestMovement(state, player.id, 1, false, to);
   player.visualMovement = { from: enteredFrom, path: [{ ...to }], sourceCardId: 'double-jump', doubleJumpStep: jump.stepsRemaining > 1 ? 1 : 2 };
   moveCharacterTo(state, player, to, [to], true);
-  applySlideSquare(state, player, enteredFrom, true);
+  applySlideSquare(state, player, enteredFrom, 'voluntary');
   markCharacterMoved(player, 'own-card');
   jump.stepsRemaining -= 1;
   jump.enemyUnderfoot = targetEnemy?.id ?? null;
@@ -10895,6 +10964,7 @@ function resolveFinishingDiscard(state: GameState, playerId: PlayerId, cardInsta
 
 function spendMovementRandomly(state: GameState, player: PlayerState, effectName: string, movementCause: 'voluntary' | 'own-card' | 'enemy-ability'): Cell[] {
   const start = { ...player.position }; const path: Cell[] = [];
+  const slideSections: SlideSection[] = [];
   while (player.movementRemaining > 0 && player.hp > 0 && state.phase !== 'finished') {
     const candidates: Cell[] = [];
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
@@ -10919,11 +10989,11 @@ function spendMovementRandomly(state: GameState, player: PlayerState, effectName
     spendAppleMovement(player, 1);
     moveCharacterTo(state, player, destination, [destination], movementCause !== 'enemy-ability'); path.push({ ...destination }); player.movementRemaining -= 1;
     if (player.character === 'fyrebanks') player.movementSpentThisTurn = (player.movementSpentThisTurn ?? 0) + 1;
-    const slidTo = applySlideSquare(state, player, enteredFrom);
-    if (slidTo) path.push({ ...slidTo });
+    const slide = applySlideSquare(state, player, enteredFrom, undefined, null);
+    if (slide) appendSlidePath(path, slideSections, slide);
   }
   if (path.length > 0) {
-    player.visualMovement = { from: start, path };
+    player.visualMovement = recordSlideSections(state, { from: start, path }, slideSections);
     markCharacterMoved(player, movementCause);
   }
   return path;
