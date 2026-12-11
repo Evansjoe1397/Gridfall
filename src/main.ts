@@ -1,3 +1,4 @@
+import { fractureCrate } from './crate-fracture.ts';
 import { interactionPlayer } from './interaction-player.ts';
 import { burningResistance, hasUsedFyrestarterDash, isBurningCard, isFyrebanksPiloting, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
@@ -46,7 +47,7 @@ import { DragonClawsFire } from './dragonClawsFire.ts';
 import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, POCKET_LENS_HAND_YAW, POCKET_LENS_SLIDE_MS, pocketLensSlideStartSeconds, fyrebanksMovementDuration, type FyrebanksCast } from './fyrebanksAnimation.ts';
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
-import { lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath } from '../shared/game.ts';
+import { canTargetObjectWithAttack, lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
 import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
@@ -72,6 +73,7 @@ import { PortalTeleport, PORTAL_TELEPORT_MS } from './portalTeleport.ts';
 import { FireboltVisual } from './fireboltVisuals.ts';
 import { JohnRepentFire } from './johnRepentFire.ts';
 import { textureTrenchTile } from './trench-tile-textures.ts';
+import { createPipeSand, createPipeWater, PIPE_BASIN_DEPTH, PIPE_IRON, texturePipeTile } from './pipe-surfaces.ts';
 import { textureLordaeronTile } from './lordaeron-tile-textures.ts';
 import { textureNagrandTile, textureNagrandPlatform } from './nagrand-floor-textures.ts';
 import { fillRampGeometry } from './solid-ramp-geometry.ts';
@@ -144,7 +146,7 @@ import {
   STARTING_DECKS,
   activeWrecknaPhylactery,
   directAttackReaches,
-  fallbackAttackLenses,
+  attackLensesForTarget,
   applicableCombatCardInstanceIds,
   combatAttackBoostApplicable,
   applyCommand,
@@ -189,7 +191,6 @@ import {
   isForbiddenSlideAscent,
   isForbiddenSlideAscentForPlayer,
   isFixedWallObject,
-  isShallowWater,
   isSpectreShadowTrailCell,
   isCardRevealedToOpponents,
   kamelotChanges,
@@ -2129,7 +2130,7 @@ function renderUI() {
   if (gameState.phase === 'choosing-blink-discard') prompt.textContent = 'Blink: discard another Card from Hand as an extra cost';
   if (gameState.phase === 'choosing-base-placement') prompt.textContent = `${gameState.players[gameState.activePlayerId].name}: choose a Square on a bright red unclaimed base`;
   if (gameState.phase === 'choosing-preparation-discard') prompt.textContent = 'Preparation: select any eligible Card from your Hand to discard';
-  if (gameState.phase === 'choosing-lens-target') prompt.textContent = gameState.lensSelection?.entryId ? 'Second Lens: select a highlighted enemy within Range 2' : 'Lens: select a highlighted enemy or a second Lens within Range 2';
+  if (gameState.phase === 'choosing-lens-target') prompt.textContent = gameState.lensSelection?.entryId ? 'Second Lens: select a highlighted enemy or Object within Range 2' : 'Lens: select a highlighted enemy, Object or second Lens within Range 2';
   if (gameState.phase === 'choosing-lens-square') prompt.textContent = 'Summon Lens: choose an adjacent Square · At two Lenses, replace your oldest · Esc to cancel';
   if (gameState.phase === 'choosing-ray-of-fire-square') prompt.textContent = `Ray of Fire: choose a Square within Range ${effectiveAttackRange(gameState, actor)} · Fire includes your Square and the target · Esc to cancel`;
   if (gameState.phase === 'choosing-lens-push') prompt.textContent = 'Summon Lens: choose a highlighted push direction, or Keep Lens here · Esc cancels the entire Perk';
@@ -4462,6 +4463,14 @@ function showObjectAttackConfirmation(event: MouseEvent, title: string, message:
   (byId('objectAttackConfirmYes') as HTMLButtonElement).focus({ preventScroll: true });
 }
 
+function confirmAttackOnObject(event: MouseEvent, object: BoardObject, cardId: CardTypeId | undefined, attack: () => void) {
+  const targetsWall = cardId === 'moonlight' && (isFixedWallObject(object) || object.kind === 'orkk-shield');
+  const message = object.kind === 'pipe-button' ? 'The button remains intact and floods or drains a Trench zone. Attack Card effects still resolve.' : targetsWall
+    ? 'Moonlight leaves this Wall Object standing and creates the moonwave behind it.'
+    : 'This destructible Object will be destroyed by the Attack Card.';
+  showObjectAttackConfirmation(event, `${object.name} · ${cellLabel(object.position)}`, message, attack);
+}
+
 function quickAttackCommand(targetId: PlayerId, cardInstanceId: string): GameCommand | null {
   const attacker = gameState.players[gameState.activePlayerId];
   if (!attacker) return null;
@@ -4600,6 +4609,8 @@ const arenaPolishLighting = new ArenaPolishLighting();
 const floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> = new THREE.Mesh(new THREE.CylinderGeometry(12.4, 12.65, 0.42, 64), new THREE.MeshStandardMaterial({ color: 0x0d1b18, roughness: 0.7, metalness: 0.35 }));
 floor.userData.geometryKind = 'circle';
 floor.position.y = -0.33; floor.receiveShadow = true; scene.add(floor);
+let pipeSand: ReturnType<typeof createPipeSand> | undefined;
+let pipeWater: ReturnType<typeof createPipeWater> | undefined;
 
 // Shared by the sky and stars so clouds and the moon also obscure starlight.
 const arenaSkyDetails = `
@@ -5011,11 +5022,13 @@ function setDawnArenaMode(enabled: boolean) {
   dawnStarUniforms.glowColor.value.setHex(lordaeronPalette ? 0x35cf77 : 0xff4d0e);
   dawnStarUniforms.coreColor.value.setHex(lordaeronPalette ? 0xb8ffe0 : 0xffdb7a);
   if (desertPalette) {
-    scene.fog = new THREE.Fog(0x807265, 65, 190);
+    scene.fog = new THREE.Fog(0xb39472, 55, 152);
     hemisphereLight.color.setHex(0xc6d2da);
     hemisphereLight.groundColor.setHex(0x44332a);
-    keyLight.color.setHex(0xffe2ba);
-    dawnFillLight.color.setHex(0xd79962);
+    keyLight.position.set(-12, 6, -11);
+    keyLight.color.setHex(0xffddaa);
+    dawnFillLight.position.set(8, 4, 7);
+    dawnFillLight.color.setHex(0xa2bccb);
   }
   if (stormPalette) {
     scene.fog = new THREE.Fog(0x4b5d69, 48, 165);
@@ -5065,6 +5078,7 @@ const trenchPillarAssetPromises = new Map<number, ReturnType<GLTFLoader['loadAsy
 let nagrandOuterRingAssetPromise: ReturnType<GLTFLoader['loadAsync']> | null = null;
 let lordaeronPerimeterAssetPromise: ReturnType<GLTFLoader['loadAsync']> | null = null;
 let trenchPerimeterAssetPromise: ReturnType<GLTFLoader['loadAsync']> | null = null;
+let pipePerimeterAssetPromise: ReturnType<GLTFLoader['loadAsync']> | null = null;
 let lordaeronTombAssetPromise: ReturnType<GLTFLoader['loadAsync']> | null = null;
 let orkkRageGlowTexture: THREE.CanvasTexture | null = null;
 let targetHighlightsDirty = true;
@@ -5132,6 +5146,10 @@ trenchPerimeterGroup.rotation.y = Math.PI * 0.5;
 trenchPerimeterGroup.visible = false;
 scene.add(trenchPerimeterGroup);
 let trenchPerimeterModel: THREE.Group | null = null;
+const pipePerimeterGroup = new THREE.Group();
+pipePerimeterGroup.name = 'PipePerimeter';
+pipePerimeterGroup.visible = false;
+scene.add(pipePerimeterGroup);
 const lordaeronTombGroup = new THREE.Group();
 lordaeronTombGroup.name = 'LordaeronHighgroundTomb';
 scene.add(lordaeronTombGroup);
@@ -5145,6 +5163,7 @@ type ObjectDestructionPiece = {
   velocity: THREE.Vector3;
   angularVelocity: THREE.Vector3;
   baseOpacity: number;
+  landingHeight?: number;
 };
 const objectMovementAnimations = new Map<string, { animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; delay?: number; collided: boolean; dx: number; dy: number; path?: THREE.Vector3[]; collisionAt?: THREE.Vector3; collisionTargetKind?: 'player' | 'object'; collisionTargetId?: string; collisionVisibleCenter?: THREE.Vector3; impactDamage?: PendingDamageVisual[]; impactTriggered?: boolean; preserveQuaternion?: THREE.Quaternion; targetQuaternion?: THREE.Quaternion; removeOnComplete?: boolean; destroy?: boolean; shadowDissolve?: boolean; baseScale?: THREE.Vector3; destructionPrepared?: boolean; destructionPieces?: ObjectDestructionPiece[]; equipPlayerId?: PlayerId; parachute?: boolean; releaseSource?: THREE.Object3D; released?: boolean; releaseQuaternion?: THREE.Quaternion; idleQuaternion?: THREE.Quaternion; flightTo?: THREE.Vector3; visibleCenterLocal?: THREE.Vector3; visibleCenterFrom?: THREE.Vector3; visibleCenterTo?: THREE.Vector3; dropDistance?: number; landingShakeDuration?: number; collisionBounceDuration?: number }>();
 const pendingDamageVisuals = new Map<string, PendingDamageVisual[]>();
@@ -5260,6 +5279,7 @@ function syncCharacterIdleHold(group: THREE.Group, hold: boolean) {
 const dashWindTrails = new DashWindTrails(scene);
 const fyrebanksDashVisuals = new Map<PlayerId, { fire: FyrebanksDashFire; landing?: { shovedAt: number; finished: boolean } }>();
 const dashPreviousPosition = new THREE.Vector3();
+const pipeContactPoint = new THREE.Vector3();
 const portalTeleports = new Map<PlayerId, { movement: CharacterMovementAnimation; visual: PortalTeleport; character: THREE.Group }>();
 const portalStyleTeleportCards = new Set<CardTypeId>(['portal', 'portal-perk', 'blink', 'resurrection', 'immortality', 'necronomicon', 'preparation']);
 const replicatePullAnimations: { line: THREE.Line; targetId: PlayerId; sourceCell: Cell; sourceObjectId?: string; startedAt: number; duration: number; seed: number }[] = [];
@@ -5633,6 +5653,7 @@ renderer.setAnimationLoop((time) => {
   if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene)) return;
   const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
+  if (pipeWater?.group.visible) pipeWater.update(gameState, time / 1000, deltaSeconds, objectGroups);
   if (nagrandOuterRingGroup.visible) updateNagrandBrazierFire(time);
   if (cameraKeys.size > 0) cameraMotion.input(() => updateCameraMovement(deltaSeconds));
   cameraMotion.update(deltaSeconds);
@@ -7063,6 +7084,20 @@ function updateCharacterMovement(time: number) {
         patchOfFlamesVisuals.igniteTrail(center, animation.startedAt + animation.duration * sample / samples);
       }
     }
+    if (pipeWater?.group.visible && group.visible && !group.userData.defeated && !animation.teleport && !animation.verticalOnly) {
+      // Distance sampling keeps wake density consistent around bends and across frame rates.
+      const segments = Math.max(1, animation.path?.length ?? travelSquares);
+      const samples = segments * 4;
+      const first = Math.floor((animation.routeProgress ?? 0) * samples) + 1;
+      for (let i = first; i <= eased * samples; i++) {
+        const fraction = i / samples;
+        const sliding = animation.slideSegmentIndex !== undefined &&
+          fraction >= (animation.slideStartsAtMs === 0 ? 0 : animation.slideSegmentIndex / segments);
+        if (!sliding && (i % 2 !== 0 || animation.flip || animation.danceThrough || animation.forced)) continue;
+        moveAlongAnimationRoute(pipeContactPoint, animation.from, animation.to, animation.path, fraction, characterMovementDirection);
+        pipeWater.contact(pipeContactPoint, characterMovementDirection, time / 1000, sliding);
+      }
+    }
     animation.routeProgress = eased;
     dashPreviousPosition.copy(group.position);
     const hasMovementDirection = moveAlongAnimationRoute(group.position, animation.from, animation.to, animation.path, eased, characterMovementDirection);
@@ -7401,16 +7436,19 @@ function updateObjectMovement(time: number) {
         }
       });
     } else if (animation.destroy) {
-      const fade = 1 - THREE.MathUtils.smoothstep(progress, 0.38, 1);
       animation.destructionPieces?.forEach((piece) => {
-        piece.mesh.position.copy(piece.origin).addScaledVector(piece.velocity, progress);
-        piece.mesh.position.y -= 1.25 * progress * progress;
+        const flight = piece.landingHeight === undefined ? progress : Math.min(1, progress / .60);
+        piece.mesh.position.copy(piece.origin).addScaledVector(piece.velocity, flight);
+        if (piece.landingHeight === undefined) piece.mesh.position.y -= 1.25 * flight * flight;
+        else piece.mesh.position.y = THREE.MathUtils.lerp(piece.origin.y, piece.landingHeight, flight)
+          + 4 * piece.velocity.y * flight * (1 - flight);
         piece.mesh.rotation.set(
-          piece.rotation.x + piece.angularVelocity.x * progress,
-          piece.rotation.y + piece.angularVelocity.y * progress,
-          piece.rotation.z + piece.angularVelocity.z * progress,
+          piece.rotation.x + piece.angularVelocity.x * flight,
+          piece.rotation.y + piece.angularVelocity.y * flight,
+          piece.rotation.z + piece.angularVelocity.z * flight,
         );
-        (piece.mesh.material as THREE.Material & { opacity: number }).opacity = piece.baseOpacity * fade;
+        const fade = 1 - THREE.MathUtils.smoothstep(progress, piece.landingHeight === undefined ? .38 : .74, 1);
+        (piece.mesh.material as THREE.Material).opacity = piece.baseOpacity * fade;
       });
       if (!animation.destructionPieces) {
         const collapse = Math.max(.04, 1 - Math.pow(progress, 1.35));
@@ -7473,7 +7511,7 @@ function updateObjectMovement(time: number) {
       if (parachute) group.remove(parachute);
       objectMovementAnimations.delete(objectId);
       if (animation.removeOnComplete) {
-        if (group.userData.objectKind === 'lens') disposeLens(group); scene.remove(group); objectGroups.delete(objectId); lastObjectVisualCells.delete(objectId);
+        removeArenaObjectVisual(group); objectGroups.delete(objectId); lastObjectVisualCells.delete(objectId);
         if (animation.equipPlayerId) {
           const equipped = dummyGroups.get(animation.equipPlayerId)?.getObjectByName('EquippedShield');
           if (equipped) equipped.visible = true;
@@ -7565,7 +7603,7 @@ function boardCenterWorld(width = visualBoardWidth(), height = visualBoardHeight
 function trenchTileDepth(cell: Cell) {
   const arena = visualArena();
   if (!arena.trenchSquares?.includes(cellLabel(cell))) return 0;
-  return arena.id === 'trench' ? TRENCH_TILE_DEPTH : arena.id === 'pipe' ? 0.18 : 0;
+  return arena.id === 'trench' ? TRENCH_TILE_DEPTH : arena.id === 'pipe' ? PIPE_BASIN_DEPTH : 0;
 }
 
 function slideRampRise(cell: Cell, progress: number) {
@@ -7673,7 +7711,7 @@ function createCell(cell: Cell) {
   const protectedSquare = arena.highgroundProtected.includes(label);
   const slideSquare = arena.slideSquares?.includes(label) ?? false;
   const trenchSquare = arena.trenchSquares?.includes(label) ?? false;
-  const waterSquare = arena.id === 'pipe' && isShallowWater(gameState, cell);
+  const waterSquare = arena.id === 'pipe' && gameState.squareModifications?.[label]?.includes('shallow-water');
   const buttonSquare = arena.buttonSquares?.includes(label) ?? false;
   const baseOwner = claimant ?? base?.ownerId;
   const baseColor = baseOwner ? new THREE.Color(playerUiColor(baseOwner)).getHex() : null;
@@ -7695,6 +7733,11 @@ function createCell(cell: Cell) {
   const polishTile = polishedNagrandTiles(arena.id);
   const tileHeight = highGround ? highGroundHeight : 0.16;
   const mesh = new THREE.Mesh(polishTile ? polishedTileGeometry(tileHeight, cell.x, cell.y) : new THREE.BoxGeometry(1.72, tileHeight, 1.72), material);
+  const pipeTint = baseColor !== null || unclaimedPlacementBase || kamelotPainted ? 0.32
+    : waterSquare && !drawSquare ? 0.58
+    : drawSquare ? 0.36
+    : 0;
+  if (arena.id === 'pipe') texturePipeTile(mesh, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy());
   if (arena.id === 'trench') {
     const preserveColor = !trenchSquare && (ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null);
     textureTrenchTile(mesh, label, renderer.capabilities.getMaxAnisotropy(), preserveColor);
@@ -7727,6 +7770,12 @@ function createCell(cell: Cell) {
   scene.add(mesh); cellMeshes.push(mesh);
   if (slideSquare) {
     const ramp = createSlideRamp(cell, color);
+    if (arena.id === 'pipe') {
+      const surface = ramp.getObjectByName('SlideRampSurface');
+      if (surface instanceof THREE.Mesh && surface.material instanceof THREE.MeshStandardMaterial) {
+        texturePipeTile(surface, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy());
+      }
+    }
     if (arena.id === 'trench') {
       ramp.traverse((child) => {
         if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.MeshStandardMaterial)) return;
@@ -7828,16 +7877,22 @@ function createArenaPillar() {
   if (arenaId === 'pipe') {
     root.name = 'Pipe Column';
     root.userData.pillarVariant = 'pipe';
-    const metal = new THREE.MeshStandardMaterial({ color: 0x485e65, metalness: 0.8, roughness: 0.31 });
-    const rim = new THREE.MeshStandardMaterial({ color: 0x25333b, metalness: 0.75, roughness: 0.37 });
+    root.scale.setScalar(1.25);
+    const fallback = new THREE.Group();
+    root.add(fallback);
+    const metal = new THREE.MeshStandardMaterial({ color: PIPE_IRON, metalness: .48, roughness: .55 });
+    const rim = new THREE.MeshStandardMaterial({ color: PIPE_IRON, metalness: .48, roughness: .43 });
     const main = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 3.8, 24), metal);
-    main.position.y = 1.9; main.castShadow = true; root.add(main);
+    main.position.y = 1.9; main.castShadow = true; fallback.add(main);
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.22, 24), rim);
-    collar.position.y = 2.5; collar.castShadow = true; root.add(collar);
+    collar.position.y = 2.5; collar.castShadow = true; fallback.add(collar);
     const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.35, 16), metal);
-    spout.rotation.x = Math.PI / 2; spout.position.set(0, 2.42, 0.7); spout.castShadow = true; root.add(spout);
+    spout.rotation.x = Math.PI / 2; spout.position.set(0, 2.42, 0.7); spout.castShadow = true; fallback.add(spout);
     const lip = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 16), rim);
-    lip.rotation.x = Math.PI / 2; lip.position.set(0, 2.42, 1.36); root.add(lip);
+    lip.rotation.x = Math.PI / 2; lip.position.set(0, 2.42, 1.36); fallback.add(lip);
+    void loadGameModel(`${import.meta.env.BASE_URL}models/pipe-column.glb`).then(asset => {
+      installArenaProp(root, fallback, asset, 'PipeColumnImportedModel', 3.8);
+    }).catch(error => reportDiagnosticError('Failed to load The Pipe column.', error));
     return root;
   }
   // Keep the newer extracted Trench columns available as temporary assets,
@@ -7923,7 +7978,7 @@ function improveImportedTextureQuality(root: THREE.Object3D) {
   });
 }
 
-function installArenaProp(root: THREE.Group, fallback: THREE.Group, asset: Awaited<ReturnType<GLTFLoader['loadAsync']>>, name: string, targetSize: THREE.Vector3, castShadow = true) {
+function installArenaProp(root: THREE.Group, fallback: THREE.Group, asset: Awaited<ReturnType<GLTFLoader['loadAsync']>>, name: string, targetSize: THREE.Vector3 | number, castShadow = true) {
   if (fallback.parent !== root || root.userData.destroying) return;
   const model = asset.scene.clone(true) as THREE.Group;
   model.name = name;
@@ -7935,11 +7990,21 @@ function installArenaProp(root: THREE.Group, fallback: THREE.Group, asset: Await
     child.material = Array.isArray(child.material)
       ? child.material.map((material) => material.clone())
       : child.material.clone();
+    if (name === 'PipeColumnImportedModel') {
+      for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        material.color.setHex(PIPE_IRON);
+        material.map = null;
+        material.metalness = .48;
+        material.roughness = .55;
+      }
+    }
   });
   improveImportedTextureQuality(model);
   const sourceSize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   if (sourceSize.x <= 0 || sourceSize.y <= 0 || sourceSize.z <= 0) throw new Error(`${name} has invalid bounds.`);
-  model.scale.set(targetSize.x / sourceSize.x, targetSize.y / sourceSize.y, targetSize.z / sourceSize.z);
+  if (typeof targetSize === 'number') model.scale.setScalar(targetSize / sourceSize.y);
+  else model.scale.copy(targetSize).divide(sourceSize);
   const scaledBounds = new THREE.Box3().setFromObject(model);
   model.position.y -= scaledBounds.min.y;
   model.traverse((child) => {
@@ -8576,7 +8641,7 @@ function playLoganSpell(playerId: PlayerId, cardId: LoganSpell, target: THREE.Ve
   } });
 }
 
-function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId?: string, target?: THREE.Vector3, attackerWasInSpiritForm?: boolean): number {
+function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId?: string, target?: THREE.Vector3, attackerWasInSpiritForm?: boolean, lensWaypoints: Cell[] = []): number {
   if (isLoganSpell(cardId) && target) {
     const consume = gameState.players[playerId].manaMode === 'consume';
     playLoganSpell(playerId, cardId, target, consume, (_index, last) => { if (last) impact(); }, cardId === 'mana-barrage' && consume);
@@ -8596,7 +8661,9 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
   if (player?.character === 'fyrebanks') {
     const clip = fyrebanksAttackClip(cardId);
     if (clip) {
-      queueFyrebanksCast(playerId, clip, target ? [target.clone().add(new THREE.Vector3(0, .7, 0))] : [], impact);
+      const points = lensWaypoints.map(cell => worldPosition(cell).add(new THREE.Vector3(0, LENS_CENTER_Y, 0)));
+      if (target) points.push(target.clone().add(new THREE.Vector3(0, .7, 0)));
+      queueFyrebanksCast(playerId, clip, points, impact);
       return Number.POSITIVE_INFINITY;
     }
     return 0;
@@ -8828,6 +8895,7 @@ function resetSeriesMatchVisuals() {
   lastVisualCells.clear();
   lastObjectVisualCells.clear();
   movementAnimations.clear();
+  pipeWater?.reset();
   pendingOnlineDanceSteps.clear();
   dashWindTrails.clear();
   for (const dash of fyrebanksDashVisuals.values()) dash.fire.dispose();
@@ -8838,7 +8906,7 @@ function resetSeriesMatchVisuals() {
   completedObjectMovementAnimationIds.clear();
   dummyGroups.forEach((group) => { disposePyroChargeVisuals(group); disposeFlameWardVisuals(group); disposePyrodashVisuals(group); scene.remove(group); });
   dummyGroups.clear();
-  objectGroups.forEach((group) => { if (group.userData.objectKind === 'lens') disposeLens(group); scene.remove(group); });
+  objectGroups.forEach((group) => { removeArenaObjectVisual(group); });
   objectGroups.clear();
 }
 
@@ -11348,17 +11416,20 @@ function createObiWanShinobi(playerColor = 0x169bd3, previewLightsaber = false) 
 }
 
 function createAxisLabels() {
-  const top = worldPosition({ x: 1, y: 0 }).z - 1.2;
-  const left = worldPosition({ x: 1, y: 0 }).x - 1.2;
-  for (let x = 1; x <= visualBoardWidth(); x++) addLabel(String.fromCharCode(64 + x), worldPosition({ x, y: 0 }).x, top);
-  for (let y = 0; y < visualBoardHeight(); y++) addLabel(String(y + 1), left, worldPosition({ x: 1, y }).z);
+  const pipe = visualArena().id === 'pipe';
+  const offset = pipe ? .76 : 1.2;
+  const size = pipe ? 0.53 : 0.7;
+  const top = worldPosition({ x: 1, y: 0 }).z - offset;
+  const left = worldPosition({ x: 1, y: 0 }).x - offset;
+  for (let x = 1; x <= visualBoardWidth(); x++) addLabel(String.fromCharCode(64 + x), worldPosition({ x, y: 0 }).x, top, size);
+  for (let y = 0; y < visualBoardHeight(); y++) addLabel(String(y + 1), left, worldPosition({ x: 1, y }).z, size);
 }
 
-function addLabel(text: string, x: number, z: number) {
+function addLabel(text: string, x: number, z: number, size: number) {
   const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
   const context = canvas.getContext('2d')!; context.font = '700 68px Arial'; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillStyle = '#79ffe1'; context.fillText(text, 64, 68);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, opacity: 0.8 }));
-  sprite.position.set(x, 0.12, z); sprite.scale.set(0.7, 0.7, 0.7); scene.add(sprite); axisLabels.push(sprite);
+  sprite.position.set(x, 0.12, z); sprite.scale.set(size, size, size); scene.add(sprite); axisLabels.push(sprite);
 }
 
 function rebuildBoardGeometry(width: number, height: number) {
@@ -11386,6 +11457,7 @@ function rebuildBoardGeometry(width: number, height: number) {
   syncNagrandOuterRing(width, height);
   syncLordaeronPerimeter(width, height);
   syncTrenchPerimeter(width, height);
+  syncPipePerimeter(width, height);
   syncLordaeronTomb();
   fitCameraToArena(width, height);
   // Arena dimensions can change while the preview remains enabled.
@@ -11541,6 +11613,46 @@ function syncTrenchPerimeter(width: number, height: number) {
   });
 }
 
+// Measured clear opening of the exported wall mesh, including the ivy.
+const PIPE_PERIMETER_OPENING = 1.56;
+const PIPE_PERIMETER_FLOOR_Y = -0.12;
+
+function pipePerimeterScale(width: number, height: number) {
+  return (Math.max(width, height) * 1.92 - 0.10) / PIPE_PERIMETER_OPENING;
+}
+
+function syncPipePerimeter(width: number, height: number) {
+  const visible = visualArena().id === 'pipe';
+  pipePerimeterGroup.visible = visible;
+  if (!visible) return;
+  const center = boardCenterWorld(width, height);
+  const scale = pipePerimeterScale(width, height);
+  pipePerimeterGroup.position.set(center.x, PIPE_PERIMETER_FLOOR_Y, center.z);
+  pipePerimeterGroup.scale.set(scale, 1, scale);
+  if (pipePerimeterGroup.children.length || pipePerimeterAssetPromise) return;
+  pipePerimeterAssetPromise = loadGameModel(`${import.meta.env.BASE_URL}models/pipe-perimeter.glb`);
+  void pipePerimeterAssetPromise.then((asset) => {
+    const model = asset.scene.clone(true);
+    model.name = 'PipePerimeterImportedModel';
+    const bounds = new THREE.Box3().setFromObject(model);
+    // Keep the front walls low enough to read the edge tiles from the default camera.
+    const heightScale = 2.1 / (bounds.max.y - bounds.min.y);
+    model.scale.y = heightScale;
+    model.position.y = -bounds.min.y * heightScale - 0.02;
+    improveImportedTextureQuality(model);
+    model.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    pipePerimeterGroup.add(model);
+  }).catch((error) => {
+    reportDiagnosticError('Failed to load The Pipe perimeter.', error);
+  }).finally(() => {
+    pipePerimeterAssetPromise = null;
+  });
+}
+
 function loadLordaeronTombAsset() {
   if (lordaeronTombAssetPromise) return lordaeronTombAssetPromise;
   return lordaeronTombAssetPromise = loadGameModel(`${import.meta.env.BASE_URL}models/lordaeron-cemetery-tomb.glb?v=20260906-3`);
@@ -11657,15 +11769,28 @@ function configureCameraProjectionForLayout(): CameraViewportCenter {
 
 function sizeArenaFloor(width: number, height: number) {
   // Keep the support surface below the recessed Trench tiles instead of hiding them.
-  floor.position.y = visualArena().id === 'trench' ? -0.33 - TRENCH_TILE_DEPTH : -0.33;
-  if (visualArena().id === 'lordaeron' || visualArena().id === 'trench') {
+  const arena = visualArena().id;
+  floor.visible = arena !== 'pipe';
+  if (pipeWater) pipeWater.group.visible = arena === 'pipe';
+  if (pipeSand) pipeSand.visible = arena === 'pipe';
+  if (arena === 'pipe') {
+    if (!pipeSand) {
+      pipeWater = createPipeWater();
+      scene.add(pipeWater.group);
+      pipeSand = createPipeSand(width, height, pipePerimeterScale(width, height) * 1.90, renderer.capabilities.getMaxAnisotropy(), hologramShaderTime);
+      scene.add(pipeSand);
+    }
+    return;
+  }
+  floor.position.y = arena === 'trench' ? -0.33 - TRENCH_TILE_DEPTH : -0.33;
+  if (arena === 'lordaeron' || arena === 'trench') {
     textureNagrandPlatform(floor, false, renderer.capabilities.getMaxAnisotropy());
     if (floor.userData.geometryKind !== 'rectangle') {
       floor.geometry.dispose();
       floor.geometry = new THREE.BoxGeometry(1, 0.42, 1);
       floor.userData.geometryKind = 'rectangle';
     }
-    if (visualArena().id === 'trench') {
+    if (arena === 'trench') {
       // Support the cut perimeter at its wall bases, with the outer plants
       // extending beyond the platform. Keep the playable tiles unchanged.
       const span = trenchPerimeterScale(width, height) * 1.62;
@@ -11698,8 +11823,8 @@ function fitCameraToArena(width: number, height: number, force = false) {
   const spanZ = Math.max(1, height - 1) * 1.92;
   sizeArenaFloor(width, height);
 
-  // Start every arena slightly off-axis and low for a three-quarter view.
-  const viewingDirection = new THREE.Vector3(0.5, 1.05, 1).normalize();
+  // The tighter Pipe walls need a higher angle to expose the outer tile edges.
+  const viewingDirection = new THREE.Vector3(0.5, visualArena().id === 'pipe' ? 2.25 : 1.05, 1).normalize();
   const center = boardCenterWorld(width, height);
   const viewportCenter = configureCameraProjectionForLayout();
   const landscapeFraming = visualArena().id === 'nagrand' ? NAGRAND_LANDSCAPE_SCALE : 1;
@@ -11911,11 +12036,18 @@ function showHandCardPreview(source: HTMLElement, pointer: PointerEvent) {
   positionCardPreview(pointer);
 }
 
+function removeArenaObjectVisual(group: THREE.Group) {
+  if (group.userData.objectKind === 'lens') disposeLens(group);
+  const fragments = group.getObjectByName('CrateFragments');
+  if (fragments instanceof THREE.Group) disposeTemporaryCharacterBody(fragments);
+  scene.remove(group);
+}
+
 function prepareObjectDestructionPieces(group: THREE.Group): ObjectDestructionPiece[] | undefined {
   const kind = group.userData.objectKind as string | undefined;
   if (kind !== 'wooden-box' && kind !== 'orkk-shield' && kind !== 'lens') return undefined;
   group.userData.destroying = true;
-  group.children.forEach((child) => { child.visible = false; });
+  const intactChildren = [...group.children];
   const pieces: ObjectDestructionPiece[] = [];
   const addPiece = (mesh: THREE.Mesh, position: THREE.Vector3, velocity: THREE.Vector3, angularVelocity: THREE.Vector3) => {
     mesh.name = 'ObjectDestructionPiece';
@@ -11926,20 +12058,27 @@ function prepareObjectDestructionPieces(group: THREE.Group): ObjectDestructionPi
     pieces.push({ mesh, origin: position.clone(), rotation: mesh.rotation.clone(), velocity, angularVelocity, baseOpacity: material.opacity });
   };
   if (kind === 'wooden-box') {
-    const woodColors = [0x9a6034, 0x75411f, 0x4d2b18];
-    for (let index = 0; index < 7; index++) {
-      const side = index % 2 === 0 ? -1 : 1;
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(index < 2 ? 1.02 : 0.64, 0.13, index < 2 ? 0.3 : 0.22),
-        fadingDestructionMaterial(woodColors[index % woodColors.length], 0.9),
-      );
-      mesh.rotation.set((index % 3 - 1) * 0.18, index * 0.74, index % 2 ? 0.45 : -0.38);
-      addPiece(
-        mesh,
-        new THREE.Vector3((index % 3 - 1) * 0.28, 0.3 + (index % 4) * 0.22, side * (0.12 + (index % 3) * 0.12)),
-        new THREE.Vector3(side * (0.45 + index * 0.06), 0.35 + (index % 3) * 0.18, (index % 3 - 1) * 0.55),
-        new THREE.Vector3(2.1 + index * 0.22, side * (1.5 + index * 0.17), side * 2.4),
-      );
+    const model = group.getObjectByName('ArenaCrateImportedModel') ?? group.getObjectByName('WoodenBoxProceduralFallback');
+    if (model) {
+      const debris = new THREE.Group();
+      debris.name = 'CrateFragments';
+      group.add(debris);
+      for (const mesh of fractureCrate(group, model)) {
+        const origin = mesh.position.clone();
+        const angle = Math.atan2(origin.z, origin.x) + THREE.MathUtils.randFloatSpread(.48);
+        const speed = THREE.MathUtils.randFloat(.65, 1.45);
+        const velocity = new THREE.Vector3(Math.cos(angle) * speed, .4 + origin.y * .55, Math.sin(angle) * speed);
+        const angularVelocity = new THREE.Vector3(Math.sin(angle) * 2.8, THREE.MathUtils.randFloatSpread(3), -Math.cos(angle) * 2.8);
+        const landed = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(angularVelocity.x, angularVelocity.y, angularVelocity.z));
+        const vertices = mesh.geometry.getAttribute('position');
+        const vertex = new THREE.Vector3();
+        let landingHeight = -Infinity;
+        for (let i = 0; i < vertices.count; i++) {
+          landingHeight = Math.max(landingHeight, -vertex.fromBufferAttribute(vertices, i).applyMatrix4(landed).y);
+        }
+        debris.add(mesh);
+        pieces.push({ mesh, origin, rotation: mesh.rotation.clone(), velocity, angularVelocity, landingHeight, baseOpacity: mesh.material.opacity });
+      }
     }
   } else if (kind === 'lens') {
     for (let index = 0; index < 8; index++) {
@@ -11968,6 +12107,8 @@ function prepareObjectDestructionPieces(group: THREE.Group): ObjectDestructionPi
       );
     }
   }
+  if (!pieces.length) return undefined;
+  intactChildren.forEach(child => { child.visible = false; });
   return pieces;
 }
 
@@ -12255,7 +12396,7 @@ function syncBoard() {
       const lichIcon = group.getObjectByName('WrecknaTombLichIcon');
       if (lichIcon) lichIcon.visible = false;
     }
-    if (!currentObjectIds.has(id) && !animatedRemovalIds.has(id)) { if (group.userData.objectKind === 'lens') disposeLens(group); scene.remove(group); if (group.userData.objectKind === 'spirit-guardian') disposeSpiritGuardianVisuals(group); objectGroups.delete(id); lastObjectVisualCells.delete(id); objectMovementAnimations.delete(id); }
+    if (!currentObjectIds.has(id) && !animatedRemovalIds.has(id)) { removeArenaObjectVisual(group); if (group.userData.objectKind === 'spirit-guardian') disposeSpiritGuardianVisuals(group); objectGroups.delete(id); lastObjectVisualCells.delete(id); objectMovementAnimations.delete(id); }
   });
   gameState.objects.forEach((object) => {
     if (pendingPocketLens.has(object.id)) return;
@@ -12472,7 +12613,7 @@ function syncBoard() {
           ? obiWanAttackFacingRotation(attacker, dx, dz, obiWanClip)
           : characterFacingRotation(attacker, dx, dz);
       }
-      playBoxAttack(event.attackAnimationPlayerId, undefined, event.attackCardId, logicalFrom, event.attackerWasInSpiritForm);
+      playBoxAttack(event.attackAnimationPlayerId, undefined, event.attackCardId, logicalFrom, event.attackerWasInSpiritForm, event.attackLensWaypoints);
       return;
     }
     const isOrkkRecall = (event.id.includes('-arm-da-wiz-') || event.id.includes('-arcane-shield-') || event.id.includes('-shield-bash-') || event.id.includes('-mana-baryer-')) && Boolean(event.removeOnComplete && event.equipPlayerId);
@@ -12533,9 +12674,10 @@ function syncBoard() {
           animation.startedAt = performance.now();
           animation.delay = 0;
         }
-      }, event.attackCardId, logicalFrom, event.attackerWasInSpiritForm);
+      }, event.attackCardId, logicalFrom, event.attackerWasInSpiritForm, event.attackLensWaypoints);
     }
-    const duration = event.id.includes('-spectre-relocate-') ? SPECTRE_RELOCATE_SWAP_MS : shieldThrow ? 110 + travelSquares * 72 : isOrkkRecall ? 210 + travelSquares * 115 : event.destroy ? 900 : event.parachute ? 2600 : 440 + (event.path?.length ?? travelSquares) * 190;
+    const destructionMs = group.userData.objectKind === 'wooden-box' && !event.shadowDissolve ? 1800 : 900;
+    const duration = event.id.includes('-spectre-relocate-') ? SPECTRE_RELOCATE_SWAP_MS : shieldThrow ? 110 + travelSquares * 72 : isOrkkRecall ? 210 + travelSquares * 115 : event.destroy ? destructionMs : event.parachute ? 2600 : 440 + (event.path?.length ?? travelSquares) * 190;
     const impactDamage = pendingDamageVisuals.get(event.id);
     pendingDamageVisuals.delete(event.id);
     const visualPath = event.path?.map((cell) => {
@@ -12949,11 +13091,11 @@ function spectreAttackOriginForTarget(attacker: GameState['players'][PlayerId], 
   return candidates.find(({ position, range }) => distance(position, target) <= range && (attackCardId !== 'dragon-claws' || distance(position, target) === 1) && hasLineOfSight(gameState, position, target) && canAttackTargetSquare(gameState, position, target))?.origin ?? null;
 }
 
-function selectedAttackCanReach(attacker: GameState['players'][PlayerId], selectedCard: GameState['players'][PlayerId]['hand'][number] | null | undefined, target: Cell): boolean {
+function selectedAttackCanReach(attacker: GameState['players'][PlayerId], selectedCard: GameState['players'][PlayerId]['hand'][number] | null | undefined, target: Cell, object?: BoardObject): boolean {
   if (attacker.character === 'spectre') return Boolean(spectreAttackOriginForTarget(attacker, target, selectedCard?.cardId));
   if (!selectedCard) return false;
   return directAttackReaches(gameState, attacker, selectedCard.cardId, target)
-    || fallbackAttackLenses(gameState, attacker, selectedCard.cardId, target).length > 0;
+    || attackLensesForTarget(gameState, attacker, selectedCard.cardId, target, object?.kind === 'spectre-replica' ? undefined : object).length > 0;
 }
 
 const fyrePointsLabel = document.createElement('div');
@@ -13063,21 +13205,26 @@ function updateFyrebanksPreview() {
   else if (cell && (gameState.phase === 'active' || gameState.lensSelection)) {
     const enemy = Object.values(gameState.players).find(body => body.id !== player.id && body.hp > 0 && !body.wrecknaInsideTombId && cellLabel(body.position) === cellLabel(cell));
     const object = gameState.objects.find(entry => cellLabel(entry.position) === cellLabel(cell));
+    const objectTarget = !enemy && object?.kind !== 'spectre-replica' ? object : undefined;
     const lensBody = lens && lensAttackTargets(gameState).find(body => cellLabel(body.position) === cellLabel(cell));
-    if (lens && lensBody && lensBody.kind !== 'lens') target = { cell, ownerId: lensBody.ownerId, fp: lensAttackFyrePoints(gameState, player, entryLens?.position ?? lens.position, cell, lens.position) };
-    else if (!lens && (enemy || object && !isFixedWallObject(object) && !(object.kind === 'spectre-replica' && object.ownerId === player.id))) {
+    let relays: BoardObject[] = [];
+    if (lens && lensBody && lensBody.kind !== 'lens') {
+      relays = entryLens ? [entryLens, lens] : [lens];
+      target = { cell, ownerId: lensBody.ownerId, fp: lensAttackFyrePoints(gameState, player, relays[0].position, cell, lens.position) };
+    } else if (!lens && (enemy || (selected && objectTarget && canTargetObjectWithAttack(objectTarget, selected.cardId))
+      || (object?.kind === 'spectre-replica' && object.ownerId !== player.id))) {
       const cards = selected ? [selected] : enemy ? player.hand : [];
-      const attack = cards.find(card => cardDefinition(card).kind === 'attack' && selectedAttackCanReach(player, card, cell));
+      const attack = cards.find(card => cardDefinition(card).kind === 'attack' && selectedAttackCanReach(player, card, cell, objectTarget));
       if (attack) {
-        const relays = fallbackAttackLenses(gameState, player, attack.cardId, cell);
+        relays = attackLensesForTarget(gameState, player, attack.cardId, cell, objectTarget);
         const exit = relays.at(-1);
-        if (exit) {
-          lensPreviewRoute = { kind: 'lens', points: [player.position, ...relays.map(relay => relay.position), cell]
-            .map(position => worldPosition(position).add(new THREE.Vector3(0, .16, 0))) };
-        }
         target = { cell, ownerId: enemy?.id ?? (object?.kind === 'spectre-replica' ? object.ownerId : undefined),
           fp: exit ? lensAttackFyrePoints(gameState, player, relays[0].position, cell, exit.position) : focusLensFyrePoints(gameState, player, cell) };
       }
+    }
+    if (relays.length) {
+      lensPreviewRoute = { kind: 'lens', points: [player.position, ...relays.map(relay => relay.position), cell]
+        .map(position => worldPosition(position).add(new THREE.Vector3(0, .16, 0))) };
     }
     points = target?.fp;
   }
@@ -13085,7 +13232,7 @@ function updateFyrebanksPreview() {
   fyrePointsLabel.hidden = !fyrePointsLabel.textContent;
   const preview = fyrebanksAbsorptionPreview(gameState, player.id, cardId, level, target);
   const charges = preview?.immolateCharges;
-  const showAttackPreview = selected?.cardId === 'arch-beam' ? Boolean(target?.ownerId)
+  const showAttackPreview = selected?.cardId === 'arch-beam' ? Boolean(target)
     : selected?.cardId === 'immolate-improved' && charges !== undefined;
   updateFyreAttackPreview(selected && points !== undefined && showAttackPreview
     ? { instanceId: selected.instanceId, points, charges }
@@ -13233,11 +13380,12 @@ function highlightCells() {
     const shadowBarterCaster = shadowBarter ? gameState.players[shadowBarter.attackerId] : null;
     const shadowBarterTombSquareValid = gameState.phase === 'choosing-shadow-barter-tomb-square' && Boolean(shadowBarterCaster) && !occupiedByPlayer && !occupiedByObject
       && wrecknaPerkTargetInRange(gameState, shadowBarterCaster!, cell);
-    const attackableObject = Boolean(objectOnCell) && (selectedCard?.cardId === 'moonlight' || !isFixedWallObject(objectOnCell!));
+    const attackableObject = objectOnCell && selectedCard && (objectOnCell.kind === 'spectre-replica'
+      ? objectOnCell.ownerId !== activePlayer.id : canTargetObjectWithAttack(objectOnCell, selectedCard.cardId));
     const playerOnCellIsEntombed = Boolean(playerOnCell?.wrecknaInsideTombId && gameState.objects.some((object) => object.id === playerOnCell.wrecknaInsideTombId && object.kind === 'tomb'));
-    const attackTargetReachable = selectedAttackCanReach(activePlayer, selectedCard, cell);
-    const attackTargetValid = selected.kind === 'attack' && gameState.phase === 'active' && ((Boolean(playerOnCell) && playerOnCell!.id !== activePlayer.id && !playerOnCellIsEntombed) || (attackableObject && !(objectOnCell!.kind === 'spectre-replica' && objectOnCell!.ownerId === activePlayer.id)))
-      && attackTargetReachable;
+    const attackTargetValid = selected.kind === 'attack' && gameState.phase === 'active'
+      && ((playerOnCell && playerOnCell.id !== activePlayer.id && !playerOnCellIsEntombed && selectedAttackCanReach(activePlayer, selectedCard, cell))
+        || (attackableObject && selectedAttackCanReach(activePlayer, selectedCard, cell, objectOnCell)));
     const forceTargetValid = gameState.phase === 'choosing-force-throw-target' && Boolean(force) && distance(gameState.players[force!.casterId].position, cell) <= force!.targetRange
       && (movableObjectOnCell || (force!.level >= 3 && Boolean(playerOnCell) && playerOnCell!.id !== force!.casterId && hasLineOfSight(gameState, gameState.players[force!.casterId].position, cell)));
     const pullTargetValid = gameState.phase === 'choosing-force-pull-target' && Boolean(gameState.forcePull) && distance(gameState.players[gameState.forcePull!.casterId].position, cell) <= gameState.forcePull!.targetRange
@@ -13590,9 +13738,9 @@ function updateTargetHighlights(time: number) {
   objectGroups.forEach((group, objectId) => {
     const object = gameState.objects.find((entry) => entry.id === objectId);
     const validLensTarget = Boolean(gameState.lensSelection && canLocalAct(gameState.lensSelection.playerId) && lensTargets.some((body) => body.kind !== 'player' && body.id === objectId));
-    const attackObjectReachable = canTarget && object && selectedAttackCanReach(attacker, selectedAttack, object.position);
-    const validAttackObject = canTarget && Boolean(object) && (selectedAttack?.cardId === 'moonlight' || !isFixedWallObject(object!))
-      && !(object!.kind === 'spectre-replica' && object!.ownerId === attacker.id) && Boolean(attackObjectReachable);
+    const validAttackObject = canTarget && object && selectedAttack && (object.kind === 'spectre-replica'
+      ? object.ownerId !== attacker.id : canTargetObjectWithAttack(object, selectedAttack.cardId))
+      && selectedAttackCanReach(attacker, selectedAttack, object.position, object);
     const validShield = canArmTarget && shieldPreviewRoutes.has(objectId);
     const testPhylacteryCaster = testPhylactery ? gameState.players[testPhylactery.casterId] : null;
     const validTestPhylacteryObject = canTestPhylacteryTarget && Boolean(testPhylacteryCaster) && Boolean(object) && !object!.phylacteryType && !isFixedWallObject(object!) && object!.kind !== 'spirit-guardian' && object!.kind !== 'orkk-shield' && wrecknaPerkTargetInRange(gameState, testPhylacteryCaster!, object!.position);
@@ -13712,7 +13860,14 @@ function onBoardClick(event: MouseEvent) {
   }
   if (gameState.phase === 'choosing-lens-target' && gameState.lensSelection) {
     const target = lensTargetFromHits(hits);
-    if (target && canLocalAct(gameState.lensSelection.playerId)) dispatch({ type: 'lens-target', playerId: gameState.lensSelection.playerId, targetId: target.id, targetKind: target.kind });
+    const { playerId, cardInstanceId } = gameState.lensSelection;
+    if (!target || !canLocalAct(playerId)) return;
+    const attack = () => dispatch({ type: 'lens-target', playerId, targetId: target.id, targetKind: target.kind });
+    if (target.kind === 'object') {
+      const object = gameState.objects.find(entry => entry.id === target.id);
+      const card = gameState.players[playerId].hand.find(entry => entry.instanceId === cardInstanceId);
+      if (object && card) confirmAttackOnObject(event, object, card.cardId, attack);
+    } else attack();
     return;
   }
   if (gameState.lensPerk) {
@@ -13932,11 +14087,16 @@ function onBoardClick(event: MouseEvent) {
       selectedSpectreAttackOrigin = 'replica';
       notify('Attack origin: Replica. Now select an enemy body.');
       renderUI();
-    } else if (occupiedTomb && selectedAttackCanReach(attacker, selectedAttackCard, occupiedTomb.position)) {
+    } else if (occupiedTomb && selectedAttackCanReach(attacker, selectedAttackCard, occupiedTomb.position, occupiedTomb)) {
       if (attacker.character === 'spectre') {
         const origin = spectreAttackOriginForTarget(attacker, occupiedTomb.position);
         if (origin) { selectedSpectreAttackOrigin = origin; dispatch({ type: 'spectre-attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, origin, targetId: occupiedTomb.id, targetKind: 'object' }); }
-      } else dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: occupiedTomb.id, targetKind: 'object' });
+      } else {
+        const attack = () => dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: occupiedTomb.id, targetKind: 'object' });
+        if (selectedAttackCard && attackLensesForTarget(gameState, attacker, selectedAttackCard.cardId, occupiedTomb.position, occupiedTomb).length) {
+          confirmAttackOnObject(event, occupiedTomb, selectedAttackCard.cardId, attack);
+        } else attack();
+      }
     } else if (playerHit && attacker.character === 'spectre' && selectedAttackCanReach(attacker, selectedAttackCard, gameState.players[playerHit].position)) {
       const origin = spectreAttackOriginForTarget(attacker, gameState.players[playerHit].position);
       if (origin) { selectedSpectreAttackOrigin = origin; dispatch({ type: 'spectre-attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, origin, targetId: playerHit, targetKind: 'player' }); }
@@ -13948,13 +14108,8 @@ function onBoardClick(event: MouseEvent) {
     else if (playerHit && selectedAttackCanReach(attacker, selectedAttackCard, gameState.players[playerHit].position)) dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: playerHit, targetKind: 'player' });
     else if (objectHit) {
       const object = hitObject;
-      const moonlightCanTargetWall = selectedAttackCard?.cardId === 'moonlight';
-      const normallyAttackable = Boolean(object && !isFixedWallObject(object));
-      if (object && (normallyAttackable || moonlightCanTargetWall) && selectedAttackCanReach(attacker, selectedAttackCard, object.position)) {
-        const targetsWall = moonlightCanTargetWall && (isFixedWallObject(object) || object.kind === 'orkk-shield');
-        const message = object.kind === 'pipe-button' ? 'The button remains intact and floods or drains a Trench zone. Attack Card effects still resolve.' : targetsWall
-          ? 'Moonlight leaves this Wall Object standing and creates the moonwave behind it.'
-          : 'This destructible Object will be destroyed by the Attack Card.';
+      if (object && selectedAttackCard && canTargetObjectWithAttack(object, selectedAttackCard.cardId)
+        && selectedAttackCanReach(attacker, selectedAttackCard, object.position, object)) {
         const attack = () => {
           if (attacker.character === 'spectre') {
             const origin = spectreAttackOriginForTarget(attacker, object.position);
@@ -13963,7 +14118,7 @@ function onBoardClick(event: MouseEvent) {
           else dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: object.id, targetKind: 'object',
             ...(object.kind === 'lens' ? { destroyLens: true } : {}) });
         };
-        showObjectAttackConfirmation(event, `${object.name} · ${cellLabel(object.position)}`, message, attack);
+        confirmAttackOnObject(event, object, selectedAttackCard.cardId, attack);
       }
     }
   }

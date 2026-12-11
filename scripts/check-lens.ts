@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cellLabel, createHotseatTestState, isStraightAttackLine, lensAttackFyrePoints, lensAttackTargets, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, attackLensesForTarget, cellLabel, createHotseatTestState, directAttackReaches, isStraightAttackLine, lensAttackFyrePoints, lensAttackTargets, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 import { DragonClawsFire } from '../src/dragonClawsFire.ts';
 import { FyrebanksFireBeam } from '../src/fyrebanksFireBeam.ts';
 import { createLens, disposeLens, orientLens } from '../src/lens-model.ts';
@@ -70,7 +70,36 @@ state = setup();
 place(state, 'H7');
 const relay = place(state);
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
-assert.deepEqual(state.objects.find((object) => object.id === relay)?.lensFacing, { x: 2, y: 0 }, 'Direct target fallback uses a later reachable Lens.');
+assert.deepEqual(state.objects.find((object) => object.id === relay)?.lensFacing, { x: 2, y: 0 }, 'Selecting the enemy uses a later reachable Lens.');
+
+state = setup();
+state.players.P2.position = cell('D2');
+assert.equal(step(state, attackEnemy).pendingAttack?.fyrePoints, 1, 'Without a Lens, use direct Range 2.');
+const preferredLens = place(state);
+assert.ok(directAttackReaches(state, state.players.P1, 'arch-beam', state.players.P2.position));
+const magnified = step(state, attackEnemy);
+assert.deepEqual(magnified.pendingAttack, target(select(state)).pendingAttack);
+assert.equal(magnified.pendingAttack?.lensAttack?.lensId, preferredLens);
+assert.equal(magnified.pendingAttack?.fyrePoints, 3, 'Prefer a Lens even when a direct attack is available.');
+
+state.players.P2.character = 'spectre';
+state.players.P2.position = cell('H7');
+state.objects.push({ id: 'nearby-replica', name: "Spectre's Replica", kind: 'spectre-replica', ownerId: 'P2', hp: 999, maxHp: 999, position: cell('D2') });
+assert.ok(directAttackReaches(state, state.players.P1, 'arch-beam', cell('D2')));
+assert.equal(step(state, { ...attackEnemy, type: 'spectre-attack', origin: 'spectre', targetKind: 'replica', targetId: 'nearby-replica' })
+  .pendingAttack?.lensAttack?.lensId, preferredLens, 'Prefer a Lens against a directly reachable enemy replica.');
+
+state = setup('immolate-improved');
+state.players.P1.position = cell('D4');
+state.players.P2.position = cell('A4');
+state.elevations.D4 = 1;
+const offAxisLens = place(state, 'C5');
+const alignedLens = place(state, 'C4');
+assert.deepEqual(attackLensesForTarget(state, state.players.P1, 'immolate-improved', state.players.P2.position).map(lens => lens.id), [alignedLens],
+  'The route preview prefers the aligned exit even when the off-axis Lens was summoned first.');
+assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack?.lensId, alignedLens, 'Combat uses the same Lens as the preview.');
+state.objects = state.objects.filter(object => object.id !== alignedLens);
+assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack?.lensId, offAxisLens, 'An off-axis exit remains legal when the aligned route is unavailable.');
 
 // Latest user correction: only maximum Range exactly 3 + adjacent Lens grants 2 FP at Range 2.
 for (let range = 1; range <= 5; range++) for (let lensDistance = 1; lensDistance <= Math.min(range, 4); lensDistance++) {
@@ -212,8 +241,71 @@ place(state, 'C3');
 assert.ok(summonLens(state, 'P2', cell('C5')));
 assert.equal(applyCommand(state, attackEnemy).ok, false, 'An enemy Lens cannot be used as the second relay.');
 state = select(state);
-assert.deepEqual(lensAttackTargets(state), []);
+assert.deepEqual(lensAttackTargets(state).map(({ id, kind }) => ({ id, kind })), [{ id: state.objects[1].id, kind: 'object' }]);
 assert.equal(applyCommand(state, { type: 'lens-target', playerId: 'P1', targetId: state.objects[1].id, targetKind: 'lens' }).ok, false);
+
+const attackBox = { ...attackEnemy, targetId: 'lens-target-box', targetKind: 'object' } as const;
+const selectBox = { ...selectEnemyThroughLens, targetId: attackBox.targetId, targetKind: 'object' } as const;
+for (const secondLens of [false, true]) {
+  const board = setup();
+  board.players.P2.position = cell('H7');
+  const entry = place(board);
+  const exit = secondLens ? place(board, 'E2') : entry;
+  const boxPosition = cell(secondLens ? 'F2' : 'E2');
+  board.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: boxPosition });
+  let aiming = select(board);
+  if (secondLens) aiming = step(aiming, { ...selectBox, targetId: exit, targetKind: 'lens' });
+  assert.ok(lensAttackTargets(aiming).some(({ id, kind }) => id === attackBox.targetId && kind === 'object'));
+  for (const attacked of [step(board, attackBox), step(aiming, selectBox)]) {
+    assert.equal(attacked.phase, 'active');
+    assert.equal(attacked.pendingAttack, null);
+    assert.equal(attacked.players.P1.actionsRemaining, board.players.P1.actionsRemaining - 1);
+    assert.equal(attacked.players.P1.discard.filter(card => card.instanceId === 'attack').length, 1);
+    assert.deepEqual(attacked.players.P1.position, cell('B2'));
+    assert.ok(attacked.objects.every(object => object.kind === 'lens'));
+    assert.deepEqual(attacked.objects.find(object => object.id === exit)?.lensFacing, { x: secondLens ? 1 : 2, y: 0 });
+    assert.deepEqual(attacked.objectPushAnimations.find(event => event.objectId === attackBox.targetId)?.attackLensWaypoints,
+      (secondLens ? ['C2', 'E2'] : ['C2']).map(cell));
+    assert.ok(attacked.log.some(line => line.includes(`through the Lens (+${secondLens ? 3 : 1} FP)`)));
+  }
+}
+
+for (const cardId of ['arch-beam', 'dragon-claws'] as const) {
+  const board = setup(cardId);
+  board.players.P2.position = cell('H7');
+  place(board);
+  const box = { id: attackBox.targetId, name: 'Box', kind: 'wooden-box' as const, hp: 3, maxHp: 3, position: cell('E2') };
+  board.objects.push(box, { id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('D2') });
+  assert.equal(applyCommand(board, attackBox).ok, false);
+  assert.equal(applyCommand(select(board), selectBox).ok, false);
+  board.objects.pop();
+  if (cardId === 'dragon-claws') assert.equal(applyCommand(board, attackBox).ok, false, 'Dragon Claws cannot use a Lens to reach Objects.');
+  else {
+    box.position = cell('D2');
+    assert.equal(step(board, attackBox).objects[0].lensFacing, undefined, 'A direct Object Attack takes precedence.');
+  }
+}
+
+state = setup();
+place(state);
+const tombId = 'lens-target-tomb';
+state.players.P2.character = 'wreckna';
+state.players.P2.wrecknaInsideTombId = tombId;
+state.objects.push({ id: tombId, name: 'Tomb', kind: 'tomb', hp: 1, maxHp: 1, position: state.players.P2.position });
+state = step(select(state), { ...selectBox, targetId: tombId });
+assert.equal(state.objects.some(object => object.id === tombId), false);
+assert.equal(state.players.P2.wrecknaInsideTombId, null);
+
+state = setup('pyrodash');
+state.players.P2.position = cell('H7');
+const dashLens = place(state);
+state.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('E3') });
+state = step(state, attackBox);
+assert.equal(state.phase, 'choosing-pyrodash-direction');
+assert.equal(state.pyrodash?.lens?.lensId, dashLens);
+assert.equal(state.pyrodash?.fp, 1);
+assert.deepEqual(state.pyrodash?.target, cell('C2'));
+assert.deepEqual(state.pyrodash?.lens?.target, cell('E3'));
 
 // Selecting the enemy directly can relay over a raised square between two low squares.
 state = setup(); state.players.P2.position = cell('D2'); state.elevations = { C2: 1 };
@@ -223,8 +315,6 @@ const manualRelay = target(select(state));
 const automaticRelay = step(state, attackEnemy);
 assert.deepEqual(automaticRelay.pendingAttack, manualRelay.pendingAttack);
 assert.equal(automaticRelay.pendingAttack?.fyrePoints, 3);
-state.elevations = {};
-assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack, undefined);
 
 state = setup();
 Object.assign(state, { arenaId: 'trench', elevations: { D3: 1, C3: 1 } });
@@ -282,14 +372,16 @@ state.phase = 'choosing-force-throw-direction'; state.forceThrow = { casterId: '
 state = step(state, { type: 'force-throw-direction', playerId: 'P1', to: cell('E2') });
 assert.deepEqual(state.objects.find((object) => object.id === pushId)?.position, cell('E2'));
 
-// Production board handler dispatches the selected second body, with no popup.
+// The board handler dispatches a character attack immediately and confirms an Object Attack.
 state = select((() => { const value = setup(); place(value); return value; })());
+state.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('D3') });
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const handler = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'onBoardClick')!;
 const targetPicker = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'lensTargetFromHits')!;
 const commands: GameCommand[] = [];
-let hits: { object: { userData: { playerId?: string; cell?: ReturnType<typeof cell> } } }[] = [
+let confirmObject: (() => void) | undefined;
+let hits: { object: { userData: { playerId?: string; objectId?: string; cell?: ReturnType<typeof cell> } } }[] = [
   { object: { userData: { playerId: 'P1' } } },
   { object: { userData: { cell: state.players.P2.position } } },
 ];
@@ -300,6 +392,10 @@ const click = runInNewContext(ts.transpileModule([targetPicker, handler].map(nod
   hitUserData: (hit: any, name: string) => hit.object.userData[name], lensAttackTargets, cellLabel,
   selection: { getSnapshot: () => ({ context: { selection: { kind: 'none' } } }) }, canLocalAct: () => true,
   dispatch: (command: GameCommand) => commands.push(command),
+  confirmAttackOnObject: (_event: unknown, object: { id: string }, _card: string, confirm: () => void) => {
+    assert.equal(object.id, attackBox.targetId);
+    confirmObject = confirm;
+  },
 });
 click({ button: 0 }); assert.equal(commands[0].type, 'lens-target'); assert.equal((commands[0] as any).targetId, 'P2');
 hits = [
@@ -307,6 +403,12 @@ hits = [
   { object: { userData: { playerId: 'P2' } } },
 ];
 click({ button: 0 }); assert.deepEqual({ ...commands[1] }, { ...commands[0] });
+hits = [{ object: { userData: { objectId: attackBox.targetId } } }];
+click({ button: 0 });
+assert.equal(commands.length, 2);
+assert.ok(confirmObject);
+confirmObject();
+assert.deepEqual({ ...commands[2] }, selectBox);
 
 const model = createLens(); const bounds = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
 for (const direction of [{ x: 2, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 1, y: 2 }, { x: -2, y: -1 }]) {

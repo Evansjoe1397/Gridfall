@@ -9,8 +9,8 @@ import { updateFlameWardVisuals, disposeFlameWardVisuals } from '../src/flame-wa
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
-function setup(stack = true, count: 2 | 3 = 2): GameState {
-  const state = createHotseatTestState(stack, 'fyrebanks', count, 'shinobi');
+function setup(stack = true, count: 2 | 3 = 2, opponent: 'shinobi' | 'wreckna' = 'shinobi'): GameState {
+  const state = createHotseatTestState(stack, 'fyrebanks', count, opponent);
   Object.assign(state, { phase: 'active', activePlayerId: 'P1', objects: [], elevations: {} });
   for (const player of Object.values(state.players)) {
     player.hand = []; player.deck = []; player.discard = []; player.spellEcho = [null, null, null];
@@ -119,6 +119,33 @@ state = step(state, move('E2')); assert.equal(burning(state), 0, 'Elevated sight
 state = enemyTurn(use(setup(), 2)); state.players.P1.position = cell('D2'); state.players.P2.position = cell('H2');
 state = step(state, move('A2')); assert.equal(shots(state).length, 1);
 assert.notDeepEqual(shots(state)[0].to, state.players.P2.position); assert.equal(burning(state), 1);
+
+for (const level of [1, 2] as const) {
+  const inside = enemyTurn(use(setup(true, 2, 'wreckna'), level));
+  inside.players.P2.position = cell('D3');
+  inside.objects.push({ id: 'tomb', kind: 'tomb', name: 'Tomb', hp: 3, maxHp: 3, position: cell('D3') });
+  inside.players.P2.wrecknaInsideTombId = 'tomb';
+  const hp = inside.players.P2.hp;
+
+  const exited = step(inside, move('D2'));
+  assert.equal(exited.players.P2.wrecknaInsideTombId, null);
+  assert.equal(burning(exited), 1, 'Flame Ward applies Burning on the Square where Wreckna exits his Tomb.');
+  assert.equal(exited.players.P2.hp, hp - Number(level === 2));
+  assert.deepEqual(shots(exited).map((shot) => shot.to), [cell('D2')]);
+
+  const cancelled = step(exited, { type: 'cancel-movement', playerId: 'P2' });
+  assert.equal(cancelled.players.P2.wrecknaInsideTombId, 'tomb');
+  assert.equal(burning(cancelled), 0);
+  assert.equal(cancelled.players.P2.hp, hp);
+  assert.equal(cancelled.players.P1.flameWard?.triggered, false);
+
+  inside.objects.push({ id: 'adjacent-tomb', kind: 'tomb', name: 'Tomb', hp: 3, maxHp: 3, position: cell('D2') });
+  const transferred = step(inside, move('D2'));
+  assert.equal(transferred.players.P2.wrecknaInsideTombId, 'adjacent-tomb');
+  assert.equal(burning(transferred), 0, 'Wreckna keeps Tomb protection during a direct transfer.');
+  assert.equal(transferred.players.P2.hp, hp);
+  assert.deepEqual(shots(transferred).map((shot) => shot.to), [cell('D2')]);
+}
 
 // Forced movement on Fyrebanks' own turn is eligible without the Level 3 Range bonus.
 state = use(setup(), 3); state.phase = 'choosing-force-pull-target';

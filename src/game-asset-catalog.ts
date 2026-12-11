@@ -4,11 +4,12 @@ export const GAME_MODEL_PATHS = [
   'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03', 'excalibur',
   'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'lightbringer',
   'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon',
-  'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized',
+  'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized', 'pipe-column', 'pipe-perimeter',
   'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter',
 ].map(name => `models/${name}.glb`);
 
 export const GAME_TEXTURE_PATHS = [
+  'textures/pipe/wall-pavers.webp', 'textures/pipe/sand.webp',
   ...Array.from({ length: 6 }, (_, i) => `textures/lordaeron/base-${i + 1}.png`),
   ...Array.from({ length: 4 }, (_, i) => `textures/trench/base-${i + 1}.png`),
   ...['C4', 'C5', 'D4', 'D5', 'E4', 'E5', 'F4', 'F5'].map(name => `textures/trench/${name}.png`),
@@ -35,7 +36,7 @@ const arenaModels: Record<string, string[]> = {
   nagrand: ['arena-crate-square', 'arena-wooden-pillar', 'nagrand-outer-ring'],
   trench: ['arena-crate-square', 'trench-column-1', 'trench-column-2', 'trench-perimeter'],
   lordaeron: ['arena-crate-square', 'arena-lordaeron-pillar', 'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb'],
-  pipe: ['arena-crate-square', 'arena-wooden-pillar'],
+  pipe: ['arena-crate-square', 'pipe-column', 'pipe-perimeter'],
 };
 
 /** No arena or unrelated character assets are needed to open the menu/archive. */

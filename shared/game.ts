@@ -49,7 +49,7 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('end-dance'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('ack-combat'), playerId: PlayerIdSchema, combatExpiresAt: z.number().optional() }),
   z.object({ type: z.literal('pyrodash-direction'), playerId: PlayerIdSchema, dx: z.number().int().min(-1).max(1), dy: z.number().int().min(-1).max(1) }),
-  z.object({ type: z.literal('lens-target'), playerId: PlayerIdSchema, targetId: z.string(), targetKind: z.enum(['player', 'replica', 'lens']).default('player') }),
+  z.object({ type: z.literal('lens-target'), playerId: PlayerIdSchema, targetId: z.string(), targetKind: z.enum(['player', 'replica', 'lens', 'object']).default('player') }),
   z.object({ type: z.literal('lens-destroy'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('force-throw-target'), playerId: PlayerIdSchema, targetKind: z.enum(['player', 'object']), targetId: z.string() }),
   z.object({ type: z.literal('lens-square'), playerId: PlayerIdSchema, to: CellSchema }),
@@ -444,7 +444,7 @@ export type PendingAttack = { breezyNegatesDamage?: boolean; counterflameBefore?
 type PendingAttackWithCalmness = PendingAttack & { calmnessNegatesDamage?: boolean };
 export type PhylacteryType = 'might' | 'wisdom' | 'ritual';
 export type BoardObject = { id: string; name: string; hp: number; maxHp: number; position: Cell; lensFacing?: Cell; kind?: 'wooden-box' | 'lens' | 'orkk-shield' | 'wall-pillar' | 'spirit-guardian' | 'spectre-replica' | 'tomb' | 'pipe-button'; ownerId?: PlayerId; guardianLevel?: number; heavy?: boolean; phylacteryType?: PhylacteryType; phylacteryOwnerId?: PlayerId; spectreOnBoxId?: string | null; respawnEligible?: boolean };
-export type ObjectPushAnimation = { sweetPotato?: { playerId: PlayerId; choice: 'heal' | 'cleanse' }; swiftness?: { spirit: boolean; targetId: PlayerId; annulledMovement: number }; thorns?: { spirit: boolean; source: Cell }; id: string; objectId: string; from: Cell; to: Cell; dx: number; dy: number; collided: boolean; path?: Cell[]; afterBarrierAnimationId?: string; arcaneBarrier?: { defenderPosition: Cell; targetPlayerId?: PlayerId; targetObjectId?: string; waitForAttackEffectIds: string[] }; collisionAt?: Cell; collisionTargetKind?: 'player' | 'object'; collisionTargetId?: string; removeOnComplete?: boolean; destroy?: boolean; shadowDissolve?: boolean; attackAnimationPlayerId?: PlayerId; attackCardId?: CardTypeId; attackerWasInSpiritForm?: boolean; waitForAnimationId?: string; triggerAnimationId?: string; triggerRouteProgress?: number; equipPlayerId?: PlayerId; teleport?: boolean; instantSwap?: boolean; fastSwap?: boolean; parachute?: boolean; damage?: { playerId: PlayerId; amount: number; collision: boolean; fatal?: boolean; effect?: boolean; presentationTiming?: 'flurry' | 'mana-barrage-combat' | 'mana-barrage-bonus'; triggerAnimationId?: string; triggerRouteProgress?: number }; healing?: { playerId: PlayerId; amount: number }; statEffect?: { playerId: PlayerId; amount: number; stat: 'MOV' | 'ATT' | 'DEF' }; callout?: { playerId: PlayerId; text: 'Slide' | 'Fall' }; objectCallout?: { text: string } };
+export type ObjectPushAnimation = { sweetPotato?: { playerId: PlayerId; choice: 'heal' | 'cleanse' }; swiftness?: { spirit: boolean; targetId: PlayerId; annulledMovement: number }; thorns?: { spirit: boolean; source: Cell }; id: string; objectId: string; from: Cell; to: Cell; dx: number; dy: number; collided: boolean; path?: Cell[]; afterBarrierAnimationId?: string; arcaneBarrier?: { defenderPosition: Cell; targetPlayerId?: PlayerId; targetObjectId?: string; waitForAttackEffectIds: string[] }; collisionAt?: Cell; collisionTargetKind?: 'player' | 'object'; collisionTargetId?: string; removeOnComplete?: boolean; destroy?: boolean; shadowDissolve?: boolean; attackAnimationPlayerId?: PlayerId; attackCardId?: CardTypeId; attackLensWaypoints?: Cell[]; attackerWasInSpiritForm?: boolean; waitForAnimationId?: string; triggerAnimationId?: string; triggerRouteProgress?: number; equipPlayerId?: PlayerId; teleport?: boolean; instantSwap?: boolean; fastSwap?: boolean; parachute?: boolean; damage?: { playerId: PlayerId; amount: number; collision: boolean; fatal?: boolean; effect?: boolean; presentationTiming?: 'flurry' | 'mana-barrage-combat' | 'mana-barrage-bonus'; triggerAnimationId?: string; triggerRouteProgress?: number }; healing?: { playerId: PlayerId; amount: number }; statEffect?: { playerId: PlayerId; amount: number; stat: 'MOV' | 'ATT' | 'DEF' }; callout?: { playerId: PlayerId; text: 'Slide' | 'Fall' }; objectCallout?: { text: string } };
 export type BlessingAnimationSource = 'attack' | 'block' | 'perk';
 export type BlessingAnimation = { id: string; playerId: PlayerId; cardId: CardTypeId; cardInstanceId: string; source: BlessingAnimationSource; playAttackFirst: boolean; revealStoicShell: boolean };
 export type SpellProjectile = { flameWardLevel?: number; afterProjectileId?: string; id: string; casterId: PlayerId; targetId: string; from: Cell; to: Cell; path: Cell[]; count: number; damage: number; style?: 'fireball' | 'firebolt' | 'absorb-flames' | 'pyro-discharge' | 'flame-ward' | 'flame-ward-cast' | 'evocation-cast' | 'ray-of-fire' | 'pocket-lens' | 'missile' | 'lightning' | 'boomerang' | 'holy-fire' | 'repent-fire' | 'cleanse-immolate' | 'burning-ignite' | 'burning-extinguish' | 'moonwave' | 'mind-blast' };
@@ -2396,7 +2396,7 @@ function activateLightTheSaber(state: GameState, attacker: PlayerState) {
   state.log.unshift(`Light the Saber activated Lightsaber status for ${attacker.name}.`);
 }
 
-export type ObjectLightbringerState = GameState & { objectLightbringer?: { playerId: PlayerId; cardInstanceId: string; objectId: string; origin: Cell; range: number } | null };
+export type ObjectLightbringerState = GameState & { objectLightbringer?: { playerId: PlayerId; cardInstanceId: string; objectId: string; origin: Cell; range: number; lensAttack?: LensAttackRoute } | null };
 
 export type LensWaypoint = { lensId: string; position: Cell };
 export type LensAttackRoute = { entry?: LensWaypoint; lensId: string; position: Cell; target: Cell; fyrePoints: number; origin: Cell; exitDirection?: Cell };
@@ -2656,15 +2656,23 @@ function lensCanRelay(state: GameState, from: BoardObject, to: BoardObject): boo
     && isStraightAttackLine(from.position, to.position) && lensReaches(state, from, to.position);
 }
 
-export function fallbackAttackLenses(state: GameState, player: PlayerState, cardId: CardTypeId, target: Cell): BoardObject[] {
-  if (player.character !== 'fyrebanks' || !enemyBodyAt(state, player.id, target)
-    || directAttackReaches(state, player, cardId, target)) return [];
-  const entries = state.objects.filter(lens => attackCanUseLens(player, cardId, lens) && isStraightAttackLine(player.position, lens.position)
+export function canTargetObjectWithAttack(object: BoardObject, cardId: CardTypeId): boolean {
+  return cardId === 'moonlight' || (!isFixedWallObject(object)
+    && (!isWallObject(object) || object.kind === 'spirit-guardian' || object.kind === 'tomb' || object.kind === 'orkk-shield'));
+}
+
+export function attackLensesForTarget(state: GameState, player: PlayerState, cardId: CardTypeId, target: Cell, object?: BoardObject): BoardObject[] {
+  if (player.character !== 'fyrebanks' || cardId === 'dragon-claws') return [];
+  if (object) {
+    if (!canTargetObjectWithAttack(object, cardId) || directAttackReaches(state, player, cardId, target)) return [];
+  } else if (!enemyBodyAt(state, player.id, target)) return [];
+  const entries = state.objects.filter(lens => lens.id !== object?.id && attackCanUseLens(player, cardId, lens) && isStraightAttackLine(player.position, lens.position)
     && directAttackReaches(state, player, cardId, lens.position));
-  const single = entries.find(lens => lensReaches(state, lens, target));
+  const singleRoutes = entries.filter(lens => lensReaches(state, lens, target));
+  const single = singleRoutes.find(lens => isStraightAttackLine(lens.position, target)) ?? singleRoutes[0];
   if (single) return [single];
   for (const entry of entries) {
-    const exit = state.objects.find(next => lensCanRelay(state, entry, next) && lensReaches(state, next, target));
+    const exit = state.objects.find(next => next.id !== object?.id && lensCanRelay(state, entry, next) && lensReaches(state, next, target));
     if (exit) return [entry, exit];
   }
   return [];
@@ -2679,7 +2687,7 @@ function beginLensAttack(state: GameState, player: PlayerState, instance: CardIn
   return ok(state);
 }
 
-export function lensAttackTargets(state: GameState): (CharacterBody | { kind: 'lens'; id: string; position: Cell; ownerId?: PlayerId })[] {
+export function lensAttackTargets(state: GameState): (CharacterBody | { kind: 'lens' | 'object'; id: string; position: Cell; ownerId?: PlayerId })[] {
   const selection = state.lensSelection;
   if (!selection || state.phase !== 'choosing-lens-target') return [];
   const lens = state.objects.find((object) => object.id === selection.lensId && object.kind === 'lens');
@@ -2693,7 +2701,11 @@ export function lensAttackTargets(state: GameState): (CharacterBody | { kind: 'l
   const enemies = enemyBodies(state, selection.playerId).filter(body => lensReaches(state, lens, body.position));
   const relays = selection.entryId ? [] : state.objects.filter(next => lensCanRelay(state, lens, next))
     .map(next => ({ kind: 'lens' as const, id: next.id, position: next.position }));
-  return [...enemies, ...relays];
+  const objects = state.objects.filter(object => object.id !== selection.entryId && object.kind !== 'spectre-replica'
+    && canTargetObjectWithAttack(object, card.cardId) && lensReaches(state, lens, object.position)
+    && !relays.some(relay => relay.id === object.id))
+    .map(object => ({ kind: 'object' as const, id: object.id, position: object.position }));
+  return [...enemies, ...relays, ...objects];
 }
 
 export function lensAttackFyrePoints(state: GameState, player: PlayerState, lens: Cell, target: Cell, exit: Cell = lens): number {
@@ -2703,12 +2715,19 @@ export function lensAttackFyrePoints(state: GameState, player: PlayerState, lens
   return distance(player.position, lens) === 1 && effectiveAttackRange(state, player) === 3 ? 2 : 1;
 }
 
-function resolveLensTarget(state: GameState, playerId: PlayerId, targetId: string, targetKind: 'player' | 'replica' | 'lens'): CommandResult {
+function faceAttackLenses(state: GameState, route: LensAttackRoute): void {
+  const lens = state.objects.find(object => object.id === route.lensId);
+  const entry = route.entry && state.objects.find(object => object.id === route.entry?.lensId);
+  if (entry) entry.lensFacing = { x: route.position.x - entry.position.x, y: route.position.y - entry.position.y };
+  if (lens) lens.lensFacing = { x: route.target.x - lens.position.x, y: route.target.y - lens.position.y };
+}
+
+function resolveLensTarget(state: GameState, playerId: PlayerId, targetId: string, targetKind: 'player' | 'replica' | 'lens' | 'object'): CommandResult {
   const selection = state.lensSelection;
   if (!selection || selection.playerId !== playerId || state.phase !== 'choosing-lens-target') return fail(state, 'This Player is not choosing a Lens target.');
   const target = lensAttackTargets(state).find((body) => body.id === targetId && body.kind === targetKind);
   const lens = state.objects.find((object) => object.id === selection.lensId && object.kind === 'lens');
-  if (!lens || !target) return fail(state, 'Choose a visible enemy within Range 2 of the Lens.');
+  if (!lens || !target) return fail(state, 'Choose a visible enemy or attackable Object within Range 2 of the Lens.');
   if (targetKind === 'lens') {
     selection.entryId = lens.id;
     selection.lensId = target.id;
@@ -2736,16 +2755,16 @@ function cancelLensAttack(state: GameState, playerId: PlayerId): CommandResult {
   return ok(restored);
 }
 
-function resolveObjectAttack(state: GameState, player: PlayerState, instance: CardInstance, objectId: string, attackOrigin: Cell = player.position, attackRange = effectiveAttackRange(state, player), lightbringerSwap?: boolean): CommandResult {
+function resolveObjectAttack(state: GameState, player: PlayerState, instance: CardInstance, objectId: string, attackOrigin: Cell = player.position, attackRange = effectiveAttackRange(state, player), lightbringerSwap?: boolean, lensAttack?: LensAttackRoute): CommandResult {
   if (player.wrecknaInsideTombId && state.objects.some((entry) => entry.id === player.wrecknaInsideTombId && entry.kind === 'tomb')) return fail(state, 'Wreckna cannot use Attack Cards while inside a Tomb.');
   const object = state.objects.find((entry) => entry.id === objectId);
   const card = cardDefinition(instance);
   const attackerWasInSpiritForm = player.character === 'john-christ' && player.spiritForm;
-  if (!object || (card.id !== 'moonlight' && (isFixedWallObject(object) || (isWallObject(object) && object.kind !== 'spirit-guardian' && object.kind !== 'tomb' && object.kind !== 'orkk-shield')))) return fail(state, 'Only destructible Objects and Spirit Guardians can be attacked unless Moonlight targets the fixed Object.');
+  if (!object || !canTargetObjectWithAttack(object, card.id)) return fail(state, 'Only destructible Objects and Spirit Guardians can be attacked unless Moonlight targets the fixed Object.');
   const objectAnimationStart = state.objectPushAnimations.length;
   let shieldBashRecallAnimationId: string | undefined;
   const shieldEquippedAtStart = player.shieldEquipped;
-  if (card.id === 'excalibur' || card.id === 'dragon-claws' ? !attackCardTargetInRange(state, player, card.id, object.position, attackOrigin) : distance(attackOrigin, object.position) > attackRange) {
+  if (!lensAttack && (card.id === 'excalibur' || card.id === 'dragon-claws') ? !attackCardTargetInRange(state, player, card.id, object.position, attackOrigin) : distance(attackOrigin, object.position) > attackRange) {
     return fail(state, card.id === 'excalibur'
       ? "Object is outside Excalibur's Range 2 or not in a direct line."
       : `Object is outside ${card.name}'s attack range.`);
@@ -2754,14 +2773,14 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   if (!canAttackTargetSquare(state, attackOrigin, object.position)) return fail(state, 'Terrain protection prevents an Attack from this Square.');
   if (player.character === 'merylin' && (!player.merylinSummonActive || player.traitBlocked)) return fail(state, player.traitBlocked ? 'Curse blocks Swordcraft, so Summon cannot enable Merylin\'s Attack Cards.' : 'Merylin requires Summon to use an Attack Card.');
   if (card.id === 'lightbringer' && lightbringerSwap === undefined) {
-    (state as ObjectLightbringerState).objectLightbringer = { playerId: player.id, cardInstanceId: instance.instanceId, objectId, origin: { ...attackOrigin }, range: attackRange };
+    (state as ObjectLightbringerState).objectLightbringer = { playerId: player.id, cardInstanceId: instance.instanceId, objectId, origin: { ...attackOrigin }, range: attackRange, lensAttack };
     state.phase = 'choosing-lightbringer-swap' as GamePhase;
     return ok(state);
   }
   let lightbringerSwapAnimationId: string | undefined;
   if (card.id === 'lightbringer' && lightbringerSwap) {
     if (object.kind === 'pipe-button') return fail(state, 'The fixed Flood Button cannot swap places.');
-    const origin = { ...attackOrigin };
+    const origin = { ...(lensAttack?.origin ?? attackOrigin) };
     const destination = { ...object.position };
     const replica = state.objects.find((entry) => entry.kind === 'spectre-replica' && entry.ownerId === player.id && entry.position.x === origin.x && entry.position.y === origin.y);
     if (replica && (player.position.x !== origin.x || player.position.y !== origin.y)) moveBoardObject(state, replica, destination);
@@ -2791,7 +2810,8 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   const banner = player.hand.find((entry) => entry.cardId === 'banner');
   const attackingReplica = state.objects.find((entry) => entry.kind === 'spectre-replica' && entry.ownerId === player.id && entry.position.x === attackOrigin.x && entry.position.y === attackOrigin.y);
   const attackOnBoxId = attackOrigin.x === player.position.x && attackOrigin.y === player.position.y ? player.spectreOnBoxId : attackingReplica?.spectreOnBoxId;
-  const baseHighGroundBonus = highGroundAttackValueBonus(state, { ...player, position: attackOrigin, spectreOnBoxId: attackOnBoxId }, object.position);
+  const attackBody = lensAttack ? player : { ...player, position: attackOrigin, spectreOnBoxId: attackOnBoxId };
+  const baseHighGroundBonus = highGroundAttackValueBonus(state, attackBody, object.position);
   const highGroundBonus = baseHighGroundBonus * (card.id === 'lightbringer' ? 2 : 1);
   const spectreBonus = player.character === 'spectre' ? (player.spectreAttackBonus ?? 0) + (player.spectreAccumulateActive ?? 0) : 0;
   const fingerOfDeathBonus = card.id === 'finger-of-death' && activeWrecknaPhylactery(state, player.id, 'might') ? 2 : 0;
@@ -2804,9 +2824,14 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   const solitudeBonus = card.id === 'solitude'
     && !Object.values(state.players).some((entry) => entry.id !== player.id && entry.hp > 0 && distance(entry.position, object.position) === 1)
     && !state.objects.some((entry) => entry.id !== object.id && !(entry.kind === 'spectre-replica' && entry.ownerId === player.id) && !shadowTransitObjectIds.has(entry.id) && distance(entry.position, object.position) === 1) ? 2 : 0;
-  const absorptionRange = card.id === 'dragon-claws' || card.id === 'pyrodash' || card.id === 'pocket-lens' ? focusLensFyrePoints(state, player, object.position, attackOrigin) : 0;
+  const fyrePoints = lensAttack?.fyrePoints ?? focusLensFyrePoints(state, player, object.position, attackOrigin);
+  const lensWaypoints = lensAttack && [...(lensAttack.entry ? [lensAttack.entry.position] : []), lensAttack.position];
+  if (lensAttack) {
+    state.movementUndo = null;
+    faceAttackLenses(state, lensAttack);
+  }
   let attackValue = (card.id === 'drain-strength' ? 1 : card.value)
-    + (card.id === 'arch-beam' ? focusLensFyrePoints(state, player, object.position, attackOrigin) : 0)
+    + (card.id === 'arch-beam' ? fyrePoints : 0)
     + (card.id === 'qombucha' ? 1 : 0)
     + solitudeBonus
     + excaliburRangeBonus
@@ -2822,15 +2847,14 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
     + highGroundBonus
     + spectreBonus
     - Number(player.hand.some((entry) => entry.cardId === 'exhaust'))
-    - spiritGuardianEnemyPenalty(state, { ...player, position: attackOrigin });
+    - spiritGuardianEnemyPenalty(state, lensAttack ? player : { ...player, position: attackOrigin });
   discardFromHand(player, instance.instanceId);
   deferSpiritAttackExit(state, player);
   if (banner) removeCard(player, banner.instanceId);
   spendAttackAction(player);
   if (card.id === 'immolate-improved') {
-    const fp = focusLensFyrePoints(state, player, object.position, attackOrigin);
     resolveImmolateFlames(state, player);
-    attackValue += fp + (player.pyroChargesGainedThisTurn ?? 0);
+    attackValue += fyrePoints + (player.pyroChargesGainedThisTurn ?? 0);
     if ((state.phase as GamePhase) === 'finished') { resolveEvocationAttackDraw(state, player); return ok(state); }
   }
   if (barbarianBonus > 0) {
@@ -2849,12 +2873,12 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   else state.log.unshift(`${object.name} is invincible at Level ${object.guardianLevel} and ignored the Attack Card.`);
   // Objects have no Hand or MOV pool. Their destruction must not skip effects
   // on the attacker, other characters, or the board.
-  if (card.id === 'dragon-claws') absorbFlames(state, player.id, absorptionRange);
+  if (card.id === 'dragon-claws') absorbFlames(state, player.id, fyrePoints);
   if (card.id === 'pocket-lens') {
-    resolvePocketLensMovement(state, player, { ...attackOrigin }, { ...object.position }, absorptionRange);
+    resolvePocketLensMovement(state, player, lensAttack?.origin ?? attackOrigin, lensWaypoints?.[0] ?? object.position, fyrePoints, object.position);
     if (state.objects.some((entry) => entry.id === object.id) && returnDiscardedCardToHand(player, instance.instanceId)) state.log.unshift('Pocket Lens did not defeat the Object and returned to Hand.');
   }
-  if (card.id === 'pyrodash') state.pyrodash = { playerId: player.id, fp: absorptionRange, target: { ...object.position }, returnTo: { ...attackOrigin } };
+  if (card.id === 'pyrodash') state.pyrodash = { playerId: player.id, fp: fyrePoints, target: { ...(lensWaypoints?.[0] ?? object.position) }, returnTo: { ...(lensAttack?.origin ?? attackOrigin) }, lens: lensAttack };
   if (card.id === 'light-the-saber') activateLightTheSaber(state, player);
   if (card.id === 'blessed-might') {
     addBlessingCardToJohn(state, player, 'blessing-might', 'attack', !player.spiritForm);
@@ -2998,6 +3022,7 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
     if (destruction) {
       destruction.attackAnimationPlayerId = player.id;
       destruction.attackCardId = card.id;
+      destruction.attackLensWaypoints = lensWaypoints;
       destruction.attackerWasInSpiritForm = attackerWasInSpiritForm;
       destruction.waitForAnimationId = lightbringerSwapAnimationId ?? shieldBashRecallAnimationId;
     }
@@ -3011,6 +3036,7 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
       collided: false,
       attackAnimationPlayerId: player.id,
       attackCardId: card.id,
+      attackLensWaypoints: lensWaypoints,
       attackerWasInSpiritForm,
       waitForAnimationId: lightbringerSwapAnimationId ?? shieldBashRecallAnimationId,
     });
@@ -3020,7 +3046,7 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   if (card.id === 'sting') resolveStingAfterCombat(state, player, instance.instanceId);
   if (card.id === 'frostmourne') beginFrostmourneChoice(state, player, instance.instanceId, 'active');
   if (object.kind === 'pipe-button') activatePipeButton(state, player.id);
-  state.log.unshift(`${player.name} attacked ${object.name} with ${card.name} at resolved Value ${attackValue}${highGroundBonus ? `, including +${highGroundBonus} High Ground` : ''}.`);
+  state.log.unshift(`${player.name} attacked ${object.name} with ${card.name}${lensAttack ? ` through the Lens (+${fyrePoints} FP)` : ''} at resolved Value ${attackValue}${highGroundBonus ? `, including +${highGroundBonus} High Ground` : ''}.`);
   if (card.id === 'escalation') beginNarrativeEffect(state, player.id);
   if (card.id === 'mockingjay') beginMockingjayNarrativeSpend(state, player.id);
   return ok(state);
@@ -4316,7 +4342,7 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
   const reachableReplica = target ? replicas.find((candidate) => distance(candidate.position, target) <= 1 && hasLineOfSight(state, candidate.position, target) && canAttackTargetSquare(state, candidate.position, target)) : undefined;
   const effectiveOrigin: 'spectre' | 'replica' = command.origin === 'replica' && !spectreCanReachTarget ? 'replica' : 'spectre';
   if (effectiveOrigin === 'replica' && !reachableReplica) return fail(state, 'The target is outside every replica’s Attack Range.');
-  const lenses = selectedLenses ?? (targetReplica && defender && defender.id !== attacker.id ? fallbackAttackLenses(state, attacker, instance.cardId, targetReplica.position) : []);
+  const lenses = selectedLenses ?? (targetReplica && defender && defender.id !== attacker.id ? attackLensesForTarget(state, attacker, instance.cardId, targetReplica.position) : []);
   const lens = lenses.at(-1), firstLens = lenses[0];
   const lensAttack: LensAttackRoute | undefined = lens && target ? {
     lensId: lens.id, position: { ...lens.position }, target: { ...target }, origin: { ...attacker.position },
@@ -4324,10 +4350,10 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
     fyrePoints: lensAttackFyrePoints(state, attacker, firstLens.position, target, lens.position),
   } : undefined;
   const origin = lensAttack?.position ?? (effectiveOrigin === 'replica' ? reachableReplica!.position : attacker.position);
-  if (command.targetKind === 'object') return resolveObjectAttack(state, attacker, instance, command.targetId, origin, effectiveOrigin === 'replica' ? 1 : effectiveAttackRange(state, attacker));
+  const originRange = lensAttack ? 2 : effectiveOrigin === 'replica' ? 1 : effectiveAttackRange(state, attacker);
+  if (command.targetKind === 'object') return resolveObjectAttack(state, attacker, instance, command.targetId, origin, originRange, undefined, lensAttack);
   if (!defender || defender.id === attacker.id || defender.hp <= 0) return fail(state, 'That enemy body is not a valid target.');
   const combatTarget = targetReplica?.position ?? defender.position;
-  const originRange = lensAttack ? 2 : effectiveOrigin === 'replica' ? 1 : effectiveAttackRange(state, attacker);
   if (distance(origin, combatTarget) > originRange) return fail(state, 'The target is outside this body’s Attack Range.');
   if (!lensAttack && instance.cardId === 'dragon-claws' && !attackCardTargetInRange(state, attacker, instance.cardId, combatTarget, origin)) return fail(state, 'Dragon Claws can only Attack in melee Range.');
   if (!hasLineOfSight(state, origin, combatTarget)) return fail(state, 'A Wall Object blocks line of sight to that target.');
@@ -4409,8 +4435,7 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
     pyrodashOrigin: instance.cardId === 'pyrodash' ? { ...(lensAttack?.origin ?? origin) } : undefined,
   };
   updateImmolateAttackValue(state);
-  if (lensAttack?.entry && lens) firstLens.lensFacing = { x: lens.position.x - firstLens.position.x, y: lens.position.y - firstLens.position.y };
-  if (lensAttack) state.objects.find(object => object.id === lensAttack.lensId)!.lensFacing = { x: combatTarget.x - origin.x, y: combatTarget.y - origin.y };
+  if (lensAttack) faceAttackLenses(state, lensAttack);
   if (lensAttack && attacker.lensBurningReady) delete attacker.lensBurningReady;
   const oracle = defender.character === 'merylin' && !targetReplica ? defender.hand.find((entry) => entry.cardId === 'oracle') : undefined;
   deferSpiritAttackExit(state, attacker);
@@ -5064,10 +5089,12 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
       player.visualMovement.animationId = `${state.turn}-fyrebanks-dash-${++instanceSequence}`;
     }
     spendAppleMovement(player, Math.max(0, cost - spiritRefunds));
+    // Drop Tomb protection before movement reactions on the first exposed Square.
+    if (!enteringTomb) player.wrecknaInsideTombId = null;
     moveCharacterTo(state, player, command.to, path, true);
     if (player.hp <= 0 || (state.phase as GamePhase) === 'finished') return ok(state);
     if (player.character === 'spectre') player.spectreOnBoxId = shadowBoxDestination ? targetObject!.id : null;
-    player.wrecknaInsideTombId = enteringTomb ? destinationTomb!.id : null;
+    if (enteringTomb) player.wrecknaInsideTombId = destinationTomb!.id;
     player.movementRemaining = Math.max(0, player.movementRemaining - cost + spiritRefunds);
     if (player.character === 'merylin') player.movementSpentThisTurn = (player.movementSpentThisTurn ?? 0) + cost;
     if (player.character === 'fyrebanks') player.movementSpentThisTurn = (player.movementSpentThisTurn ?? 0) + Math.max(0, cost - spiritRefunds);
@@ -5145,13 +5172,18 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     const card = cardDefinition(instance);
     if (spiritFormBlocksCard(player, card)) return fail(source, 'John Christ cannot use Cards containing “Bless” while in Spirit Form.');
     const lens = command.targetKind === 'object' ? state.objects.find((object) => object.id === command.targetId && object.kind === 'lens') : undefined;
-    if (lens && player.character === 'fyrebanks' && !command.destroyLens) return beginLensAttack(state, player, instance, lens);
+    if (lens && player.character === 'fyrebanks' && !command.destroyLens && directAttackReaches(state, player, card.id, lens.position)) return beginLensAttack(state, player, instance, lens);
     state.movementUndo = null;
-    if (command.targetKind === 'object') return resolveObjectAttack(state, player, instance, command.targetId);
+    if (command.targetKind === 'object') {
+      const object = lens ?? state.objects.find(entry => entry.id === command.targetId);
+      const relay = object ? attackLensesForTarget(state, player, card.id, object.position, object) : [];
+      if (relay.length) return resolveSpectreAttack(state, { type: 'spectre-attack', playerId: player.id, cardInstanceId: instance.instanceId, origin: 'spectre', targetId: command.targetId, targetKind: 'object' }, relay);
+      return resolveObjectAttack(state, player, instance, command.targetId);
+    }
     const defender = state.players[command.targetId as PlayerId];
     if (!defender) return fail(source, 'That enemy does not exist.');
     if (command.targetId === command.playerId) return fail(source, 'A character cannot attack itself.');
-    const relay = fallbackAttackLenses(state, player, card.id, defender.position);
+    const relay = attackLensesForTarget(state, player, card.id, defender.position);
     if (relay.length) return resolveSpectreAttack(state, { type: 'spectre-attack', playerId: player.id, cardInstanceId: instance.instanceId, origin: 'spectre', targetId: defender.id, targetKind: 'player' }, relay);
     if (!attackCardTargetInRange(state, player, card.id, defender.position)) {
       return fail(source, card.id === 'excalibur'
@@ -7154,7 +7186,7 @@ function resolveLightbringerSwapDecision(state: GameState, playerId: PlayerId, s
     if (!card) return fail(state, 'Lightbringer is no longer in Hand.');
     (state as ObjectLightbringerState).objectLightbringer = null;
     state.phase = 'active';
-    return resolveObjectAttack(state, attacker, card, objectChoice.objectId, objectChoice.origin, objectChoice.range, swap);
+    return resolveObjectAttack(state, attacker, card, objectChoice.objectId, objectChoice.origin, objectChoice.range, swap, objectChoice.lensAttack);
   }
   const pending = state.pendingAttack as LightbringerPendingAttack | null;
   if ((state.phase as string) !== 'choosing-lightbringer-swap' || !pending?.lightbringerDefenseCommand || pending.attackerId !== playerId) return fail(state, 'Lightbringer is not awaiting this Player\'s decision.');

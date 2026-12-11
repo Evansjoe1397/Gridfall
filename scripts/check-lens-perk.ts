@@ -154,7 +154,8 @@ for (const stack of [false, true]) {
     assert.equal(state.pendingLensBurning, undefined);
     state = step(state, { type: 'ack-combat', playerId: 'P1' }); assert.equal(burning(state, 'P2'), 1);
   }
-  state = keep(place(use(setup(stack), 3))); state.players.P2.position = cell('B3');
+  state = step(place(use(setup(stack), 3)), { type: 'lens-push', playerId: 'P1', to: cell('D2') });
+  state.players.P2.position = cell('A2');
   state = acknowledge(fight(state, 'defend-1', false));
   assert.equal(state.players.P1.lensBurningReady, true, 'An ordinary Attack does not consume the Lens bonus.');
   assert.equal(burning(state, 'P2'), 0);

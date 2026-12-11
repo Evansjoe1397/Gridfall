@@ -84,8 +84,13 @@ export function createDesertAtmosphere(time: { value: number }) {
           vec3 sunlight = vec3(.95, .68, .32) * limb * sunVeil;
           color = mix(color, sunlight, disc * .88);
           color = mix(color, vec3(.27, .167, .098), horizon * .16);
-          // A quieter mist basin below the platform, ready for distant land.
-          color = mix(color, vec3(.095, .079, .057), smoothstep(.35, 1.0, -d.y) * .42);
+          // Airborne sand merges the distant dune silhouettes into the sky.
+          float dustBank = 1.0 - smoothstep(.012, .12 + .07 * billow, abs(d.y));
+          color = mix(color, vec3(.451, .296, .168), dustBank);
+          float sector = smoothstep(.70, .97, dot(d.xz, vec2(.94, -.34)));
+          float stormTop = .045 + .13 * billow + .025 * strata;
+          float distantFront = smoothstep(-.02, .035, d.y) * (1.0 - smoothstep(stormTop - .028, stormTop, d.y));
+          color = mix(color, mix(vec3(.25,.16,.12), vec3(.54,.34,.19), strata), sector * distantFront * .85);
 
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
