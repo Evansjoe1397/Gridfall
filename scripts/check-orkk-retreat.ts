@@ -69,12 +69,18 @@ assert.deepEqual(result.state.players.P2.position, { x: 1, y: 4 });
 assert.equal(result.state.players.P2.hp, 2);
 assert.ok(result.state.players.P2.hand.some(c => c.cardId === 'double'));
 
-// Healthier with an actual defender: preserve the previous useful Guard.
-assert.equal(choose(snapshot(755)).type, 'guard');
+// A Yellow detour before a useful Guard is worthwhile with spare MOV.
+const guardedYellow = finish(snapshot(755));
+assert.deepEqual(guardedYellow.state.players.P2.position, { x: 4, y: 7 });
+assert.ok(guardedYellow.commands.some(command => command.type === 'guard'));
+assert.ok(guardedYellow.state.players.P2.hand.some(card => card.cardId === 'arcane-shield'));
 const slow = snapshot(861); slow.players.P1.moveRange = 1;
 assert.notDeepEqual(choose(slow), retreat, 'Use the opponent movement allowance rather than a fixed safe distance');
 const fast = snapshot(861); fast.players.P1.moveRange = 4;
-assert.equal(choose(fast).type, 'guard', 'Do not buy an escape that a faster opponent still catches');
+const chasedYellow = finish(fast);
+assert.deepEqual(chasedYellow.state.players.P2.position, { x: 4, y: 7 }, 'Use spare MOV for Yellow when a faster opponent still catches the retreat.');
+assert.ok(chasedYellow.commands.some(command => command.type === 'guard'));
+assert.ok(chasedYellow.commands.every(command => command.type !== 'dash'), 'Do not discard a card to buy an escape the opponent can still catch.');
 
 // Public mobility development must be considered even before it is activated.
 const windwalker = snapshot(861); windwalker.players.P1.spellEcho[2] = { instanceId: 'public-windwalker', cardId: 'windwalker-stance' };

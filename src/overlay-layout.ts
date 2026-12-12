@@ -29,7 +29,9 @@ export class OverlayMeasurements {
     this.sizes.delete(element);
   }
 
-  width(element: Element) { return this.sizes.get(element)?.width ?? 0; }
+  dimensions(element: Element) { return this.sizes.get(element); }
+
+  width(element: Element) { return this.dimensions(element)?.width ?? 0; }
 
   statusBounds(element: Element, x: number, y: number, scale: number): OverlayBounds | undefined {
     const size = this.sizes.get(element);

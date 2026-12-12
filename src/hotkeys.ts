@@ -4,12 +4,13 @@ type Shortcut = { keys: readonly string[]; action: string; detail?: string };
 type ShortcutSection = { title: string; shortcuts: readonly Shortcut[] };
 
 export const HOTKEY_LOADING_RESTRICTION = 'Game keyboard, mouse and touch controls are unavailable while resources are preparing or the match is waiting for other Players to finish loading.';
-export const HOTKEY_BOT_RESTRICTION = 'In a Nagrand duel against Merylin Bot or Da Orkk Bot, keyboard, mouse and touch actions control Player 1 only. The bot chooses its own turns, defense, Combat Cards and required choices. Your Hand stays visible between turns. Retry bot restarts a failed planner decision.';
+export const HOTKEY_BOT_RESTRICTION = 'In a Hotseat duel against a Tactical Bot, keyboard, mouse and touch actions control Player 1 only. The bot chooses its own turns, defense, Combat Cards and required choices. Your Hand stays visible between turns. Retry bot restarts a failed planner decision.';
 
 export const HOTKEY_SECTIONS: readonly ShortcutSection[] = [
   {
     title: 'Turn actions and Cards',
     shortcuts: [
+      { keys: ['Click / tap'], action: 'Place Necronomicon\'s optional additional Tomb.', detail: 'After Level 2 or 3 teleports Wreckna into the infused Tomb, select an empty highlighted adjacent Square. Skip Tomb declines only the extra Tomb; teleport and infusion remain.' },
       { keys: ['Immortality choices'], action: 'Sacrifice the protecting Phylactery, or create one after losing with none before combat.', detail: 'After combat acknowledgements, Wreckna chooses an owned protecting Phylactery to destroy; this does not teleport him. If he had no owned Phylactery before combat and lost, click an eligible uninfused Object within Attack Range and line of sight, then choose its Phylactery type. Creation costs no HP. These required choices cannot be cancelled; no creation prompt appears without an eligible Object.' },
       { keys: ['Double-click Grave Chill'], action: 'Remove Grave Chill by losing 1 unspent MOV.', detail: 'Your active turn only, during the active phase. Requires at least 1 remaining MOV; costs no Action and does not reduce maximum MOV. Greyed out without enough MOV. When taking another Grave Chill, the previous copy is Discarded automatically.' },
       { keys: ['Space'], action: 'End your turn.', detail: 'Starts landing immediately during Fyrestarter or Fyrebanks’ player-controlled Burning Dash. Otherwise opens the finishing-move reminder when applicable. Unavailable during the landing and the combat reveal.' },
@@ -53,6 +54,12 @@ export const HOTKEY_SECTIONS: readonly ShortcutSection[] = [
       { keys: ['Mouse wheel'], action: 'Zoom the camera in or out.', detail: 'Smooth zoom supports mouse wheels and trackpad pinch gestures; distance limits are unchanged.' },
       { keys: ['One-finger drag'], action: 'Rotate and tilt the board camera on a touch screen.' },
       { keys: ['Two-finger drag / pinch'], action: 'Pan / zoom the board camera on a touch screen.' },
+    ],
+  },
+  {
+    title: 'Replays',
+    shortcuts: [
+      { keys: ['Esc'], action: 'Exit Match Replay or close Saved Replays.', detail: 'Works while either replay window is open, including while the replay battlefield is loading.' },
     ],
   },
   {

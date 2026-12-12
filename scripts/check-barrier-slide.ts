@@ -49,13 +49,14 @@ for (const stack of [false, true]) {
   assert.deepEqual(fixed.players.P2.visualMovement?.from, cell('E6'));
   assert.deepEqual(fixed.players.P2.visualMovement?.path, [cell('D7'), cell('C8')]);
   assert.equal(fixed.players.P2.visualMovement?.slideEffectsIgnored, false);
+  assert.deepEqual(fixed.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: 2, collided: false }]);
   assert.ok(fixed.objectPushAnimations.some((event) => event.callout?.playerId === 'P2' && event.callout.text === 'Slide'));
   assert.ok(!fixed.objectPushAnimations.some((event) => event.callout?.playerId === 'P2' && event.callout.text === 'Fall'));
   assert.deepEqual(fixed.objectPushAnimations.find((event) => event.arcaneBarrier)?.to, cell('D7'), 'The ward still pushes to the first Slide Square.');
 
   const dry = fight(setup('D3', 'C3', stack));
   assert.deepEqual(dry.players.P2.visualMovement?.path, [cell('E3'), cell('F3'), cell('G3'), cell('H3')], 'Zone 2 flooding continues the Slide to the edge.');
-  assert.equal(dry.players.P2.hp, 12);
+  assert.equal(dry.players.P2.hp, 11, 'The forced slider takes 1 Damage on collision with the board edge.');
   const unflooded = setup('D3', 'C3', stack); unflooded.pipeFloodUntil = {};
   const short = fight(unflooded);
   assert.deepEqual(short.players.P2.position, cell('F3'));
@@ -65,16 +66,18 @@ for (const stack of [false, true]) {
   blocked.objects = [{ id: 'wall', kind: 'wall-pillar', name: 'Column', hp: 999, maxHp: 999, position: cell('C8') }];
   const stopped = fight(blocked);
   assert.deepEqual(stopped.players.P2.position, cell('D7'));
-  assert.equal(stopped.players.P2.hp, 12, 'A blocked Slide exit still does not cause a fall on entry.');
+  assert.equal(stopped.players.P2.hp, 11, 'The Column collision damages the forced slider.');
+  assert.deepEqual(stopped.players.P2.visualMovement?.slideSections, [{ entryIndex: 1, exitIndex: 1, collided: true }]);
+  assert.ok(!stopped.objectPushAnimations.some((event) => event.callout?.text === 'Fall'));
 
   const collision = setup('E6', 'F5', stack);
   collision.players.P3 = structuredClone(collision.players.P1);
   Object.assign(collision.players.P3, { id: 'P3', name: 'Bystander', position: cell('C8'), hp: 10, hand: [] });
   const collided = fight(collision);
-  assert.equal(collided.players.P2.hp, 12);
-  assert.equal(collided.players.P3.hp, 9, 'Normal Slide collision Damage still applies.');
+  assert.equal(collided.players.P2.hp, 11, 'The forced slider takes collision Damage.');
+  assert.equal(collided.players.P3.hp, 10, 'The struck character takes no collision Damage.');
   const pulse = collided.objectPushAnimations.find((event) => event.arcaneBarrier)!;
-  assert.ok(collided.objectPushAnimations.some((event) => event.damage?.playerId === 'P3' && event.afterBarrierAnimationId === pulse.id), 'Slide collision Damage waits for the ward presentation.');
+  assert.ok(collided.objectPushAnimations.some((event) => event.damage?.playerId === 'P2' && event.damage.collision && event.afterBarrierAnimationId === pulse.id), 'Slide collision Damage waits for the ward presentation.');
 
   const falling = fight(setup('E6', 'E5', stack));
   assert.deepEqual(falling.players.P2.position, cell('E7'));

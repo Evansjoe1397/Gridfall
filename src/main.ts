@@ -1,8 +1,10 @@
 import { fractureCrate } from './crate-fracture.ts';
 import { interactionPlayer } from './interaction-player.ts';
+import { BLESSING_HAND_LIMIT_DESCRIPTION } from '../shared/game.ts';
+import { availableNecronomiconTombSquares, type NecronomiconPlacementState } from '../shared/game.ts';
 import { burningResistance, hasUsedFyrestarterDash, isBurningCard, isFyrebanksPiloting, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
-import { nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
+import { DUEL_BOT_CHARACTERS, nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
 import { AppleObjects } from './apple-objects.ts';
 import { loadGameArtworkTexture, loadGameModel, prepareGameResources, setAssetPreparationStatus, settleGameAssetPreparations, trackGameAssetPreparation } from './game-assets.ts';
 import { initializeSceneTextures } from './material-warmup.ts';
@@ -24,6 +26,7 @@ import { OracleVisual } from './oracleVisual.ts';
 import { arcaneBarriersActive, spawnArcaneBarrier, updateArcaneBarriers } from './arcaneBarrierVisuals.ts';
 import { isLoganSpell, LoganAttackVisual, startLoganBoltSequence, type LoganSpell } from './loganAttackVisuals.ts';
 import { ShizzleVisual, shizzleMovementDuration } from './shizzleVisual.ts';
+import { applySlidePose, slideRouteSample, slideTimeline, type SlideTimeline } from './slideAnimation.ts';
 import { applyCharacterHologram } from './characterHologram.ts';
 import { SnowballEffectVisual } from './snowballEffectVisual.ts';
 import { GrimoireCleanseVisual } from './grimoireCleanseVisual.ts';
@@ -35,7 +38,13 @@ import { clearBarbarian, spawnBarbarian, updateBarbarian } from './barbarianVisu
 import { clearWindwalker, spawnWindwalker, updateWindwalker } from './windwalkerVisuals.ts';
 import { clearCarian, spawnCarian, syncCarianGuard, updateCarian } from './carianVisuals.ts';
 import './style.css';
+import './hud-portraits.css';
+import { renderHudPortrait } from './hud-portraits.ts';
 import { mountStatisticsPanel } from './statistics-panel.ts';
+import { isReplayViewer, mountReplayLibrary, OnlineReplayDownload } from './replay-library.ts';
+import { replayCameraPose, type ReplayCameraPose } from './replay-camera.ts';
+import { layoutReplayLabels } from './replay-label-layout.ts';
+import { MatchReplayRecorder, ReplayCursor, isMatchReplay, replayCues, type MatchReplay, type ReplayChunk, type ReplayFrame, type ReplaySummary } from '../shared/match-replay.ts';
 import { arenaSelectMarkup } from './arena-select.ts';
 import { mainMenuMarkup } from './main-menu.ts';
 import { characterStatusCards } from './character-status-cards.ts';
@@ -48,7 +57,7 @@ import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMO
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
-import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION } from '../shared/game.ts';
+import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
@@ -64,7 +73,7 @@ import { installCardReferencePopup } from './card-reference-popup.ts';
 import { debugRecorder } from './debug-recorder.ts';
 import { BotDecisionPacer } from './bot-pacing.ts';
 import { intersectBoardTargets } from './board-picking.ts';
-import { updateStoicShellAura } from './stoic-shell-aura.ts';
+import { createStoicShellHealVisual, updateStoicShellAura } from './stoic-shell-aura.ts';
 import wrecknaLichIconSource from './assets/icons/skull.png?url';
 import * as THREE from 'three';
 import { installOrkkRageEyes } from './orkkRageEyes.ts';
@@ -74,6 +83,7 @@ import { FireboltVisual } from './fireboltVisuals.ts';
 import { JohnRepentFire } from './johnRepentFire.ts';
 import { textureTrenchTile } from './trench-tile-textures.ts';
 import { createPipeSand, createPipeWater, PIPE_BASIN_DEPTH, PIPE_IRON, texturePipeTile } from './pipe-surfaces.ts';
+import { createPipeButton } from './pipe-hardware.ts';
 import { textureLordaeronTile } from './lordaeron-tile-textures.ts';
 import { textureNagrandTile, textureNagrandPlatform } from './nagrand-floor-textures.ts';
 import { fillRampGeometry } from './solid-ramp-geometry.ts';
@@ -304,7 +314,11 @@ app.innerHTML = `
     <section class="game hidden" id="game">
       <div class="hud">
         <article class="fighter blue" id="p1Stats"></article>
-        <div class="turn-core"><span id="turnNumber">ROUND 01</span><button class="activate-consume hidden" id="activateConsumeButton" type="button">Activate Consume</button><strong id="turnLabel">AZURE DUMMY</strong><small id="phaseLabel">SELECT AN ACTION</small></div>
+        <div class="turn-core">
+          <div class="hud-portrait" id="hudPortrait1" aria-hidden="true" hidden></div>
+          <div class="turn-copy"><span id="turnNumber">ROUND 01</span><button class="activate-consume hidden" id="activateConsumeButton" type="button">Activate Consume</button><strong id="turnLabel">AZURE DUMMY</strong><small id="phaseLabel">SELECT AN ACTION</small></div>
+          <div class="hud-portrait-opponents" aria-hidden="true"><div class="hud-portrait" id="hudPortrait2" hidden></div><div class="hud-portrait" id="hudPortrait3" hidden></div></div>
+        </div>
         <article class="fighter red" id="p2Stats"></article>
         <article class="fighter violet hidden" id="p3Stats"></article>
       </div>
@@ -341,6 +355,14 @@ app.innerHTML = `
   </main>`;
 
 let gameState = createInitialState();
+const hotseatReplay = new MatchReplayRecorder('hotseat', () => globalThis.crypto?.randomUUID?.() ?? `hotseat-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const onlineReplayDownload = new OnlineReplayDownload();
+let completedHotseatReplay: MatchReplay | undefined;
+let onlineReplaySummary: ReplaySummary | undefined;
+let cachedOnlineReplay: MatchReplay | undefined;
+let replayRequestBusy = false;
+let playback: { cursor: ReplayCursor; nextAt: number; deadline: number;
+  gap: number; quietSince?: number; boardPose: ReplayCameraPose; shot: boolean; finished: boolean } | undefined;
 let mode: 'hotseat' | 'online' = 'hotseat';
 let restartHotseat: (() => Promise<void>) | null = null;
 let merylinBotEnabled = false;
@@ -357,11 +379,12 @@ function botPresentationBusy(now: number): boolean {
   // Reveal acknowledgements release the attack animation. Waiting for that
   // not-yet-started animation here would deadlock the combat window.
   if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
+  // Held targeting poses are waiting for the bot's next choice.
   return botActionPresentationActive(now) || combatAnimationImpactPending() || now < postCombatVisualNotBefore
-    || finishingBlowVisualsActive(now) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
+    || finishingBlowVisualsActive(now, false) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
     || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0
     || pendingDamageVisuals.size > 0 || pendingCombatDamageVisuals.length > 0
-    || impactTriggeredCharacterMovements.size > 0 || blessingPresentationQueues.size > 0;
+    || impactTriggeredCharacterMovements.size > 0;
 }
 
 function scheduleMerylinBot() {
@@ -621,6 +644,7 @@ document.querySelector('#closeCharacterBrowser')!.addEventListener('click', () =
   lobby.scrollIntoView({ block: 'start' });
 });
 mountStatisticsPanel(document.querySelector<HTMLElement>('#openStatistics')!);
+const replayLibrary = mountReplayLibrary(document.querySelector<HTMLButtonElement>('#openSavedReplays')!, updateMatchReplayButtons);
 document.querySelector('#openStatistics')!.addEventListener('click', () => { cameraKeys.clear(); });
 document.querySelector('#freeMoveButton')!.addEventListener('click', () => dispatch({ type: 'free-move', playerId: actingPlayer() }));
 document.querySelector('#activateConsumeButton')!.addEventListener('click', () => {
@@ -700,7 +724,7 @@ handPreviewRegion.addEventListener('pointerout', (event) => {
 });
 // Keep src/hotkeys.ts in sync when changing these shortcuts.
 window.addEventListener('keydown', (event) => {
-  if (document.querySelector<HTMLDialogElement>('#statisticsDialog')?.open) return;
+  if (isReplayViewer || replayLibrary.dialogOpen || document.querySelector<HTMLDialogElement>('#statisticsDialog')?.open) return;
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
   // The diagnostics handler below owns these combinations; do not also Dash.
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === 'KeyR' || event.code === 'KeyD')) return;
@@ -1144,12 +1168,12 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   shinobi: { name: 'Obi Wan Shinobi', hp: 20, movement: 2, attackRange: 1, trait: 'Lightsaber', traitIcon: 'lightsaber', traitDescription: "If Shinobi did not move during his turn, gain +1 ATT, +1 DEF, and +1 MOV until the end of his next turn. Movement caused by Shinobi's own Attack or Defence does not prevent this trait." },
   orkk: { name: 'Da Orkk', hp: 24, movement: 3, attackRange: 1, trait: 'Rage', traitIcon: 'rage', traitDescription: "Gain 1 Rage when Da Orkk takes damage from a card or action, at most once per overall effect. Burning Cards resolved together during Dash or at turn end grant at most 1 Rage in total, even with Double! active. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Attack Cards gain the full bonus from all Rage and consume the applied stacks after combat, except when attacking an Object. Remove 1 Rage at turn end." },
   magician: { name: 'Long Hat Logan', hp: 17, movement: 3, attackRange: 2, trait: 'Classic Wizardry', traitIcon: 'magic', traitDescription: 'Generate 1 Mana after resolving an Attack or Perk spell, up to 3. At 3 Mana, Logan may Consume it at the start of his turn to gain +1 Attack Range and enable advanced spell effects until turn end.' },
-  'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell.' },
+  'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell. ' + BLESSING_HAND_LIMIT_DESCRIPTION },
   spectre: { name: 'Spectre', hp: 16, movement: 3, attackRange: 1, trait: 'Replica', traitIcon: 'replica', traitDescription: 'Create immobile replicas. Spectre and her replicas share Hand, Actions, HP, modifiers, and combat; any body may originate melee Attacks, while positional effects use the body involved.' },
   wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Spend 2 MOV to enter a Tomb; restore 1 HP when beginning a turn inside it.' },
   merylin: { name: 'Merylin Pendragon', hp: 20, movement: 2, attackRange: 1, trait: 'Swordcraft', traitIcon: 'attack', traitDescription: 'Summon swords from other realms through Card and Perk effects. Summon enables one Attack Card and is consumed when that Attack is used.' },
   kazka: { name: 'Kazka', title: 'The Narrator', hp: 18, movement: 2, attackRange: 3, trait: 'Weaver of Stories', traitIcon: 'weaver', traitDescription: KAZKA_TRAIT_DESCRIPTION },
-  fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Focus Lens · Pyro Charges', traitIcon: 'focus-lens', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION}` },
+  fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Fire Points · Pyro Charges · Fire Soul', traitIcon: 'fire-points', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION} ${FIRE_SOUL_DESCRIPTION}` },
 };
 const ONLINE_CHARACTER_ORDER: OnlineCharacter[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks'];
 const CHARACTER_BROWSER_ORDER: SelectableCharacter[] = [...STARTUP_CHARACTERS];
@@ -1195,7 +1219,7 @@ function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: Hot
   const panel = byId('onlineWaiting');
   const playerName = CHARACTER_SELECT_INFO[playerCharacter].name;
   const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : arena === 'trench' ? 'THE TRENCH' : arena === 'pipe' ? 'THE PIPE' : 'NAGRAND ARENA';
-  panel.innerHTML = `<p class="eyebrow">HOTSEAT DUEL · ${arenaName}</p><h2>Choose the Enemy</h2><p>Step 2 of 2 · ${playerName} will fight a training Dummy or a character controlled by Player 2.</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}${dummySelectButton()}</div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
+  panel.innerHTML = `<p class="eyebrow">HOTSEAT DUEL · ${arenaName}</p><h2>Choose the Enemy</h2><p>Step 2 of 2 · Choose a Tactical Bot, training Dummy, or character controlled by Player 2.</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}${dummySelectButton()}</div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
   const dummyButton = panel.querySelector<HTMLButtonElement>('[data-hotseat-opponent="dummy"]')!;
   renderPerkModeSwitch(panel);
   if (seriesMode) {
@@ -1203,16 +1227,12 @@ function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: Hot
     panel.querySelectorAll('p')[1]!.textContent = `Step 2 of 2 · Choose the Character controlled by Player 2 against ${playerName}.`;
   }
   if (!seriesMode) dummyButton.addEventListener('click', () => startHotseat(playerCharacter, 'duel', 'dummy', arena));
-  if (!seriesMode && arena === 'nagrand') {
-    for (const character of ['orkk', 'merylin'] as const) {
-      const name = character === 'orkk' ? 'Da Orkk' : 'Merylin';
+  if (!seriesMode) {
+    for (const character of DUEL_BOT_CHARACTERS) {
+      const { name } = CHARACTER_SELECT_INFO[character];
       const bot = document.createElement('button'); bot.className = 'character-choice-card';
-      bot.innerHTML = `<strong>${name} · Tactical Bot</strong><small>Single player · Nagrand · Standard mode</small><p>Play against ${name}. The bot cannot see your hidden Hand or unrevealed Attack.</p>`;
-      bot.onclick = () => void startHotseatState(() => {
-        const state = createHotseatTestState(false, playerCharacter, 2, character);
-        state.players.P2.name = `${name} · Bot`;
-        return state;
-      }, true);
+      bot.innerHTML = `<strong>${name} · Tactical Bot</strong><small>Single player · ${arenaName} · Standard mode</small>`;
+      bot.onclick = () => startHotseat(playerCharacter, 'duel', character, arena, true);
       panel.querySelector('.character-choices')!.prepend(bot);
     }
   }
@@ -1243,17 +1263,18 @@ function startHotseatSeries(seriesMode: BestOfThreeMode, characters: Record<'P1'
   void startHotseatState(() => createBestOfThreeState(seriesMode, characters, true, perkMode));
 }
 
-function startHotseat(character: HotseatCharacter, format: GameFormat, opponentCharacter: HotseatOpponent = 'dummy', arena: HotseatArena = 'nagrand') {
-  const perkMode = selectedPerkMode;
+function startHotseat(character: HotseatCharacter, format: GameFormat, opponentCharacter: HotseatOpponent = 'dummy', arena: HotseatArena = 'nagrand', bot = false) {
+  const perkMode = !bot && selectedPerkMode;
   void startHotseatState(() => {
     const state = format === 'duel' && arena === 'pipe'
       ? createPipeTestState(false, character, opponentCharacter)
       : format === 'duel' && arena === 'trench'
       ? createTrenchTestState(false, character, opponentCharacter)
       : createHotseatTestState(false, character, format === 'ffa' ? 3 : 2, opponentCharacter);
+    if (bot) state.players.P2.name += ' · Bot';
     if (perkMode) enablePerkMode(state);
     return state;
-  });
+  }, bot);
 }
 
 function startHotseatState(createState: () => GameState, bot = false, restarting = false): Promise<void> {
@@ -1283,6 +1304,8 @@ function enterHotseatState(state: GameState, bot: boolean, restarting: boolean) 
   localSeat = null;
   gameState = state;
   (gameState as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack = true;
+  hotseatReplay.reset();
+  completedHotseatReplay = hotseatReplay.capture(gameState);
   debugRecorder.start({ mode, build: __GRIDFALL_BUILD__, botMatch: bot ? {
     players: Object.values(state.players).map(player => ({ playerId: player.id, character: player.character,
       controller: player.id === 'P2' ? 'bot' : 'human' })),
@@ -1373,6 +1396,22 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     }
     const connectedRoom = room;
     mode = 'online';
+    onlineReplaySummary = undefined;
+    cachedOnlineReplay = undefined;
+    onlineReplayDownload.cancel();
+    room.onMessage('match-replay-ready', (summary: ReplaySummary) => {
+      if (room !== connectedRoom) return;
+      onlineReplaySummary = summary;
+      if (cachedOnlineReplay?.summary.id !== summary.id) cachedOnlineReplay = undefined;
+      if (gameState.phase === 'finished' && gameState.matchEndedAt === summary.endedAt
+        && !byId('matchResultsModal').classList.contains('hidden')) renderMatchResults();
+    });
+    room.onMessage('match-replay-chunk', (chunk: ReplayChunk) => {
+      if (room === connectedRoom) onlineReplayDownload.receive(chunk);
+    });
+    room.onMessage('match-replay-unavailable', ({ id }: { id: string }) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel(id);
+    });
     debugRecorder.event('network.connected', { roomId: room.roomId, sessionId: room.sessionId });
     debugRecorder.attachRoom(room);
     resetCombatSummary();
@@ -1513,6 +1552,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     room.onMessage('notice', (message: string) => { debugRecorder.event('network.notice', message); notify(message); });
     room.onError((code, message) => debugRecorder.event('network.error', { code, message }));
     room.onDrop((code, reason) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel();
       pendingOnlineDanceSteps.clear();
       debugRecorder.event('network.drop', { code, reason });
       byId('connection').classList.add('reconnecting');
@@ -1528,6 +1568,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       notify('Reconnected to the room.');
     });
     room.onLeave((code, reason) => {
+      if (room === connectedRoom) onlineReplayDownload.cancel();
       releaseMatchWait?.();
       releaseMatchWait = undefined;
       setAssetPreparationStatus();
@@ -1833,6 +1874,7 @@ game.addEventListener('pointerdown', event => {
 });
 
 function dispatch(command: GameCommand, fromBot = false) {
+  if (isReplayViewer) return;
   if (merylinBotEnabled && mode === 'hotseat' && command.playerId === 'P2' && !fromBot) return;
   if (mode === 'online' && command.playerId !== localSeat) return;
   // Ignore stale turn-action clicks after control passes to another Player.
@@ -1881,6 +1923,14 @@ function dispatch(command: GameCommand, fromBot = false) {
   if (seriesMatchChanged) resetSeriesMatchVisuals();
   else startResolvedFireSpell(previousGameState, gameState);
   const perkUseEvent = perkUseEventForTransition(previousGameState, command, gameState);
+  if (seriesMatchChanged) completedHotseatReplay = undefined;
+  completedHotseatReplay = hotseatReplay.capture(gameState, replayCues(previousGameState, command, gameState, {
+    perk: perkUseEvent, orkk: orkkActionEventForCommand(previousGameState, command),
+    wizard: wizardActionEventForCommand(previousGameState, command),
+    force: obiWanPowerVisualIntent && (obiWanPowerVisualIntent.kind !== 'start' || gameState.forceThrow || gameState.forcePull)
+      ? forcePowerActionEventForCommand(previousGameState, command) : null,
+    spectre: spectreActionEventForCommand(previousGameState, command),
+  })) ?? completedHotseatReplay;
   selection.send({ type: 'CLEAR' });
   if (command.type === 'cancel-targeting' && previousGameState.lensSelection && gameState.phase === 'active') selection.send({ type: 'SELECT_ATTACK', cardInstanceId: previousGameState.lensSelection.cardInstanceId });
   if (orkkVisualIntent) applyOrkkVisualIntent(orkkVisualIntent);
@@ -1992,7 +2042,7 @@ function renderRequiredDiscardNotice() {
 }
 
 function renderUI() {
-  if (game.classList.contains('hidden')) return;
+  if (isReplayViewer || game.classList.contains('hidden')) return;
   renderPrivateNotice();
   renderRequiredDiscardNotice();
   const actor = gameState.players[gameState.activePlayerId];
@@ -2001,12 +2051,13 @@ function renderUI() {
   const pendingConsumePlayer = gameState.pendingManaChoice ? gameState.players[gameState.pendingManaChoice] : null;
   const mayRestoreConsume = gameState.phase === 'active' && Boolean(pendingConsumePlayer) && pendingConsumePlayer!.actionsRemaining === 2 && !pendingConsumePlayer!.freeMoveUsed && canLocalAct(pendingConsumePlayer!.id);
   consumeButton.classList.toggle('hidden', !mayRestoreConsume);
-  byId('turnLabel').textContent = gameState.phase === 'finished' ? `${gameState.players[gameState.winner!].name} wins` : `${actor.name}'s turn`;
+  const winner = gameState.winner ? gameState.players[gameState.winner] : undefined;
+  byId('turnLabel').textContent = gameState.phase === 'finished' ? winner ? `${winner.name} wins` : 'Draw' : `${actor.name}'s turn`;
   const activeColor = playerUiColor(actor.id);
   byId('turnLabel').style.color = activeColor;
   byId('turnLabel').style.textShadow = `0 0 12px ${activeColor}`;
   byId('phaseLabel').textContent = gameState.phase === 'defending' ? 'DEFENCE RESPONSE' : gameState.phase === 'finished' ? 'MATCH COMPLETE' : 'SELECT AN ACTION';
-  if (merylinBotEnabled && merylinDecisionPending(gameState, 'P2')) byId('phaseLabel').textContent = `${gameState.players.P2.character === 'orkk' ? 'DA ORKK' : 'MERYLIN'} BOT · CHOOSING`;
+  if (merylinBotEnabled && merylinDecisionPending(gameState, 'P2')) byId('phaseLabel').textContent = `${gameState.players.P2.name.toUpperCase()} · CHOOSING`;
   if (gameState.phase !== 'finished' && !canLocalAct(interactionPlayer(gameState))) byId('phaseLabel').textContent = 'WAITING FOR OPPONENT';
   showTurnAnnouncement(actor);
   byId('activeTitle').textContent = actor.character === 'magician' ? 'THE MAGICIAN' : actor.character === 'orkk' ? 'WIZARD OF STRENGTH' : actor.character === 'shinobi' ? 'LIGHTSABER WIZARD' : actor.character === 'john-christ' ? 'UNDUYING WIZARD' : actor.character === 'spectre' ? 'THE LIVING SHADOW' : actor.character === 'wreckna' ? 'THE LICH' : actor.character === 'merylin' ? 'KNIGHTRESS WIZARD' : actor.character === 'kazka' ? 'THE NARRATOR' : actor.character === 'fyrebanks' ? 'FIRE MAGE' : 'TRAINING DUMMY';
@@ -2025,12 +2076,7 @@ function renderUI() {
     button.addEventListener('pointermove', positionCardPreview);
     button.addEventListener('pointerleave', hideCardPreview);
   });
-  const hudPlayerIds = hudSeatPlayerIds();
-  document.querySelector<HTMLElement>('.hud')?.classList.toggle('three-player', hudPlayerIds.length > 2);
-  renderFighter(hudPlayerIds[0], 'p1Stats', 'left');
-  renderFighter(hudPlayerIds[1], 'p2Stats', 'right');
-  byId('p3Stats').classList.toggle('hidden', !hudPlayerIds[2]);
-  if (hudPlayerIds[2]) renderFighter(hudPlayerIds[2], 'p3Stats', 'right');
+  renderFighterHud();
   renderOpponentHand();
   renderMindTricksReveal();
   renderSpellEchoBars();
@@ -2118,6 +2164,7 @@ function renderUI() {
   if ((gameState.phase as string) === 'choosing-necronomicon-tomb') prompt.textContent = `Necronomicon: select a Tomb within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-decay-target') prompt.textContent = `Curse: select an enemy within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-sap-target') prompt.textContent = `Sap: select an enemy within Range ${(gameState as GameState & { sap?: { range: number } }).sap?.range ?? effectiveAttackRange(gameState, actor)} · Escape to cancel`;
+  if (gameState.phase === 'choosing-necronomicon-extra-tomb') prompt.textContent = 'Necronomicon: create a Tomb on an adjacent highlighted Square, or select Skip Tomb';
   if (gameState.phase === 'choosing-sap-defend') prompt.textContent = `${gameState.players[actingPlayer()].name}: choose a Defend Card to reveal for Sap`;
   if ((gameState.phase as string) === 'choosing-decay-discard') {
     const decay = (gameState as GameState & { decay?: { targetId?: PlayerId; remaining: number } }).decay;
@@ -2303,9 +2350,15 @@ function renderMatchResults() {
   const hotseatControls = restart
     ? `<button type="button" id="restartHotseatMatch"${series ? ' title="Restart the series from Match 1"' : ''}>Restart</button><button type="button" id="backFromHotseatMatch">Back</button>`
     : '';
-  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${readyControls}${hotseatControls}<button type="button" id="downloadCombatSummary">Download CSV summary</button>${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
+  const replay = currentReplaySummary();
+  const replaySaved = Boolean(replay && replayLibrary.isSaved(replay.id));
+  const replayControls = replay ? `<button type="button" id="playMatchReplay" ${replayRequestBusy ? 'disabled' : ''}>Play Replay</button>
+    <button type="button" id="saveMatchReplay" ${replayRequestBusy || replaySaved ? 'disabled' : ''}>${replaySaved ? 'Replay Saved' : 'Save Replay'}</button>` : '';
+  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}<button type="button" id="downloadCombatSummary">Download CSV summary</button>${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
   modal.classList.remove('hidden');
   byId('downloadCombatSummary').addEventListener('click', downloadCombatSummary);
+  modal.querySelector('#playMatchReplay')?.addEventListener('click', () => void useCompletedReplay(false));
+  modal.querySelector('#saveMatchReplay')?.addEventListener('click', () => void useCompletedReplay(true));
   const restartButton = modal.querySelector<HTMLButtonElement>('#restartHotseatMatch');
   if (restartButton && restart) restartButton.addEventListener('click', () => {
     restartButton.disabled = true;
@@ -2314,6 +2367,52 @@ function renderMatchResults() {
   modal.querySelector<HTMLButtonElement>('#backFromHotseatMatch')?.addEventListener('click', () => void leaveMatch());
   modal.querySelectorAll<HTMLButtonElement>('[data-series-ready]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'ready-series-match', playerId: button.dataset.seriesReady as PlayerId })));
   modal.querySelector<HTMLButtonElement>('#closeMatchResults')?.addEventListener('click', () => modal.classList.add('hidden'));
+}
+
+function currentReplaySummary() {
+  if (mode === 'hotseat') return completedHotseatReplay?.summary;
+  return gameState.matchEndedAt === onlineReplaySummary?.endedAt ? onlineReplaySummary : undefined;
+}
+
+function updateMatchReplayButtons() {
+  const summary = currentReplaySummary();
+  if (!summary || gameState.phase !== 'finished') return;
+  const play = document.querySelector<HTMLButtonElement>('#playMatchReplay');
+  const save = document.querySelector<HTMLButtonElement>('#saveMatchReplay');
+  const saved = replayLibrary.isSaved(summary.id);
+  if (play) play.disabled = replayRequestBusy;
+  if (save) {
+    save.disabled = replayRequestBusy || saved;
+    save.textContent = saved ? 'Replay Saved' : 'Save Replay';
+  }
+}
+
+async function useCompletedReplay(save: boolean) {
+  const summary = currentReplaySummary();
+  if (gameState.phase !== 'finished' || replayRequestBusy || !summary) return;
+  replayRequestBusy = true;
+  const playButton = byId('playMatchReplay') as HTMLButtonElement;
+  updateMatchReplayButtons();
+  try {
+    let replay = mode === 'hotseat' ? completedHotseatReplay : cachedOnlineReplay;
+    const replayRoom = room;
+    if (!replay && mode === 'online' && replayRoom) {
+      replay = await onlineReplayDownload.request(summary, id => replayRoom.send('match-replay-request', id));
+      if (room === replayRoom && onlineReplaySummary?.id === summary.id) cachedOnlineReplay = replay;
+    }
+    if (!replay) return notify('The match replay is unavailable.');
+    if (save) {
+      await replayLibrary.persist(replay);
+    } else if (currentReplaySummary()?.id === summary.id && gameState.phase === 'finished' && !game.classList.contains('hidden')) {
+      replayLibrary.play(replay, playButton);
+    }
+  } catch (error) {
+    console.error('Could not open or save replay.', error);
+    notify(save ? 'Could not save the replay. Check browser storage and try again.' : 'Could not load the replay. Try again.');
+  } finally {
+    replayRequestBusy = false;
+    updateMatchReplayButtons();
+  }
 }
 
 async function downloadCombatSummary() {
@@ -2401,7 +2500,7 @@ function characterTraitHtml(ru: boolean) {
   }
   const character = player.character as HotseatCharacter;
   const info = CHARACTER_SELECT_INFO[character];
-  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('focus-lens')}</span><div><small>CHARACTER TRAIT</small><h3>Focus Lens</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2, requires melee, deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
+  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('fire-points')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Points</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2, requires melee, deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><header><span>${gameIcon('fire-soul')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Soul</h3></div></header><p>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
   if (!info.trait) return `<h2 id="hintsTitle">${escapeHtml(player.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><p class="empty-advice">${ru ? 'Черты и карты этого персонажа будут добавлены позже.' : 'Traits and Cards for this character will be added later.'}</p>`;
   if (character === 'kazka') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>CHARACTER TRAIT</small><h3>${escapeHtml(info.trait)}</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><strong>Turn records, Removed Deck choices, and Narrative effect rules are active. No Narrative Cards have been added yet.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${player.attackRange}</b></span></footer></article>`;
   if (character === 'merylin') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>${ru ? 'ОСОБЕННОСТЬ ПЕРСОНАЖА' : 'CHARACTER TRAIT'}</small><h3>Swordcraft</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><p class="character-hint-detail">Attack Cards require an active Summon. Using an Attack consumes the current Summon. If that Attack grants Summon, the new Summon is applied after the spent one and can enable another Attack during the same turn.</p><strong>Current state: ${player.merylinSummonActive ? 'Summon active · Attack enabled' : 'no Summon · Attacks disabled'}.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>MELEE</b></span></footer></article>`;
@@ -2693,14 +2792,31 @@ function hintsRulesHtml(ru: boolean) {
     <article><h3>Combat Stack</h3><ol><li><b>Before combat:</b> resolve the Defender's pre-combat Card effect first, then the Attacker's pre-combat Card effect.</li><li><b>Reveal:</b> reveal the selected Attack and Defend Cards. The combat screen lists every pre-combat Value change, Damage instance, and cancelled effect.</li><li><b>Combat Cards:</b> a Combat Card is any separate Card from Hand that can optionally be applied after the Attack and Defend Cards have been selected and played. Each Player privately selects no more than one applicable Combat Card, or selects “Use no Combat Cards.” Neither Player's selection or effect is shown until both have submitted.</li><li><b>Combat Card reveal:</b> reveal both selections together, apply their effects, update Attack and Defend Values, and list every newly applied effect.</li><li><b>Result and confirmation:</b> compare the final Values. Attack above Defend deals the difference as combat Damage; a tie or lower Attack deals none. After both Players confirm and close the combat screen, resolve and animate the Attacker's post-combat effects first, followed by the Defender's post-combat effects.</li></ol><p>Cancelling a played Card's effect does not cancel external modifiers unless their own rules say so. Choices intrinsic to the already played Attack or Defend Card are combat effects, but are not additional Combat Cards from Hand.</p><h3>Status Cards</h3><p>Status Cards occupy Hand space and apply their effects while held. Their orange highlight distinguishes them from regular Cards. Each Status specifies whether it may be discarded or Removed. At the five-Card end-of-turn Hand limit, non-discardable Status Cards cannot be chosen for a normal discard. By default, a Blessing is Removed from its holder's Deck whenever that holder uses or discards it, unless the Blessing explicitly states otherwise.</p></article></div>`;
 }
 
-function renderFighter(id: PlayerId, elementId: string, side: 'left' | 'right') {
+function renderFighterHud() {
+  const ids = hudSeatPlayerIds();
+  document.querySelector('.hud')?.classList.toggle('three-player', ids.length > 2);
+  byId('p3Stats').classList.toggle('hidden', !ids[2]);
+  byId('hudPortrait3').hidden = !ids[2];
+  ids.forEach((id, index) => renderFighter(id, index + 1));
+}
+
+function renderFighter(id: PlayerId, slot: number) {
   const player = gameState.players[id];
-  const element = byId(elementId);
-  element.className = `fighter ${side}${elementId === 'p3Stats' ? ' violet' : ''}`;
-  element.style.setProperty('--fighter-color', playerUiColor(id));
+  const side = slot === 1 ? 'left' : 'right';
+  const element = byId(`p${slot}Stats`);
+  const color = playerUiColor(id);
+  const identity = `${gameState.matchStartedAt ?? ''}:${id}:${player.character}`;
+  element.className = `fighter ${side}${slot === 3 ? ' violet' : ''}`;
+  element.style.setProperty('--fighter-color', color);
   // Combat is resolved in state before its authored attack animation reaches
-  // the victim. Preserve the last presented HP/statuses until that hit frame.
-  if (combatImpactUiDeferred() && element.querySelector('.hp-copy')) return;
+  // the victim. Keep HP, statuses and portrait condition together at that hit.
+  const updateHealth = element.dataset.fighterIdentity !== identity || !combatImpactUiDeferred();
+  renderHudPortrait(byId(`hudPortrait${slot}`), player, {
+    active: gameState.phase !== 'finished' && gameState.activePlayerId === id,
+    imageUrl: characterProfile(player.character), identity, side, color, updateHealth,
+  });
+  if (!updateHealth) return;
+  element.dataset.fighterIdentity = identity;
   const hpPercent = player.hp / player.maxHp * 100;
   const manaMode = player.manaMode === 'consume' ? '<small>CONSUME</small>' : '';
   const mana = player.character === 'magician' ? `<div class="mana-storage" title="Classic Wizardry Mana: ${player.manaPoints}/3">${[1, 2, 3].map((point) => `<i class="${point <= player.manaPoints ? 'filled' : ''}"></i>`).join('')}${manaMode}</div>` : '';
@@ -2711,7 +2827,11 @@ function renderFighter(id: PlayerId, elementId: string, side: 'left' | 'right') 
   const totalDamage = player.matchStats?.totalDamage ?? 0;
   const removedCount = Object.values(gameState.players).some((candidate) => candidate.character === 'kazka')
     ? `<small class="fighter-removed-count" title="Negative Status Cards in Removed Deck · ${Math.max(0, (player.removedDeck?.length ?? 0) - (player.weaverRemovedAtLastChoice ?? 0))} since the last Choice Event">REMOVE ${player.removedDeck?.length ?? 0}</small>` : '';
-  element.innerHTML = `<div><span>${id === 'P1' ? 'PLAYER 01' : id === 'P2' ? 'PLAYER 02' : 'PLAYER 03'}${title}</span><strong>${player.name}</strong>${removedCount}</div><div class="fighter-vitals"><div class="fighter-damage" aria-label="${escapeHtml(player.name)} total damage dealt: ${totalDamage}"><span>TOTAL DAMAGE</span><b>${totalDamage}</b></div><div class="hp-copy"><b>${player.hp}</b> / ${player.maxHp} HP</div></div><div class="hp-track"><i style="width:${hpPercent}%"></i>${abilityIcon || statusIcons ? `<div class="hud-status-strip" aria-label="${escapeHtml(player.name)} ability and statuses">${abilityIcon}${statusIcons}</div>` : ''}</div>${mana}${pyro}`;
+  element.innerHTML = `<div class="fighter-identity"><span>PLAYER 0${id.slice(1)}${title}</span>
+    <div class="fighter-name-line"><strong>${escapeHtml(player.name)}</strong><div class="hp-copy"><b>${player.hp}</b> / ${player.maxHp} HP</div></div>
+    ${removedCount}</div>
+    <div class="fighter-damage" aria-label="${escapeHtml(player.name)} total damage dealt: ${totalDamage}"><span>TOTAL DAMAGE</span><b>${totalDamage}</b></div>
+    <div class="hp-track"><i style="width:${hpPercent}%"></i>${abilityIcon || statusIcons ? `<div class="hud-status-strip" aria-label="${escapeHtml(player.name)} ability and statuses">${abilityIcon}${statusIcons}</div>` : ''}</div>${mana}${pyro}`;
 }
 
 function playerUiColor(playerId: PlayerId) {
@@ -2827,9 +2947,9 @@ function playerAbilityIcon(player: GameState['players'][PlayerId]) {
   if (player.character === 'fyrebanks') {
     const pending = gameState.pendingAttack;
     const points = pending?.attackerId === player.id ? pending.fyrePoints ?? 0 : 0;
-    const label = player.traitBlocked ? 'Focus Lens · Trait Blocked' : `Focus Lens · ${points} FP`;
-    const lens = `<div class="trait-icon hud-ability-icon focus-lens-trait" tabindex="0" aria-label="${label}">${gameIcon('focus-lens')}<span class="trait-tooltip"><b>${label}</b>${escapeHtml(FOCUS_LENS_DESCRIPTION)}${points ? ` This Attack: ${points} FP.` : ' No FP is stored.'}</span></div>`;
-    return lens + `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="Pyro Charges: ${player.pyroCharges ?? 0}">${gameIcon('pyro-charges')}<em>${player.pyroCharges ?? 0}</em><span class="trait-tooltip"><b>Pyro Charges</b>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</span></div>`;
+    const label = player.traitBlocked ? 'Fire Points · Trait Blocked' : `Fire Points · ${points} FP`;
+    const lens = `<div class="trait-icon hud-ability-icon focus-lens-trait" tabindex="0" aria-label="${label}">${gameIcon('fire-points')}<span class="trait-tooltip"><b>${label}</b>${escapeHtml(FOCUS_LENS_DESCRIPTION)}${points ? ` This Attack: ${points} FP.` : ' No FP is stored.'}</span></div>`;
+    return lens + `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="Pyro Charges: ${player.pyroCharges ?? 0}">${gameIcon('pyro-charges')}<em>${player.pyroCharges ?? 0}</em><span class="trait-tooltip"><b>Pyro Charges</b>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</span></div>` + `<div class="trait-icon hud-ability-icon fire-soul-trait" tabindex="0" aria-label="Fire Soul${player.traitBlocked ? ': Trait Blocked' : ''}">${gameIcon('fire-soul')}<span class="trait-tooltip"><b>Fire Soul${player.traitBlocked ? ' · Trait Blocked' : ''}</b>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</span></div>`;
   }
   return `<div class="trait-icon hud-ability-icon" tabindex="0" aria-label="${escapeHtml(info.trait)}">${gameIcon(info.traitIcon)}<span class="trait-tooltip"><b>${escapeHtml(info.trait)}</b>${escapeHtml(info.traitDescription)}</span></div>`;
 }
@@ -2920,6 +3040,15 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
 
 function renderHand() {
   const viewerId = actingPlayer();
+  const handElement = byId('hand');
+  if (gameState.phase === 'choosing-necronomicon-extra-tomb') {
+    const casterId = (gameState as GameState & NecronomiconPlacementState).necronomiconExtraTomb?.casterId;
+    handElement.innerHTML = viewerId === casterId && canLocalAct(casterId)
+      ? '<div class="hand-waiting"><strong>Necronomicon: choose an adjacent highlighted Square</strong><button id="necronomiconSkipTomb">Skip Tomb</button></div>'
+      : '<div class="hand-waiting">Waiting for Necronomicon Tomb placement.</div>';
+    document.querySelector('#necronomiconSkipTomb')?.addEventListener('click', () => dispatch({ type: 'necronomicon-extra-tomb-square', playerId: viewerId, to: null }));
+    return;
+  }
   const actualViewer = gameState.players[viewerId];
   const viewer = { ...actualViewer, hand: actualViewer.hand.filter((card) => !unreleasedBlessingForCard(card.instanceId)) };
   const hasHeldExhaust = actualViewer.hand.some((instance) => instance.cardId === 'exhaust');
@@ -2938,7 +3067,6 @@ function renderHand() {
       ? `<b class="exhaust-reduced-value" title="${baseValue} − 1 from Exhaust in Hand">${Math.max(0, baseValue - 1)}</b>`
       : `<b>${baseValue}</b>`;
   };
-  const handElement = byId('hand');
   handElement.classList.toggle('compact-hand', compactHandMode);
   handElement.classList.toggle('hand-overflow', viewer.hand.length > 5);
   handElement.style.setProperty('--hand-count', String(Math.max(1, viewer.hand.length)));
@@ -3544,7 +3672,7 @@ function renderCombatReveal() {
   const modal = byId('combatRevealModal');
   const reveal = gameState.combatReveal;
   activeCombatSummary = false;
-  modal.classList.toggle('hidden', !reveal);
+  modal.classList.toggle('hidden', isReplayViewer || !reveal);
   if (!reveal) {
     modal.style.removeProperty('--combat-attack-portrait');
     modal.style.removeProperty('--combat-defend-portrait');
@@ -3658,8 +3786,8 @@ function renderCombatReveal() {
     }
     combatRevealWasVisible = false;
     combatSummaryHidden = false;
-    modal.innerHTML = lastCombatSummaryOpen ? lastCombatSummaryHtml : '';
-    modal.classList.toggle('hidden', !lastCombatSummaryOpen || !lastCombatSummaryHtml);
+    modal.innerHTML = !isReplayViewer && lastCombatSummaryOpen ? lastCombatSummaryHtml : '';
+    modal.classList.toggle('hidden', isReplayViewer || !lastCombatSummaryOpen || !lastCombatSummaryHtml);
     modal.querySelector('#closeCombatSummary')?.addEventListener('click', () => {
       lastCombatSummaryOpen = false;
       renderCombatReveal();
@@ -3885,6 +4013,7 @@ function renderCombatReveal() {
       target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) }
     : null;
   combatRevealWasVisible = true;
+  if (isReplayViewer) return;
   const attackDefinition = cardDefinition({ instanceId: '', cardId: reveal.attackCardId });
   const attack = attackDefinition;
   const attackRulesHtml = cardRulesHtml(attack, false);
@@ -4107,6 +4236,7 @@ function renderCombatReveal() {
 }
 
 function acknowledgeCombatReveal() {
+  if (isReplayViewer) return;
   if (!gameState.combatReveal) return;
   if (mode === 'online') {
     submitOnlineCombatAcknowledgement(gameState.combatReveal.expiresAt);
@@ -4126,6 +4256,7 @@ function acknowledgeCombatReveal() {
   debugRecorder.state(second.state);
   syncOraclePresentation(gameState, second.state);
   gameState = second.state;
+  completedHotseatReplay = hotseatReplay.capture(gameState) ?? completedHotseatReplay;
   renderAll();
 }
 
@@ -4416,6 +4547,7 @@ function hideCardPreview(event?: Event) {
 }
 
 function canLocalAct(playerId: PlayerId) {
+  if (isReplayViewer) return false;
   const blessingPending = (blessingPresentationQueues.get(playerId) ?? []).some((presentation) => !presentation.released);
   return !blessingPending && (mode === 'hotseat' ? !merylinBotEnabled || playerId === 'P1' : localSeat === playerId);
 }
@@ -4465,7 +4597,7 @@ function showObjectAttackConfirmation(event: MouseEvent, title: string, message:
 
 function confirmAttackOnObject(event: MouseEvent, object: BoardObject, cardId: CardTypeId | undefined, attack: () => void) {
   const targetsWall = cardId === 'moonlight' && (isFixedWallObject(object) || object.kind === 'orkk-shield');
-  const message = object.kind === 'pipe-button' ? 'The button remains intact and floods or drains a Trench zone. Attack Card effects still resolve.' : targetsWall
+  const message = object.kind === 'pipe-button' ? 'The Button stays intact. It floods one Trench, or drains both if both are flooded. Attack Card effects still resolve.' : targetsWall
     ? 'Moonlight leaves this Wall Object standing and creates the moonwave behind it.'
     : 'This destructible Object will be destroyed by the Attack Card.';
   showObjectAttackConfirmation(event, `${object.name} · ${cellLabel(object.position)}`, message, attack);
@@ -5117,11 +5249,9 @@ const objectCalloutBubbles: ObjectCalloutBubble[] = [];
 const CHARACTER_CALLOUT_DURATION_MS = 2500;
 const OBJECT_CALLOUT_DURATION_MS = 2500;
 const STAT_EFFECT_BUBBLE_DURATION_MS = 2500;
-const SLIDE_EARLY_TRIGGER_MS = 100;
-const SLIDE_GLIDE_DURATION_MS = 210;
-const DIRECT_SLIDE_GLIDE_DURATION_MS = 320;
-type PerkUseLabel = { element: HTMLDivElement; cardId: CardTypeId; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
+type PerkUseLabel = { element: HTMLDivElement; cardId?: CardTypeId; objectId?: string; combatPosition?: Cell; startedAt: number; fadeStartedAt?: number; fadeDuration: number; cellKey: string };
 const perkUseLabels = new Map<PlayerId, PerkUseLabel>();
+let replayHeaderBottom = 0;
 const PERK_LABEL_HOLD_MS = 1900;
 const PERK_LABEL_FADE_MS = 850;
 const PERK_LABEL_MOVE_FADE_MS = 360;
@@ -5244,7 +5374,9 @@ const manaShieldPool = new CombatVisualPool(() => createIdleVisual(() =>
   new ManaShieldVisual(combatVisualStaging, effectWarmupOrigin, 0, 2.8, true)), effect => effect.root);
 const johnBlessedBeams: { playerId: PlayerId; wait: JohnCastWait; effect: JohnBlessedBeam }[] = [];
 const johnCastProjectiles: { playerId: PlayerId; group: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; callbacks: Array<() => void> }[] = [];
-type BlessingPresentation = BlessingAnimation & { released: boolean; attackObserved: boolean };
+type BlessingPresentation = BlessingAnimation & { released: boolean; attackObserved: boolean; waitingSince?: number; finishBy?: number };
+const BLESSING_ATTACK_START_GRACE_MS = 1200;
+const BLESSING_WAIT_TIMEOUT_MS = 6000;
 const processedBlessingAnimations = new Set<string>();
 const blessingPresentationQueues = new Map<PlayerId, BlessingPresentation[]>();
 const moonwaveAnimations: { animationId: string; casterId: PlayerId; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number | null; fallbackAt: number; deadline: number; duration: number }[] = [];
@@ -5252,14 +5384,14 @@ const destructionRouteProgress = new Map<string, number>();
 const repentFireAnimations: { animationId: string; fire: JohnRepentFire }[] = [];
 const holyFireAnimations: { animationId: string; group: THREE.Group; flames: THREE.Mesh[]; ring?: THREE.Mesh; startedAt: number; duration: number; style: 'holy-fire' | 'cleanse-immolate' }[] = [];
 const processedStoicShellHeals = new Set<string>();
-const stoicShellHealAnimations: { group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; crown: THREE.Mesh; light: THREE.PointLight; startedAt: number }[] = [];
+const stoicShellHealAnimations: (ReturnType<typeof createStoicShellHealVisual> & { startedAt: number })[] = [];
 const processedManaConsumeEvents = new Set<string>();
 const manaConsumeAnimations: { parent: THREE.Group; group: THREE.Group; beam: THREE.Mesh; ring: THREE.Mesh; light: THREE.PointLight; startedAt: number }[] = [];
 const impactAnimations = new Map<PlayerId, number>();
 const damageNumbers: { sprite: THREE.Sprite; playerId: PlayerId; lane: number; startedAt: number; origin: THREE.Vector3 }[] = [];
 const statEffectBubbles: { element: HTMLDivElement; playerId: PlayerId; slot: number; startedAt: number }[] = [];
 const lastVisualCells = new Map<PlayerId, string>();
-type CharacterMovementAnimation = { pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideSegmentIndex?: number; slideStartsAtMs?: number };
+type CharacterMovementAnimation = { pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideTimeline?: SlideTimeline };
 const movementAnimations = new Map<PlayerId, CharacterMovementAnimation>();
 const pendingOnlineDanceSteps = new Map<PlayerId, number>();
 
@@ -5549,6 +5681,7 @@ frameWorkProfiler.observeLongFrames(
 );
 // Keep camera and visual-setting shortcuts documented in src/hotkeys.ts.
 window.addEventListener('keydown', (event) => {
+  if (isReplayViewer || replayLibrary.dialogOpen) return;
   if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === 'KeyR' || event.code === 'KeyD')) {
     event.preventDefault();
@@ -5650,7 +5783,8 @@ renderer.setAnimationLoop((time) => {
   const deltaSeconds = Math.min(frameDeltaMs / 1000, 0.05);
   previousFrameTime = time;
   // Loading owns the first render, including the time before prewarming begins.
-  if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene)) return;
+  if (document.hidden || !assetLoading.hidden || game.classList.contains('hidden') || isScenePrewarming(scene) || replayLibrary.active) return;
+  if (isReplayViewer) updateReplayPlayback(time);
   const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
   if (pipeWater?.group.visible) pipeWater.update(gameState, time / 1000, deltaSeconds, objectGroups);
@@ -5726,7 +5860,8 @@ renderer.setAnimationLoop((time) => {
       const shadow = (gameState as GameState & { spectreShadow?: { casterId: PlayerId } | null }).spectreShadow;
       updateSpectreShadowFootMist(group, !defeated && shadow?.casterId === id && movementAnimations.has(id), deltaSeconds);
     }
-    if (defeated) {
+    const movement = movementAnimations.get(id);
+    if (defeated && !movement?.slideTimeline) {
       movementAnimations.delete(id);
       if (group.userData.character === 'magician') updateWizardAnimation(group, false, deltaSeconds);
       if (group.userData.character === 'orkk') updateOrkkAnimation(group, id, false, deltaSeconds);
@@ -5747,7 +5882,6 @@ renderer.setAnimationLoop((time) => {
       }
       return;
     }
-    const movement = movementAnimations.get(id);
     group.userData.holdIdle = holdIdle;
     syncCharacterIdleHold(group, holdIdle);
     const moving = Boolean(movement);
@@ -5810,8 +5944,6 @@ renderer.setAnimationLoop((time) => {
       const pulse = 1 + Math.sin(time * 0.0045) * 0.055;
       shellAura.scale.set(pulse, pulse * 1.02, pulse);
       shellAura.rotation.y = time * 0.00045;
-      const light = shellAura.getObjectByName('StoicShellAuraLight') as THREE.PointLight | undefined;
-      if (light) light.intensity = 2.8 + Math.sin(time * 0.006) * 0.7;
     }
     updateManaOrbAnimation(group, time);
     if (group.userData.character === 'fyrebanks') {
@@ -5906,8 +6038,9 @@ renderer.setAnimationLoop((time) => {
   animateHotPotato(time);
   animateQuestFlags(time);
   const hudStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
-  updateCharacterHealthBars();
   updateDamageVisuals(time);
+  const restoreSlidePoses = applyActiveSlidePoses(time);
+  updateCharacterHealthBars();
   updatePerkUseLabels(time);
   updateCharacterCalloutBubbles(time);
   updateObjectCalloutBubbles(time);
@@ -5921,6 +6054,7 @@ renderer.setAnimationLoop((time) => {
   const renderStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
   for (const dash of fyrebanksDashVisuals.values()) dash.fire.update(time);
   renderer.render(scene, camera);
+  for (const restore of restoreSlidePoses) restore();
   if (mode === 'hotseat' && gameState.phase === 'finishing-fyrebanks-dash'
     && fyrebanksDashVisuals.get(gameState.activePlayerId)?.landing?.finished) {
     dispatch({ type: 'finish-fyrebanks-dash', playerId: gameState.activePlayerId }, merylinBotEnabled && gameState.activePlayerId === 'P2');
@@ -6185,10 +6319,8 @@ function spawnDamageVisual(playerId: PlayerId, amount: number, collision: boolea
 
 function refreshCombatImpactUi() {
   updateCharacterHealthBars(true);
-  const hudPlayerIds = hudSeatPlayerIds();
-  renderFighter(hudPlayerIds[0], 'p1Stats', 'left');
-  renderFighter(hudPlayerIds[1], 'p2Stats', 'right');
-  if (hudPlayerIds[2]) renderFighter(hudPlayerIds[2], 'p3Stats', 'right');
+  if (isReplayViewer) renderReplayPortraits();
+  else renderFighterHud();
 }
 
 function spawnHealingVisual(playerId: PlayerId, amount: number) {
@@ -6230,8 +6362,9 @@ function spawnCharacterCalloutBubble(playerId: PlayerId, text: 'Dash' | 'Slide' 
   overheadStatusLayer.appendChild(element);
   const now = performance.now();
   const movement = movementAnimations.get(playerId);
-  const slideDelay = text === 'Slide' && movement?.slideStartsAtMs !== undefined
-    ? Math.max(0, movement.startedAt + movement.slideStartsAtMs - now)
+  const slideStart = movement?.slideTimeline?.segments.find((segment) => segment.slide)?.start;
+  const slideDelay = text === 'Slide' && movement && slideStart !== undefined
+    ? Math.max(0, movement.startedAt + slideStart - now)
     : 0;
   const queuedForPlayer = characterCalloutBubbles.filter((bubble) => bubble.playerId === playerId).length;
   characterCalloutBubbles.push({ element, playerId, startedAt: now, delay: slideDelay + queuedForPlayer * 120, worldPosition });
@@ -6994,6 +7127,11 @@ function updateSpellProjectiles(time: number) {
   releaseCompletedEffectDamageVisuals();
 }
 
+function characterMovementElapsed(animation: CharacterMovementAnimation, time: number) {
+  const elapsed = time - animation.startedAt;
+  return animation.fyrebanksLanding ? fyrebanksLandingMovementElapsed(elapsed, animation.travelSquares ?? 1) : elapsed;
+}
+
 function updateCharacterMovement(time: number) {
   dashWindTrails.update(time);
   portalTeleports.forEach((portal, id) => {
@@ -7033,9 +7171,7 @@ function updateCharacterMovement(time: number) {
       animation.facingApplied = true;
     }
     const travelSquares = animation.travelSquares ?? animation.path?.length ?? 1;
-    const elapsed = animation.fyrebanksLanding
-      ? fyrebanksLandingMovementElapsed(time - animation.startedAt, travelSquares)
-      : time - animation.startedAt;
+    const elapsed = characterMovementElapsed(animation, time);
     const progress = Math.min(1, elapsed / animation.duration);
     const portal = portalTeleports.get(playerId);
     if (portal) {
@@ -7060,20 +7196,14 @@ function updateCharacterMovement(time: number) {
     let eased = animation.verticalOnly ? progress * progress : constantLocomotionSpeed ? progress : progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
     if (animation.shizzle) eased = THREE.MathUtils.smoothstep(progress, .1, 1);
     if (animation.pyrodash) eased = progress;
-    if (animation.flip && !isCharacterSliding(animation, time)) eased = obiWanFlipTravelProgress(progress, animation.flip);
-    if (!animation.pocketLensRecoil && animation.slideSegmentIndex !== undefined && animation.slideStartsAtMs !== undefined) {
-      const segmentCount = Math.max(1, animation.path?.length ?? animation.travelSquares ?? 1);
-      const slideRouteStart = animation.slideStartsAtMs === 0
-        ? 0
-        : THREE.MathUtils.clamp(animation.slideSegmentIndex / segmentCount, 0, 1);
-      if (elapsed < animation.slideStartsAtMs) {
-        const approachProgress = THREE.MathUtils.clamp(elapsed / Math.max(1, animation.slideStartsAtMs), 0, 1);
-        const approachEased = animation.flip ? obiWanFlipTravelProgress(elapsed / animation.flip.durationMs, animation.flip) : constantLocomotionSpeed ? approachProgress : approachProgress < 0.5 ? 2 * approachProgress * approachProgress : 1 - Math.pow(-2 * approachProgress + 2, 2) / 2;
-        eased = approachEased * slideRouteStart;
-      } else {
-        const slideProgress = THREE.MathUtils.clamp((elapsed - animation.slideStartsAtMs) / Math.max(1, animation.duration - animation.slideStartsAtMs), 0, 1);
-        eased = THREE.MathUtils.lerp(slideRouteStart, 1, slideProgress);
-      }
+    if (animation.flip) eased = obiWanFlipTravelProgress(progress, animation.flip);
+    const slideSample = animation.slideTimeline && slideRouteSample(animation.slideTimeline, elapsed);
+    const sliding = Boolean(slideSample?.segment.slide);
+    if (slideSample) {
+      const { segment, progress: part } = slideSample;
+      const travel = !segment.slide && animation.flip && segment.start === 0 ? obiWanFlipTravelProgress(part, animation.flip)
+        : segment.slide || constantLocomotionSpeed ? part : THREE.MathUtils.smoothstep(part, 0, 1);
+      eased = THREE.MathUtils.lerp(segment.from, segment.to, travel) / travelSquares;
     }
     if (animation.pocketLensRecoil && group.visible && !group.userData.defeated) {
       const samples = Math.ceil((animation.travelSquares ?? 1) * 2);
@@ -7091,11 +7221,12 @@ function updateCharacterMovement(time: number) {
       const first = Math.floor((animation.routeProgress ?? 0) * samples) + 1;
       for (let i = first; i <= eased * samples; i++) {
         const fraction = i / samples;
-        const sliding = animation.slideSegmentIndex !== undefined &&
-          fraction >= (animation.slideStartsAtMs === 0 ? 0 : animation.slideSegmentIndex / segments);
+        const routeSquare = fraction * travelSquares;
+        const sliding = animation.slideTimeline?.segments.some((segment) =>
+          segment.slide && routeSquare >= segment.from && routeSquare <= segment.to);
         if (!sliding && (i % 2 !== 0 || animation.flip || animation.danceThrough || animation.forced)) continue;
         moveAlongAnimationRoute(pipeContactPoint, animation.from, animation.to, animation.path, fraction, characterMovementDirection);
-        pipeWater.contact(pipeContactPoint, characterMovementDirection, time / 1000, sliding);
+        pipeWater.contact(pipeContactPoint, characterMovementDirection, time / 1000, Boolean(sliding));
       }
     }
     animation.routeProgress = eased;
@@ -7123,17 +7254,17 @@ function updateCharacterMovement(time: number) {
         group.rotation.y = characterFacingRotation(group, dx, dz);
       }
     }
-    const proceduralMotion = !animation.pyrodash && !animation.fyrebanksDash && !animation.verticalOnly && !animation.pocketLensRecoil && group.userData.character !== 'magician' && group.userData.character !== 'shinobi'
+    const proceduralMotion = !sliding && !animation.pyrodash && !animation.fyrebanksDash && !animation.verticalOnly && !animation.pocketLensRecoil && group.userData.character !== 'magician' && group.userData.character !== 'shinobi'
       && !group.userData.orkkAnimation && !group.userData.spectreAnimation && !group.userData.johnAnimation
       && !group.userData.merylinAnimation && !fyrebanksWalk;
     if (proceduralMotion) group.position.y += Math.sin(progress * Math.PI) * 0.1;
     const body = group.children[0];
     if (proceduralMotion) body.rotation.z = Math.sin(progress * Math.PI) * 0.055;
-    else if (fyrebanksWalk) body.rotation.z = 0;
+    else if (fyrebanksWalk || sliding) body.rotation.z = 0;
     if (progress >= 1) {
       group.position.copy(animation.to);
       body.rotation.z = 0;
-      if ((fyrebanksWalk && !isCharacterSliding(animation, time)) || (animation.danceThrough && group.userData.obiWanAnimation) || (animation.flip && group.userData.obiWanAnimation && !isCharacterSliding(animation, time))) animation.completed = true;
+      if (!sliding && (fyrebanksWalk || ((animation.danceThrough || animation.flip) && group.userData.obiWanAnimation))) animation.completed = true;
       else {
         movementAnimations.delete(playerId);
         if (animation.danceThrough) renderUI();
@@ -7143,7 +7274,23 @@ function updateCharacterMovement(time: number) {
 }
 
 function isCharacterSliding(animation: CharacterMovementAnimation | undefined, time = performance.now()) {
-  return Boolean(animation && animation.slideStartsAtMs !== undefined && time >= animation.startedAt + animation.slideStartsAtMs);
+  return Boolean(animation?.slideTimeline && time >= animation.startedAt
+    && slideRouteSample(animation.slideTimeline, characterMovementElapsed(animation, time)).segment.slide);
+}
+
+function applyActiveSlidePoses(time: number) {
+  const restores: (() => void)[] = [];
+  for (const [playerId, animation] of movementAnimations) {
+    if (!animation.slideTimeline || !animation.path || time < animation.startedAt) continue;
+    const { segment, progress } = slideRouteSample(animation.slideTimeline, characterMovementElapsed(animation, time));
+    const group = dummyGroups.get(playerId);
+    if (!segment.slide || !group?.visible) continue;
+    const entry = animation.path[segment.slide.entryIndex - 1];
+    const before = animation.path[segment.slide.entryIndex - 2] ?? animation.from;
+    const restore = applySlidePose(group, gameState.players[playerId].character, entry.x - before.x, entry.z - before.z, progress, segment.slide.collided);
+    if (restore) restores.push(restore);
+  }
+  return restores;
 }
 
 function startImpactTriggeredCharacterMovement(animationId: string, startedAt: number, routeProgress = 1) {
@@ -7437,17 +7584,16 @@ function updateObjectMovement(time: number) {
       });
     } else if (animation.destroy) {
       animation.destructionPieces?.forEach((piece) => {
-        const flight = piece.landingHeight === undefined ? progress : Math.min(1, progress / .60);
-        piece.mesh.position.copy(piece.origin).addScaledVector(piece.velocity, flight);
-        if (piece.landingHeight === undefined) piece.mesh.position.y -= 1.25 * flight * flight;
-        else piece.mesh.position.y = THREE.MathUtils.lerp(piece.origin.y, piece.landingHeight, flight)
-          + 4 * piece.velocity.y * flight * (1 - flight);
+        piece.mesh.position.copy(piece.origin).addScaledVector(piece.velocity, progress);
+        if (piece.landingHeight === undefined) piece.mesh.position.y -= 1.25 * progress * progress;
+        else piece.mesh.position.y = THREE.MathUtils.lerp(piece.origin.y, piece.landingHeight, progress)
+          + 4 * piece.velocity.y * progress * (1 - progress);
         piece.mesh.rotation.set(
-          piece.rotation.x + piece.angularVelocity.x * flight,
-          piece.rotation.y + piece.angularVelocity.y * flight,
-          piece.rotation.z + piece.angularVelocity.z * flight,
+          piece.rotation.x + piece.angularVelocity.x * progress,
+          piece.rotation.y + piece.angularVelocity.y * progress,
+          piece.rotation.z + piece.angularVelocity.z * progress,
         );
-        const fade = 1 - THREE.MathUtils.smoothstep(progress, piece.landingHeight === undefined ? .38 : .74, 1);
+        const fade = 1 - THREE.MathUtils.smoothstep(progress, piece.landingHeight === undefined ? .38 : .65, 1);
         (piece.mesh.material as THREE.Material).opacity = piece.baseOpacity * fade;
       });
       if (!animation.destructionPieces) {
@@ -7827,7 +7973,10 @@ function createDummy(color: number) {
   add(new THREE.CapsuleGeometry(0.29, 0.68, 8, 16), material, [0, 1.07, 0]);
   add(new THREE.TorusGeometry(0.31, 0.055, 10, 28), accent, [0, 1.34, 0]).rotation.x = Math.PI / 2;
   for (const side of [-1, 1]) {
-    const arm = add(new THREE.CapsuleGeometry(0.095, 0.58, 5, 10), material, [side * 0.42, 1.12, 0]); arm.rotation.z = side * -0.18;
+    const name = side < 0 ? 'Left' : 'Right';
+    const shoulder = new THREE.Group(); shoulder.name = `Slide${name}Arm`; shoulder.position.set(side * 0.46, 1.39, 0); body.add(shoulder);
+    const arm = add(new THREE.CapsuleGeometry(0.095, 0.58, 5, 10), material, [-side * 0.04, -0.27, 0], shoulder); arm.rotation.z = side * -0.18;
+    const hand = new THREE.Object3D(); hand.name = `Slide${name}Hand`; hand.position.set(-side * 0.09, -0.54, 0); shoulder.add(hand);
     const leg = add(new THREE.CapsuleGeometry(0.12, 0.68, 5, 10), material, [side * 0.16, 0.43, 0]); leg.rotation.z = side * 0.04;
   }
   const base = add(new THREE.CylinderGeometry(0.52, 0.62, 0.12, 32), accent, [0, 0.12, 0], root);
@@ -7877,7 +8026,7 @@ function createArenaPillar() {
   if (arenaId === 'pipe') {
     root.name = 'Pipe Column';
     root.userData.pillarVariant = 'pipe';
-    root.scale.setScalar(1.25);
+    root.scale.set(1.25, 1.125, 1.25);
     const fallback = new THREE.Group();
     root.add(fallback);
     const metal = new THREE.MeshStandardMaterial({ color: PIPE_IRON, metalness: .48, roughness: .55 });
@@ -7934,16 +8083,6 @@ function showBestOfThreeModeSelect(flow: 'hotseat' | 'online') {
     else showHotseatCharacterSelect('duel', 'nagrand', seriesMode);
   }));
   panel.querySelector<HTMLButtonElement>('#backToFormat')!.addEventListener('click', () => showFormatSelect(flow));
-}
-
-function createPipeButton() {
-  const root = new THREE.Group();
-  root.name = 'Flood Button';
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 0.35, 16), new THREE.MeshStandardMaterial({ color: 0x38474d, metalness: 0.55 }));
-  base.position.y = 0.18; base.castShadow = true; root.add(base);
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.42, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0xc43d3f, emissive: 0x431114, emissiveIntensity: 0.55 }));
-  button.position.y = 0.45; button.castShadow = true; root.add(button);
-  return root;
 }
 
 function loadArenaCrateAsset() {
@@ -8542,14 +8681,15 @@ function enemyAttackAnimationActive(defenderId: PlayerId, time: number) {
   return false;
 }
 
-function startJohnBlessingAnimation(state: JohnAnimationState, presentation: BlessingPresentation) {
-  if (!johnAnimationAvailableInForm('Blessing', state.spirit)) return false;
-  state.actions[state.current].fadeOut(0.08);
+function startJohnBlessingAnimation(state: JohnAnimationState, presentation: BlessingPresentation, time: number) {
   const action = state.actions.Blessing;
+  if (!action || !johnAnimationAvailableInForm('Blessing', state.spirit)) return false;
+  state.actions[state.current].fadeOut(0.08);
   action.stop();
   action.reset().setEffectiveTimeScale(1).fadeIn(0.08).play();
   state.current = 'Blessing';
   state.blessing = { presentation };
+  presentation.finishBy = time + action.getClip().duration * 1000 + 900;
   if (state.staff) applyJohnScepterPose(state.staff, 'Blessing');
   return true;
 }
@@ -8568,8 +8708,27 @@ function releaseBlessingPresentation(presentation: BlessingPresentation) {
   const group = dummyGroups.get(presentation.playerId);
   const player = gameState.players[presentation.playerId];
   if (group && player) updateStoicShellAura(group, displayedStoicShell(presentation.playerId, player.stoicShell));
-  renderUI();
+  if (isReplayViewer) updateCharacterHealthBars(true);
+  else renderUI();
   if (gameState.objectPushAnimations.some((event) => event.arcaneBarrier?.waitForAttackEffectIds?.includes(presentation.id))) syncBoard();
+}
+
+function finishBlessingPresentation(presentation: BlessingPresentation, state?: JohnAnimationState) {
+  const queue = blessingPresentationQueues.get(presentation.playerId);
+  if (queue?.[0] === presentation) {
+    queue.shift();
+    if (!queue.length) blessingPresentationQueues.delete(presentation.playerId);
+  }
+  if (state?.blessing?.presentation === presentation) {
+    state.blessing = undefined;
+    if (state.current === 'Blessing' && state.deathEndsAt === undefined) {
+      state.actions.Blessing.fadeOut(0.16);
+      state.actions.Idle.reset().setEffectiveTimeScale(1).fadeIn(0.16).play();
+      state.current = 'Idle';
+      if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
+    }
+  }
+  releaseBlessingPresentation(presentation);
 }
 
 function updateBlessingPresentationQueues(time: number) {
@@ -8579,35 +8738,34 @@ function updateBlessingPresentationQueues(time: number) {
     const player = gameState.players[playerId];
     const group = dummyGroups.get(playerId);
     const state = group?.userData.johnNormalAnimation as JohnAnimationState | undefined;
-    if (!player || player.character !== 'john-christ' || player.hp <= 0) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
+    if (!player || player.character !== 'john-christ' || player.hp <= 0 || !johnAnimationAvailableInForm('Blessing', player.spiritForm)) {
+      finishBlessingPresentation(presentation, state);
       continue;
     }
-    // Gameplay must never wait for a clip that does not exist in the active
-    // form. Resolve the event immediately and skip only its presentation.
-    if (!johnAnimationAvailableInForm('Blessing', player.spiritForm)) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
-      continue;
-    }
-    if (!state) {
-      if (group?.userData.characterModelLoadSettled !== false) {
-        releaseBlessingPresentation(presentation);
-        queue.shift();
+    if (presentation.finishBy !== undefined) {
+      if (state?.blessing?.presentation !== presentation || state.current !== 'Blessing' || time >= presentation.finishBy) {
+        finishBlessingPresentation(presentation, state);
       }
       continue;
     }
-    if (state.blessing) continue;
-    if (presentation.source === 'attack' && presentation.playAttackFirst) {
-      if (johnAttackAnimationActive(playerId)) presentation.attackObserved = true;
-      if (!presentation.attackObserved || state.attack) continue;
+    presentation.waitingSince ??= time;
+    const waited = time - presentation.waitingSince;
+    // Resolve the visual event even if a model or an attack never becomes ready.
+    if (waited >= BLESSING_WAIT_TIMEOUT_MS) {
+      finishBlessingPresentation(presentation, state);
+      continue;
     }
+    if (!state) {
+      if (group?.userData.characterModelLoadSettled !== false) finishBlessingPresentation(presentation);
+      continue;
+    }
+    if (johnAttackAnimationActive(playerId)) {
+      presentation.attackObserved = true;
+      continue;
+    }
+    if (presentation.source === 'attack' && presentation.playAttackFirst && !presentation.attackObserved && waited < BLESSING_ATTACK_START_GRACE_MS) continue;
     if (presentation.source === 'block' && enemyAttackAnimationActive(playerId, time)) continue;
-    if (!startJohnBlessingAnimation(state, presentation)) {
-      releaseBlessingPresentation(presentation);
-      queue.shift();
-    }
+    if (!startJohnBlessingAnimation(state, presentation, time)) finishBlessingPresentation(presentation);
   }
 }
 
@@ -8857,7 +9015,7 @@ function resetPerkUndoVisuals() {
   for (const { mesh } of moonwaveAnimations.splice(0)) removeEffect(mesh);
   for (const { group } of johnCastProjectiles.splice(0)) removeEffect(group);
   for (const { group } of holyFireAnimations.splice(0)) removeEffect(group);
-  for (const { group } of stoicShellHealAnimations.splice(0)) removeEffect(group);
+  for (const animation of stoicShellHealAnimations.splice(0)) animation.dispose();
   for (const { group } of manaConsumeAnimations.splice(0)) removeEffect(group);
   for (const { line } of replicatePullAnimations.splice(0)) removeEffect(line);
   for (const { line } of spectreRelocateTethers.splice(0)) removeEffect(line);
@@ -8949,7 +9107,7 @@ function botActionPresentationActive(time: number) {
   if (combatAnimationImpactPending() || (Number.isFinite(postCombatVisualNotBefore) && time < postCombatVisualNotBefore)
     || actionMovementAndEffectsActive() || loganPowerWaits.size > 0 || loganAttackVisuals.length > 0
     || merylinImpactWaits.size > 0 || orkkAttackImpactWaits.size > 0 || obiWanAttackImpactWaits.size > 0 || johnCastWaits.size > 0
-    || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0
+    || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0 || blessingPresentationQueues.size > 0
     || spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual || counterspellVisuals.length > 0 || arcaneBarriersActive()) return true;
   for (const group of dummyGroups.values()) {
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
@@ -8967,14 +9125,15 @@ function botActionPresentationActive(time: number) {
   return false;
 }
 
-function finishingBlowVisualsActive(time: number) {
+function finishingBlowVisualsActive(time: number, includeHeldPowers = true) {
   if (actionMovementAndEffectsActive()) return true;
   if (damageNumbers.length > 0 || statEffectBubbles.length > 0 || stoicShellHealAnimations.length > 0 || manaConsumeAnimations.length > 0) return true;
   for (const group of dummyGroups.values()) {
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
-    if (wizard?.power) return true;
+    if (wizard?.power && (includeHeldPowers || wizard.power.phase !== 'holding')) return true;
     const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
-    if (obiWan?.power || (obiWan?.attack && !obiWan.attack.finished)) return true;
+    if (obiWan?.power && (includeHeldPowers || obiWan.power.phase !== 'holding')) return true;
+    if (obiWan?.attack && !obiWan.attack.finished) return true;
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
     if (orkk?.deathEndsAt === undefined && orkk?.oneShotUntil && time < orkk.oneShotUntil) return true;
     const spectre = group.userData.spectreAnimation as SpectreAnimationState | undefined;
@@ -9458,8 +9617,7 @@ function updateWizardAnimation(group: THREE.Group, moving: boolean, deltaSeconds
   if (moving && movement && !movement.forced && !movement.verticalOnly) {
     const progress = THREE.MathUtils.clamp((performance.now() - movement.startedAt) / movement.duration, 0, 1);
     const segmentCount = Math.max(1, movement.path?.length ?? movement.travelSquares ?? 1);
-    const approach = movement.slideStartsAtMs === undefined ? progress
-      : progress * movement.duration / Math.max(1, movement.slideStartsAtMs) * (movement.slideSegmentIndex ?? segmentCount) / segmentCount;
+    const approach = movement.slideTimeline ? movement.routeProgress ?? 0 : progress;
     const route = merylinRouteMotion([movement.from, ...(movement.path?.length ? movement.path : [movement.to])], approach);
     motion = { squares: movement.travelSquares ?? segmentCount, fastRun: movement.fastRun, travelledDistance: route.travelledDistance, bodyScale: group.children[0].scale.x };
   }
@@ -9541,28 +9699,47 @@ function spawnPerkUseLabel(event: PerkUseEvent) {
     if (character) loganAttackVisuals.push(new PreparationVisual(scene, character.position,
       performance.now(), event.level ?? 1, character));
   }
-  if (!perkLabelsVisible) return;
-  perkUseLabels.get(event.playerId)?.element.remove();
+  spawnCardUseLabel(event);
+}
+
+function spawnCardUseLabel(event: Omit<PerkUseEvent, 'cardId'> & { cardId?: CardTypeId; objectId?: string; combatPosition?: Cell }) {
+  if (!perkLabelsVisible && !isReplayViewer) return;
+  removePerkUseLabel(event.playerId);
   const element = document.createElement('div');
   element.className = 'perk-use-label';
+  element.classList.toggle('replay-combat-label', Boolean(event.combatPosition));
   element.style.setProperty('--player-color', playerUiColor(event.playerId));
   element.innerHTML = cardTextHtml(event.level ? `${event.name} - lvl${event.level}` : event.name);
   overheadStatusLayer.appendChild(element);
+  if (event.combatPosition) {
+    element.style.visibility = 'hidden';
+    overlayMeasurements.observe(element);
+  }
   perkUseLabels.set(event.playerId, {
     element,
     cardId: event.cardId,
+    objectId: event.objectId,
+    combatPosition: event.combatPosition,
     startedAt: performance.now(),
     fadeDuration: PERK_LABEL_FADE_MS,
     cellKey: cellLabel(gameState.players[event.playerId].position),
   });
 }
 
+function removePerkUseLabel(playerId: PlayerId) {
+  const label = perkUseLabels.get(playerId);
+  if (!label) return;
+  if (label.combatPosition) overlayMeasurements.forget(label.element);
+  label.element.remove();
+  perkUseLabels.delete(playerId);
+}
+
 function clearPerkUseLabels() {
-  perkUseLabels.forEach((label) => label.element.remove());
-  perkUseLabels.clear();
+  for (const playerId of perkUseLabels.keys()) removePerkUseLabel(playerId);
 }
 
 function fadePerkUseLabelForMovement(playerId: PlayerId, cellKey: string, cause?: GameState['players'][PlayerId]['visualMovementCause'], sourceCardId?: CardTypeId) {
+  if (isReplayViewer) return;
   const label = perkUseLabels.get(playerId);
   if (!label || label.cellKey === cellKey) return;
   label.cellKey = cellKey;
@@ -9572,10 +9749,12 @@ function fadePerkUseLabelForMovement(playerId: PlayerId, cellKey: string, cause?
 }
 
 function updatePerkUseLabels(time: number) {
+  const combatLabels: { element: HTMLDivElement; x: number; bottom: number; width: number; height: number }[] = [];
   perkUseLabels.forEach((label, playerId) => {
-    const group = dummyGroups.get(playerId);
+    const object = label.objectId ? objectGroups.get(label.objectId) : undefined;
+    const group = object ?? dummyGroups.get(playerId);
     const healthBar = characterHealthBars.get(playerId);
-    if (!perkLabelsVisible || !group?.visible || !healthBar) {
+    if (!label.combatPosition && ((!perkLabelsVisible && !isReplayViewer) || !group?.visible || !healthBar)) {
       label.element.classList.add('hidden');
       return;
     }
@@ -9583,18 +9762,35 @@ function updatePerkUseLabels(time: number) {
     if (!label.fadeStartedAt && time >= naturalFadeAt) label.fadeStartedAt = naturalFadeAt;
     const opacity = label.fadeStartedAt ? 1 - (time - label.fadeStartedAt) / label.fadeDuration : 1;
     if (opacity <= 0) {
-      label.element.remove();
-      perkUseLabels.delete(playerId);
+      removePerkUseLabel(playerId);
       return;
     }
-    perkLabelScreenPosition.copy(healthBar.position).project(camera);
+    if (object) perkLabelScreenPosition.copy(object.position).addScaledVector(camera.up, 2.4);
+    else if (group?.visible && healthBar) perkLabelScreenPosition.copy(healthBar.position);
+    else if (label.combatPosition) perkLabelScreenPosition.copy(worldPosition(label.combatPosition)).y += 2.4;
+    perkLabelScreenPosition.project(camera);
     const onScreen = perkLabelScreenPosition.z >= -1 && perkLabelScreenPosition.z <= 1;
-    label.element.classList.toggle('hidden', !onScreen);
+    label.element.classList.toggle('hidden', !onScreen && !label.combatPosition);
     const projectedY = (-perkLabelScreenPosition.y * 0.5 + 0.5) * renderedBoardHeight;
-    const statusTop = overheadStatusBounds.get(playerId)?.top ?? projectedY - 26;
-    positionOverlay(label.element, (perkLabelScreenPosition.x * 0.5 + 0.5) * renderedBoardWidth, Math.min(projectedY - 26, statusTop - 10));
+    const statusTop = (object ? undefined : overheadStatusBounds.get(playerId)?.top) ?? projectedY - 26;
+    const x = (perkLabelScreenPosition.x * 0.5 + 0.5) * renderedBoardWidth;
+    const bottom = Math.min(projectedY - 26, statusTop - 10);
+    if (label.combatPosition) {
+      const size = overlayMeasurements.dimensions(label.element);
+      if (!size?.width || !size.height) return;
+      combatLabels.push({ element: label.element, ...size,
+        x: Number.isFinite(x) ? x : renderedBoardWidth / 2, bottom: Number.isFinite(bottom) ? bottom : renderedBoardHeight / 2 });
+    } else positionOverlay(label.element, x, bottom);
     label.element.style.opacity = String(THREE.MathUtils.clamp(opacity, 0, 1));
   });
+  if (combatLabels.length) {
+    const positions = layoutReplayLabels(combatLabels, renderedBoardWidth, renderedBoardHeight, replayHeaderBottom);
+    positions.forEach(({ x, bottom }, index) => {
+      const { element } = combatLabels[index];
+      positionOverlay(element, x, bottom);
+      element.style.visibility = '';
+    });
+  }
 }
 
 function playSpectreAnimation(group: THREE.Group, name: SpectreAnimationName, fade = 0.12) {
@@ -10085,13 +10281,19 @@ function createWreckna(playerColor = 0x169bd3) {
   for (const side of [-1, 1]) {
     const shoulder = add(new THREE.ConeGeometry(0.25, 0.62, 5), armor, [side * 0.43, 1.58, 0]);
     shoulder.rotation.z = side * -Math.PI / 2; shoulder.rotation.y = Math.PI / 2;
-    const upperArm = add(new THREE.CapsuleGeometry(0.07, 0.43, 5, 9), side > 0 ? boneDark.clone() : boneDark, [side * 0.49, 1.2, 0]);
-    upperArm.name = side > 0 ? 'WrecknaRightArm' : 'WrecknaLeftArm';
+    const name = side > 0 ? 'Right' : 'Left';
+    const arm = new THREE.Group(); arm.name = `Slide${name}Arm`; arm.position.set(side * 0.43, 1.48, 0); body.add(arm);
+    const upperArm = add(new THREE.CapsuleGeometry(0.07, 0.43, 5, 9), side > 0 ? boneDark.clone() : boneDark, [side * 0.06, -0.28, 0], arm);
+    upperArm.name = `Wreckna${name}Arm`;
     upperArm.rotation.z = side * 0.24;
-    const hand = add(new THREE.SphereGeometry(0.105, 12, 9), side > 0 ? bone.clone() : bone, [side * 0.56, 0.91, -0.02]);
-    hand.name = side > 0 ? 'WrecknaRightHand' : 'WrecknaLeftHand';
+    const wrist = new THREE.Group(); wrist.name = `Slide${name}Hand`; wrist.position.set(side * 0.13, -0.57, -0.02); arm.add(wrist);
+    const hand = add(new THREE.SphereGeometry(0.105, 12, 9), side > 0 ? bone.clone() : bone, [0, 0, 0], wrist);
+    hand.name = `Wreckna${name}Hand`;
+    if (side > 0) {
+      const mightLight = new THREE.PointLight(0xff2638, 3.8, 2.5);
+      mightLight.name = 'WrecknaMightLight'; mightLight.position.set(-0.01, 0.22, -0.02); mightLight.visible = false; wrist.add(mightLight);
+    }
   }
-  const mightLight = new THREE.PointLight(0xff2638, 3.8, 2.5); mightLight.name = 'WrecknaMightLight'; mightLight.position.set(0.55, 1.13, -0.04); mightLight.visible = false; body.add(mightLight);
   const skull = add(new THREE.SphereGeometry(0.25, 20, 15), bone, [0, 1.98, 0]); skull.scale.set(0.82, 1, 0.78);
   const jaw = add(new THREE.BoxGeometry(0.27, 0.16, 0.2), boneDark, [0, 1.79, -0.035]); jaw.rotation.x = -0.08;
   for (const side of [-1, 1]) {
@@ -10459,16 +10661,9 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
   if (state.blessing) {
     state.mixer.update(deltaSeconds);
     const action = state.actions.Blessing;
-    if (action.time >= JOHN_BLESSING_RELEASE_SECONDS) releaseBlessingPresentation(state.blessing.presentation);
-    if (action.isRunning() && action.time < action.getClip().duration - 1 / 120) return;
-    releaseBlessingPresentation(state.blessing.presentation);
-    const queue = playerId ? blessingPresentationQueues.get(playerId) : undefined;
-    if (queue?.[0] === state.blessing.presentation) queue.shift();
-    state.blessing = undefined;
-    action.fadeOut(0.16);
-    state.actions.Idle.reset().setEffectiveTimeScale(1).fadeIn(0.16).play();
-    state.current = 'Idle';
-    if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
+    const presentation = state.blessing.presentation;
+    if (!action.isRunning() || action.time >= action.getClip().duration - 1 / 120) finishBlessingPresentation(presentation, state);
+    else if (action.time >= JOHN_BLESSING_RELEASE_SECONDS) releaseBlessingPresentation(presentation);
     return;
   }
   const movement = playerId ? movementAnimations.get(playerId) : undefined;
@@ -10634,19 +10829,10 @@ function syncStoicShellHealAnimations() {
     if (!eventId) continue;
     if (processedStoicShellHeals.has(eventId)) continue;
     processedStoicShellHeals.add(eventId);
-    const group = new THREE.Group();
-    const beamMaterial = new THREE.MeshBasicMaterial({ color: 0xfff2a0, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.82, 6.4, 32, 1, true), beamMaterial);
-    beam.position.y = 3.2;
-    const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xffdc4d, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.68, 48), ringMaterial);
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
-    const crownMaterial = new THREE.MeshBasicMaterial({ color: 0xffffc7, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const crown = new THREE.Mesh(new THREE.RingGeometry(0.34, 1.05, 64), crownMaterial);
-    crown.rotation.x = -Math.PI / 2; crown.position.y = 6.18;
-    const light = new THREE.PointLight(0xffe77d, 10, 7); light.position.y = 2.2;
-    group.add(beam, ring, crown, light); group.position.copy(worldPosition(player.position)); scene.add(group);
-    stoicShellHealAnimations.push({ group, beam, ring, crown, light, startedAt: performance.now() });
+    const visual = createStoicShellHealVisual();
+    visual.group.position.copy(worldPosition(player.position));
+    scene.add(visual.group);
+    stoicShellHealAnimations.push({ ...visual, startedAt: performance.now() });
   }
 }
 
@@ -10654,20 +10840,9 @@ function updateStoicShellHealAnimations(time: number) {
   for (let index = stoicShellHealAnimations.length - 1; index >= 0; index--) {
     const animation = stoicShellHealAnimations[index];
     const progress = Math.min(1, (time - animation.startedAt) / 2100);
-    const pulse = 0.76 + Math.sin(progress * Math.PI * 6) * 0.14;
-    animation.beam.scale.set(pulse, 1, pulse);
-    animation.ring.scale.setScalar(0.7 + progress * 1.8);
-    animation.crown.rotation.z = progress * Math.PI * 1.5;
-    animation.crown.scale.setScalar(0.86 + Math.sin(progress * Math.PI) * 0.35);
-    (animation.beam.material as THREE.MeshBasicMaterial).opacity = 0.72 * (1 - progress);
-    (animation.ring.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - progress);
-    (animation.crown.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - progress);
-    animation.light.intensity = 10 * (1 - progress);
+    animation.update(progress);
     if (progress < 1) continue;
-    scene.remove(animation.group);
-    animation.beam.geometry.dispose(); (animation.beam.material as THREE.Material).dispose();
-    animation.ring.geometry.dispose(); (animation.ring.material as THREE.Material).dispose();
-    animation.crown.geometry.dispose(); (animation.crown.material as THREE.Material).dispose();
+    animation.dispose();
     stoicShellHealAnimations.splice(index, 1);
   }
 }
@@ -11775,9 +11950,10 @@ function sizeArenaFloor(width: number, height: number) {
   if (pipeSand) pipeSand.visible = arena === 'pipe';
   if (arena === 'pipe') {
     if (!pipeSand) {
-      pipeWater = createPipeWater();
+      const wallSpan = pipePerimeterScale(width, height) * 1.90;
+      pipeWater = createPipeWater(wallSpan);
       scene.add(pipeWater.group);
-      pipeSand = createPipeSand(width, height, pipePerimeterScale(width, height) * 1.90, renderer.capabilities.getMaxAnisotropy(), hologramShaderTime);
+      pipeSand = createPipeSand(width, height, wallSpan, renderer.capabilities.getMaxAnisotropy(), hologramShaderTime);
       scene.add(pipeSand);
     }
     return;
@@ -11872,8 +12048,10 @@ function worldPosition(cell: Cell) {
   return new THREE.Vector3((cell.x - (visualBoardWidth() + 1) / 2) * 1.92, highGround ? highGroundY : slide ? slideY : .08 - trenchDepth, (cell.y - (visualBoardHeight() - 1) / 2) * 1.92);
 }
 
-function automaticSlideSegmentIndex(movement: NonNullable<GameState['players'][PlayerId]['visualMovement']>) {
-  if (movement.slideEffectsIgnored) return undefined;
+function recordedSlideSections(movement: NonNullable<GameState['players'][PlayerId]['visualMovement']>) {
+  if (movement.slideEffectsIgnored) return [];
+  if (movement.slideSections) return movement.slideSections;
+  // Older saved replays recorded the gliding path without marking its sections.
   const route = [movement.from, ...movement.path];
   const arena = visualArena();
   for (let entryIndex = 1; entryIndex < route.length - 1; entryIndex++) {
@@ -11883,9 +12061,14 @@ function automaticSlideSegmentIndex(movement: NonNullable<GameState['players'][P
     if (!arena.slideSquares?.includes(cellLabel(slideSquare)) || (gameState.elevations[cellLabel(enteredFrom)] ?? 0) <= 0) continue;
     const dx = slideSquare.x - enteredFrom.x;
     const dy = slideSquare.y - enteredFrom.y;
-    if (forcedTo.x - slideSquare.x === dx && forcedTo.y - slideSquare.y === dy) return entryIndex;
+    if (forcedTo.x - slideSquare.x === dx && forcedTo.y - slideSquare.y === dy) {
+      let exitIndex = entryIndex + 1;
+      while (exitIndex + 1 < route.length && route[exitIndex + 1].x - route[exitIndex].x === dx
+        && route[exitIndex + 1].y - route[exitIndex].y === dy) exitIndex++;
+      return [{ entryIndex, exitIndex, collided: false }];
+    }
   }
-  return undefined;
+  return [];
 }
 
 function syncSpectreShadowTrail() {
@@ -12202,6 +12385,9 @@ function syncBoard() {
     const targetKey = cellLabel(cell);
     const previousKey = lastVisualCells.get(id);
     const recordedMovement = gameState.players[id].visualMovement;
+    const slideAnimationId = recordedMovement?.slideSections?.length ? recordedMovement.animationId : undefined;
+    const newSlide = recordedMovement && slideAnimationId && slideAnimationId !== group.userData.lastSlideAnimationId
+      && cellLabel(recordedMovement.from) === previousKey;
     const deferMovementUntilCombatImpact = previousKey !== undefined
       && previousKey !== targetKey
       && recordedMovement?.sourceCardId === 'knee-blast'
@@ -12220,12 +12406,14 @@ function syncBoard() {
     } else if (character === 'wreckna' && !entombed && !wasVisible) {
       group.position.copy(target);
       movementAnimations.delete(id);
+      group.userData.lastSlideAnimationId = slideAnimationId;
     } else if (fastLightbringerSwap) {
       movementAnimations.set(id, { from: group.position.clone(), to: target.clone(), startedAt: performance.now(), duration: LIGHTBRINGER_SWAP_MS, teleport: true });
     } else if (!previousKey) {
       group.position.copy(target);
       faceCharacterTowardNearestOpponent(group, id);
-    } else if (previousKey !== targetKey || (recordedMovement?.sourceCardId === 'pyrodash' && recordedMovement.animationId !== group.userData.lastPyrodashAnimationId)
+      group.userData.lastSlideAnimationId = slideAnimationId;
+    } else if (previousKey !== targetKey || newSlide || (recordedMovement?.sourceCardId === 'pyrodash' && recordedMovement.animationId !== group.userData.lastPyrodashAnimationId)
       || (recordedMovement?.fyrebanksDash && recordedMovement.animationId !== group.userData.lastFyrebanksDashAnimationId)) {
       fadePerkUseLabelForMovement(id, targetKey, gameState.players[id].visualMovementCause, gameState.players[id].visualMovement?.sourceCardId);
       const movementCancelled = gameState.players[id].visualMovementCause === 'movement-cancelled';
@@ -12249,7 +12437,8 @@ function syncBoard() {
         const walkingPath = recordedPathMatches ? recordedMovement.path : shouldFollowWalkingPath ? movementPath(gameState, { ...gameState.players[id], position: previousCell }, cell) : [];
         const visualPath = movementCancelled ? cancellationPath : walkingPath.map(worldPosition);
         const travelSquares = Math.max(1, visualPath.length || distanceFromWorld(from, target));
-        const slideSegmentIndex = recordedPathMatches && recordedMovement ? automaticSlideSegmentIndex(recordedMovement) : undefined;
+        const slides = recordedPathMatches && recordedMovement ? recordedSlideSections(recordedMovement) : [];
+        if (slideAnimationId) group.userData.lastSlideAnimationId = slideAnimationId;
         const pocketLensRecoil = recordedPathMatches && recordedMovement.sourceCardId === 'pocket-lens'
           && Boolean(recordedMovement.triggerAnimationId);
         const forced = gameState.players[id].visualMovementCause === 'enemy-ability' || pocketLensRecoil;
@@ -12292,18 +12481,10 @@ function syncBoard() {
               : !forced && character === 'john-christ'
                 ? gameState.players[id].spiritForm ? johnSpiritMovementDuration(travelSquares) : johnMovementDuration(travelSquares, fastRun)
               : 320 + travelSquares * 150;
-        const locomotionDuration = slideSegmentIndex === undefined
-          ? fullRouteLocomotionDuration
-          : flip ? fullRouteLocomotionDuration : fullRouteLocomotionDuration * slideSegmentIndex / travelSquares;
-        const directSlide = slideSegmentIndex === 1;
-        const slideStartsAtMs = slideSegmentIndex === undefined ? undefined : directSlide ? 0
-          : fyrebanksDash ? locomotionDuration : Math.max(0, locomotionDuration - SLIDE_EARLY_TRIGGER_MS);
-        const slideSteps = slideSegmentIndex === undefined ? 0 : travelSquares - slideSegmentIndex;
-        const duration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS
-          : slideStartsAtMs === undefined ? locomotionDuration
-          : directSlide ? DIRECT_SLIDE_GLIDE_DURATION_MS + Math.max(0, slideSteps - 1) * SLIDE_GLIDE_DURATION_MS
-            : slideStartsAtMs + slideSteps * SLIDE_GLIDE_DURATION_MS;
-        const movement = { pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideSegmentIndex, slideStartsAtMs };
+        const fixedDuration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS : undefined;
+        const glide = slideTimeline(slides, travelSquares, fullRouteLocomotionDuration, flip?.durationMs, fixedDuration);
+        const duration = glide?.duration ?? fixedDuration ?? fullRouteLocomotionDuration;
+        const movement = { pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideTimeline: glide };
         const trigger = recordedMovement?.triggerAnimationId;
         if (trigger && (recordedMovement.sourceCardId !== 'pocket-lens' || pendingPocketLens.has(trigger))) {
           const queued = impactTriggeredCharacterMovements.get(trigger) ?? [];
@@ -12676,7 +12857,7 @@ function syncBoard() {
         }
       }, event.attackCardId, logicalFrom, event.attackerWasInSpiritForm, event.attackLensWaypoints);
     }
-    const destructionMs = group.userData.objectKind === 'wooden-box' && !event.shadowDissolve ? 1800 : 900;
+    const destructionMs = group.userData.objectKind === 'wooden-box' && !event.shadowDissolve ? 1080 : 900;
     const duration = event.id.includes('-spectre-relocate-') ? SPECTRE_RELOCATE_SWAP_MS : shieldThrow ? 110 + travelSquares * 72 : isOrkkRecall ? 210 + travelSquares * 115 : event.destroy ? destructionMs : event.parachute ? 2600 : 440 + (event.path?.length ?? travelSquares) * 190;
     const impactDamage = pendingDamageVisuals.get(event.id);
     pendingDamageVisuals.delete(event.id);
@@ -13156,6 +13337,7 @@ function updateFyreAttackPreview(preview?: typeof fyreAttackPreview) {
 }
 
 function updateFyrebanksPreview() {
+  if (isReplayViewer) return;
   const player = gameState.players[actingPlayer()];
   if (player.character !== 'fyrebanks' || !canLocalAct(player.id) || !['active', 'defending', 'choosing-ray-of-fire-square', 'choosing-lens-target'].includes(gameState.phase)
     || (gameState.phase === 'defending' ? gameState.pendingAttack?.defenderId : gameState.activePlayerId) !== player.id) {
@@ -13443,7 +13625,9 @@ function highlightCells() {
       else if (attackTargetValid && selected.kind === 'attack' && (selectedCard?.cardId === 'moonlight' || selectedCard?.cardId === 'shield-bash' || selectedCard?.cardId === 'knee-blast') && objectOnCell && !playerOnCell) command = { type: 'attack', playerId: activePlayer.id, cardInstanceId: selected.cardInstanceId, targetId: objectOnCell.id, targetKind: 'object' };
       if (command) movementPreviewRoutes.set(mesh, { kind: 'ability', command });
     }
-    const targetSquareValid = attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
+    const necronomiconExtraTombValid = gameState.phase === 'choosing-necronomicon-extra-tomb'
+      && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
+    const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
     const valid = gameState.phase === 'choosing-lens-target' ? lensTargetValid : gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const highlightColor = gameState.phase === 'choosing-lens-target' ? (lensTargetValid ? 0xffd45a : 0x000000) : gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? 0x19d3a2 : 0x000000;
@@ -13489,6 +13673,7 @@ function highlightCells() {
 }
 
 function updateMovementPathPreview() {
+  if (isReplayViewer) return;
   let preview: MovementPreview | undefined = lensPreviewRoute;
   const showMovement = movementPreviewEnabled || movementPreviewAltKeys.size > 0;
   const wantsPreview = showMovement || shieldPreviewRoutes.size > 0 || [...movementPreviewRoutes.values()].some(entry => entry.kind === 'ability'
@@ -13646,6 +13831,7 @@ function updateMovementPathPreview() {
 }
 
 function updateTargetHighlights(time: number) {
+  if (isReplayViewer) return;
   const selected = selection.getSnapshot().context.selection;
   if (!targetHighlightsDirty && targetHighlightState === gameState && targetHighlightSelection === selected) {
     animateTargetHighlights(time);
@@ -13944,6 +14130,10 @@ function onBoardClick(event: MouseEvent) {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const choice = (gameState as GameState & { wrecknaPhylacteryChoice?: { casterId: PlayerId } | null }).wrecknaPhylacteryChoice;
     if (objectHit && choice) dispatch({ type: 'wreckna-phylactery-replace', playerId: choice.casterId, objectId: objectHit });
+  } else if (gameState.phase === 'choosing-necronomicon-extra-tomb') {
+    const cellHit = hits.find((hit) => hit.object.userData.cell);
+    const casterId = (gameState as GameState & NecronomiconPlacementState).necronomiconExtraTomb?.casterId;
+    if (cellHit && casterId) dispatch({ type: 'necronomicon-extra-tomb-square', playerId: casterId, to: cellHit.object.userData.cell });
   } else if ((gameState.phase as string) === 'choosing-necronomicon-tomb') {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const necronomicon = (gameState as GameState & { necronomicon?: { casterId: PlayerId } | null }).necronomicon;
@@ -14322,11 +14512,17 @@ function onBoardDoubleClick(event: MouseEvent) {
 function resize() {
   const width = boardEl.clientWidth; const height = boardEl.clientHeight;
   if (width < 1 || height < 1) return;
+  const replayHud = isReplayViewer ? document.getElementById('replayHud') : null;
+  if (replayHud) replayHeaderBottom = replayHud.getBoundingClientRect().bottom - boardEl.getBoundingClientRect().top;
   if (width === renderedBoardWidth && height === renderedBoardHeight) return;
   renderedBoardWidth = width;
   renderedBoardHeight = height;
   renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix();
   fitCameraToArena(visualBoardWidth(), visualBoardHeight(), true);
+  if (playback) {
+    playback.boardPose = { position: camera.position.clone(), target: controls.target.clone() };
+    playback.shot = false;
+  }
 }
 
 let browserCharacter: SelectableCharacter = CHARACTER_BROWSER_ORDER[0];
@@ -14876,6 +15072,10 @@ export async function prepareStartupGameGraphics() {
   wrecknaLichTexture = await loadGameArtworkTexture(wrecknaLichIconSource);
   wrecknaLichTexture.colorSpace = THREE.SRGBColorSpace;
   renderer.initTexture(wrecknaLichTexture);
+  if (isReplayViewer) {
+    await receiveReplay();
+    return;
+  }
   for (const character of STARTUP_CHARACTERS) {
     getCharacterPreviewModel(character);
     if (character !== 'kazka') {
@@ -14896,6 +15096,198 @@ export async function prepareStartupGameGraphics() {
   }
   setAssetPreparationStatus();
   queueMicrotask(joinRoomFromUrl);
+}
+
+function receiveReplay() {
+  document.body.classList.add('replay-viewer');
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape') window.parent.postMessage('gridfall-replay-exit', location.origin);
+    if (assetLoading.hidden || event.key === 'Escape') event.stopImmediatePropagation();
+  }, { capture: true });
+  return new Promise<void>((resolve, reject) => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'gridfall-replay') return;
+      window.removeEventListener('message', receive);
+      if (!isMatchReplay(event.data.replay)) { reject(new Error('Invalid match replay.')); return; }
+      startReplay(event.data.replay).then(resolve, reject);
+    };
+    window.addEventListener('message', receive);
+    window.parent.postMessage('gridfall-replay-ready', location.origin);
+  });
+}
+
+async function startReplay(replay: MatchReplay) {
+  const cursor = new ReplayCursor(replay);
+  gameState = cursor.state;
+  await prepareGameResources(visualArena().id, Object.values(gameState.players).map(player => player.character));
+  lightingArenaId = visualArena().id;
+  setArenaLightingDefaults();
+  lobby.classList.add('hidden');
+  game.classList.remove('hidden');
+  controls.enabled = false;
+  const hud = document.createElement('header');
+  hud.id = 'replayHud';
+  hud.className = 'replay-hud';
+  const status = document.createElement('div');
+  status.id = 'replayStatus';
+  status.className = 'replay-status';
+  status.setAttribute('role', 'status');
+  hud.append(byId('hudPortrait1'), status, byId('hudPortrait2').parentElement!);
+  game.append(hud);
+  new ResizeObserver(() => resize()).observe(hud);
+  syncBoard();
+  playback = { cursor, nextAt: performance.now(), deadline: 0, gap: 0,
+    boardPose: { position: camera.position.clone(), target: controls.target.clone() }, shot: false, finished: false };
+  updateReplayStatus();
+  refreshCombatImpactUi();
+  resize();
+}
+
+function renderReplayPortraits() {
+  const view = playback;
+  if (!view) return;
+  const updateHealth = view.finished || !combatImpactUiDeferred();
+  const ids = Object.keys(gameState.players).sort() as PlayerId[];
+  ids.forEach((id, index) => {
+    const player = gameState.players[id];
+    renderHudPortrait(byId(`hudPortrait${index + 1}`), player, {
+      active: !view.finished && gameState.activePlayerId === id,
+      imageUrl: characterProfile(player.character), identity: `${id}:${player.character}`,
+      side: index === 0 ? 'left' : 'right', color: playerUiColor(id), updateHealth,
+    });
+  });
+}
+
+function updateReplayStatus() {
+  const view = playback;
+  if (!view) return;
+  const winner = gameState.winner && gameState.players[gameState.winner];
+  byId('replayStatus').textContent = view.finished ? winner ? `Replay complete · ${winner.name} wins` : 'Replay complete · Draw'
+    : `Round ${gameState.turn} · ${gameState.players[gameState.activePlayerId].name}`;
+}
+
+function setReplayCamera(pose: ReplayCameraPose) {
+  cameraMotion.input(() => {
+    camera.position.copy(pose.position);
+    controls.target.copy(pose.target);
+  });
+}
+
+function frameReplayShot(subjects: THREE.Vector3[], wide: boolean) {
+  const view = playback!;
+  if (!subjects.length || (wide && (view.shot || gameState.combatReveal))) return;
+  const attack = gameState.pendingAttack;
+  const blockers: THREE.Box3[] = [];
+  for (let y = 0; y < visualBoardHeight(); y++) for (let x = 1; x <= visualBoardWidth(); x++) {
+    const cell = { x, y };
+    if (!(gameState.elevations[cellLabel(cell)] > 0)) continue;
+    const pos = worldPosition(cell);
+    blockers.push(new THREE.Box3(new THREE.Vector3(pos.x - .95, pos.y - 2, pos.z - .95),
+      new THREE.Vector3(pos.x + .95, pos.y, pos.z + .95)));
+  }
+  for (const object of gameState.objects) {
+    if (object.hp <= 0 || object.id === attack?.defenderTombId || object.id === attack?.defenderReplicaId || object.id === attack?.attackerReplicaId) continue;
+    if (object.kind !== 'wall-pillar' && object.kind !== 'wooden-box' && object.kind !== 'tomb') continue;
+    const pos = worldPosition(object.position);
+    const height = object.kind === 'wall-pillar' ? 3 : 1.35;
+    const half = object.kind === 'wall-pillar' ? .58 : .78;
+    blockers.push(new THREE.Box3(new THREE.Vector3(pos.x - half, pos.y, pos.z - half),
+      new THREE.Vector3(pos.x + half, pos.y + height, pos.z + half)));
+  }
+  const pose = replayCameraPose(view.boardPose, subjects, blockers, camera.fov, camera.aspect, wide);
+  if (pose === view.boardPose) return;
+  setReplayCamera(pose);
+  view.shot = true;
+}
+
+function showReplayCard(playerId: PlayerId, cardId: CardTypeId, name?: string, combatPosition?: Cell, objectId?: string) {
+  spawnCardUseLabel({ playerId, cardId, combatPosition, objectId, name: name ?? cardDefinition({ instanceId: '', cardId }).name });
+}
+
+function applyReplayFrame(frame: ReplayFrame, state: GameState) {
+  const previous = gameState;
+  gameState = state;
+  syncOraclePresentation(previous, state);
+  if ((gameState.perkUndoRevision ?? 0) !== (previous.perkUndoRevision ?? 0)) resetPerkUndoVisuals();
+  startResolvedFireSpell(previous, state);
+  for (const cue of frame.cues ?? []) if (cue.kind === 'orkk') applyOrkkVisualIntent(orkkVisualIntentForAction(cue.event));
+  renderCombatReveal();
+  syncBoard();
+  refreshCombatImpactUi();
+  for (const cue of frame.cues ?? []) {
+    if (cue.kind === 'perk') spawnPerkUseLabel(cue.event);
+    if (cue.kind === 'card') showReplayCard(cue.playerId, cue.cardId);
+    if (cue.kind === 'action') spawnCardUseLabel(cue);
+    if (cue.kind === 'wizard') applyWizardPowerVisualIntent(wizardPowerVisualIntentForAction(cue.event));
+    if (cue.kind === 'force') applyObiWanPowerVisualIntent(obiWanPowerVisualIntentForAction(cue.event));
+    if (cue.kind === 'spectre') applySpectreVisualIntent(spectreVisualIntentForAction(cue.event));
+  }
+  if (frame.beat === 'combat-ready' && frame.combat) {
+    const { attacker, defender, attack, defense, modifiers } = frame.combat;
+    const label = (id: PlayerId, card: CardTypeId | null) => [
+      card ? cardDefinition({ instanceId: '', cardId: card }).name : 'Take the hit',
+      ...(modifiers?.[id] ?? []).map(cardId => cardDefinition({ instanceId: '', cardId }).name),
+    ].join(' + ');
+    const pending = gameState.pendingAttack;
+    const attackPosition = pending?.attackerPosition ?? gameState.players[attacker].position;
+    const defensePosition = pending?.defenderPosition ?? gameState.players[defender].position;
+    frameReplayShot([
+      worldPosition(attackPosition), worldPosition(defensePosition),
+      ...(pending?.lensAttack ? [worldPosition(pending.lensAttack.position)] : []),
+    ], false);
+    showReplayCard(attacker, attack, label(attacker, attack), attackPosition, pending?.attackerReplicaId);
+    showReplayCard(defender, defense ?? attack, label(defender, defense), defensePosition, pending?.defenderReplicaId ?? pending?.defenderTombId);
+  } else if (frame.beat === 'action') {
+    const moving = Object.values(state.players).filter(player => cellLabel(player.position) !== cellLabel(previous.players[player.id].position));
+    frameReplayShot(moving.flatMap(player => [
+      worldPosition(previous.players[player.id].position),
+      worldPosition(player.position),
+    ]), true);
+  }
+  if (frame.beat === 'turn') updateReplayStatus();
+}
+
+function updateReplayPlayback(time: number) {
+  const view = playback;
+  if (!view || view.finished || time < view.nextAt) return;
+  if (view.gap > 0) {
+    const busy = botActionPresentationActive(time) || Boolean(gameState.phase === 'finished' && finishingBlowVisualsActive(time));
+    if (busy && time < view.deadline) {
+      view.quietSince = undefined;
+      return;
+    }
+    view.quietSince ??= time;
+    if (time - view.quietSince < view.gap) return;
+    view.quietSince = undefined;
+    view.gap = 0;
+  }
+  if (view.shot && !gameState.combatReveal && gameState.phase !== 'choosing-frostmourne') {
+    view.shot = false;
+    setReplayCamera(view.boardPose);
+    view.nextAt = time + 420;
+    return;
+  }
+  for (let i = 0; i < 16; i++) {
+    const step = view.cursor.next();
+    if (!step) {
+      view.finished = true;
+      renderReplayPortraits();
+      updateReplayStatus();
+      return;
+    }
+    applyReplayFrame(step.frame, step.state);
+    switch (step.frame.beat) {
+      case 'state': continue;
+      case 'combat-ready': view.nextAt = time + 420; return;
+      case 'combat-impact': if (gameState.phase === 'choosing-frostmourne') continue; view.gap = 430; break;
+      case 'finish': view.gap = 650; break;
+      case 'turn': view.gap = 420; break;
+      case 'action': view.gap = step.frame.cues?.length ? 620 : 220; break;
+    }
+    view.deadline = time + 8000;
+    view.nextAt = time + 30;
+    return;
+  }
 }
 
 let arenaGraphicsPreparation: Promise<void> | undefined;

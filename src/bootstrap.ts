@@ -1,6 +1,8 @@
 import { onGameAssetActivity, prepareGameResources } from './game-assets.ts';
 import { STARTUP_CHARACTERS } from './game-asset-catalog.ts';
 
+const replayView = window.parent !== window && new URLSearchParams(location.search).get('replay-viewer') === '1';
+
 const screen = document.getElementById('assetLoading')!;
 const progress = document.getElementById('assetProgress') as HTMLProgressElement;
 const status = document.getElementById('assetStatus')!;
@@ -72,7 +74,7 @@ async function start() {
         }
       } else if (!screen.hidden) void revealWhenReady(token);
     });
-    await prepareGameResources(undefined, STARTUP_CHARACTERS);
+    if (!replayView) await prepareGameResources(undefined, STARTUP_CHARACTERS);
     mainStarted = true;
     main = await import('./main.ts');
     await main.prepareStartupGameGraphics();

@@ -66,17 +66,20 @@ export function createKazka(): THREE.Group {
   const arms: THREE.Group[] = [];
   const forearms: THREE.Group[] = [];
   for (const side of [-1, 1]) {
+    const name = side < 0 ? 'Left' : 'Right';
     const shoulder = new THREE.Group();
+    shoulder.name = `Slide${name}Arm`;
     shoulder.position.set(side * 0.255, 1.77, 0);
     body.add(shoulder);
     const sleeve = add(new THREE.CylinderGeometry(0.12, 0.105, 0.38, 14), silk, side * 0.07, -0.17, 0, shoulder);
     sleeve.rotation.z = side * 0.22;
     const forearm = new THREE.Group();
+    forearm.name = `Slide${name}Elbow`;
     forearm.position.set(side * 0.12, -0.34, 0);
     shoulder.add(forearm);
     const lowerSleeve = add(new THREE.CylinderGeometry(0.092, 0.125, 0.37, 14), silk, 0, -0.14, -0.025, forearm);
     lowerSleeve.rotation.x = -0.15;
-    add(new THREE.SphereGeometry(0.084, 12, 10), ivory, 0, -0.34, -0.06, forearm);
+    add(new THREE.SphereGeometry(0.084, 12, 10), ivory, 0, -0.34, -0.06, forearm).name = `Slide${name}Hand`;
     stitch([[side * 0.15, 1.68, -0.09], [side * 0.3, 1.53, -0.11], [side * 0.36, 1.38, -0.06]], 0.009);
     arms.push(shoulder);
     forearms.push(forearm);

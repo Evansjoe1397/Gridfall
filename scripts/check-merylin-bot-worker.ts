@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
-import { applyCommand, createHotseatTestState } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, isBonusDrawSquare } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 
 // Execute the actual production browser-worker bundle under a small message shim.
@@ -20,10 +20,12 @@ const worker = new Worker(`
 `, { eval: true });
 try {
   const orkk = process.argv.includes('--orkk');
-  const state = createHotseatTestState(true, 'shinobi', 2, orkk ? 'orkk' : 'merylin');
+  const shinobi = process.argv.includes('--shinobi');
+  const opponent = shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
+  const state = createHotseatTestState(true, 'shinobi', 2, opponent);
   state.phase = 'active'; state.activePlayerId = 'P2'; state.objects = []; state.elevations = {};
   state.players.P1.position = { x: 3, y: 3 }; state.players.P1.hp = 2; state.players.P1.hand = [];
-  state.players.P2.position = { x: orkk ? 4 : 5, y: 3 }; state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: orkk ? 'fistbolt' : 'excalibur' }];
+  state.players.P2.position = { x: shinobi || orkk ? 4 : 5, y: 3 }; state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
   state.players.P2.merylinSummonActive = true; state.players.P2.freeMoveUsed = true;
   const result = await new Promise<any>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Production bot worker timed out')), 10000);
@@ -50,6 +52,31 @@ try {
   assert.equal(recovery.revision, 44); assert.equal(recovery.error, undefined);
   assert.equal(recovery.decision.command.type, 'cancel-targeting');
   assert.ok(applyCommand(boomerang, recovery.decision.command).ok, 'Production Worker recovers the stuck Boomerang prompt');
+  for (const [create, position, mov, revision] of [
+    [createTrenchTestState, { x: 2, y: 3 }, 1, 90],
+    [createPipeTestState, { x: 2, y: 6 }, 2, 91],
+  ] as const) {
+    const duel = create(true, 'shinobi', opponent);
+    duel.phase = 'active'; duel.activePlayerId = 'P2';
+    duel.objects = duel.objects.filter(object => object.kind !== 'wooden-box');
+    duel.players.P1.position = { x: 8, y: 6 };
+    Object.assign(duel.players.P2, { position, movementRemaining: mov, actionsRemaining: 0, freeMoveUsed: true,
+      hand: [{ instanceId: 'worker-reserve', cardId: 'defend-1' }], deck: [{ instanceId: 'worker-yellow', cardId: 'attack-3' }] });
+    if (revision === 91) duel.pipeFloodUntil = { 1: 4 };
+    worker.removeAllListeners('message');
+    worker.removeAllListeners('error');
+    const reply = await new Promise<any>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Production arena decision timed out')), 10000);
+      worker.once('error', error => { clearTimeout(timeout); reject(error); });
+      worker.once('message', message => { clearTimeout(timeout); resolve(message); });
+      worker.postMessage({ revision, observation: observeMerylinMatch(duel) });
+    });
+    assert.equal(reply.revision, revision);
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.decision.command.type, 'move');
+    const result = applyCommand(duel, reply.decision.command);
+    assert.ok(result.ok && isBonusDrawSquare(result.state, result.state.players.P2.position));
+  }
   if (orkk) {
     const fixtures = JSON.parse(readFileSync(new URL('./orkk-pressure-2026-11-22.fixture.json', import.meta.url), 'utf8'));
     let pressure = fixtures.find((fixture: { event: number }) => fixture.event === 1816).observation.state;
@@ -107,5 +134,5 @@ try {
       assert.ok(applyCommand(observation.state, pursuit.decision.command).ok);
     }
   }
-  console.log(`Production ${orkk ? 'Da Orkk' : 'Merylin'} bot worker check passed: legal tactical command and Boomerang stall recovery.`);
+  console.log(`Production ${opponent} bot worker check passed: duel arena movement, legal tactical commands and Boomerang stall recovery.`);
 } finally { await worker.terminate(); }

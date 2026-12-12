@@ -1,13 +1,25 @@
 import { chooseMerylinCommand, merylinDecisionPending } from './merylin-bot.ts';
 import { chooseOrkkCommand, orkkDecisionPending } from './orkk-bot.ts';
+import { chooseShinobiCommand, shinobiDecisionPending } from './shinobi-bot.ts';
 import type { GameState, PlayerId } from '../shared/game.ts';
 import type { MerylinObservation } from './merylin-bot-observation.ts';
 export type { NagrandDecision } from './nagrand-bot-core.ts';
 
+const duelBots = {
+  orkk: { choose: chooseOrkkCommand, pending: orkkDecisionPending },
+  merylin: { choose: chooseMerylinCommand, pending: merylinDecisionPending },
+  shinobi: { choose: chooseShinobiCommand, pending: shinobiDecisionPending },
+};
+export const DUEL_BOT_CHARACTERS = Object.keys(duelBots) as (keyof typeof duelBots)[];
+
+function botForPlayer(state: GameState, id: PlayerId) {
+  const character = DUEL_BOT_CHARACTERS.find(name => name === state.players[id]?.character);
+  return character ? duelBots[character] : undefined;
+}
+
 export function nagrandDecisionPending(state: GameState, id: PlayerId): boolean {
-  return merylinDecisionPending(state, id) || orkkDecisionPending(state, id);
+  return botForPlayer(state, id)?.pending(state, id) ?? false;
 }
 export function chooseNagrandCommand(observation: MerylinObservation) {
-  return observation.state.players[observation.playerId]?.character === 'orkk'
-    ? chooseOrkkCommand(observation) : chooseMerylinCommand(observation);
+  return botForPlayer(observation.state, observation.playerId)?.choose(observation) ?? null;
 }

@@ -2097,7 +2097,7 @@ const necronomiconTarget = necronomiconThree.ok ? applyGameCommand(necronomiconT
 const necronomiconChoice = necronomiconTarget.ok ? applyGameCommand(necronomiconTarget.state, { type: 'wreckna-phylactery-choice', playerId: 'P1', phylacteryType: 'might' }) : necronomiconTarget;
 assert.equal(necronomiconChoice.ok, true);
 if (necronomiconChoice.ok) {
-  assert.equal(necronomiconChoice.state.phase, 'active', 'Necronomicon resolves after the Phylactery type is chosen.');
+  assert.equal(necronomiconChoice.state.phase, 'choosing-necronomicon-extra-tomb', 'Necronomicon offers an optional adjacent Tomb after infusion.');
   assert.equal(necronomiconChoice.state.objects.find((object) => object.id === necronomiconTombOne.id)?.phylacteryType, 'might', 'Necronomicon infuses the selected Tomb.');
   assert.deepEqual(necronomiconChoice.state.players.P1.position, necronomiconTombOne.position, 'Necronomicon Level 2 teleports Wreckna into the infused Tomb.');
   assert.equal(necronomiconChoice.state.players.P1.wrecknaInsideTombId, necronomiconTombOne.id, 'Wreckna is marked as inside the infused Tomb after teleporting.');
