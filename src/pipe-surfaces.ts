@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { THE_PIPE_ARENA } from '../shared/arenas.ts';
 import type { GameState } from '../shared/game.ts';
 import { loadGameTexture } from './game-assets.ts';
+import { createPipeValve } from './pipe-hardware.ts';
 
 const textures = new Map<string, Promise<THREE.Texture>>();
 export const PIPE_BASIN_DEPTH = .39;
@@ -22,13 +23,20 @@ const reservoirs = ([1, 2] as const).map(zone => {
   return { zone, x, z };
 });
 
-export function createPipeWater() {
+const raisedRunStart = 2.32;
+const filledLight = new THREE.Color(0x68fff4);
+
+export function createPipeWater(wallSpan: number) {
   const group = new THREE.Group();
   group.name = 'PipeReservoirs';
   const pools = reservoirs.map(({ zone, x, z }) => {
     const geometry = new THREE.PlaneGeometry(x.half * 2, z.half * 2, 32, 32).rotateX(-Math.PI / 2);
     const side = Math.sign(z.center);
     const mouthZ = z.center + side * z.half;
+    const { base, wheel } = createPipeValve();
+    const valveZ = zone === 1 ? Math.abs(mouthZ) + .72 + 1.5 * 2.42 : wallSpan / 2 + raisedRunStart + 1.21;
+    base.position.set(x.center, zone === 1 ? .32 : 1.23, side * valveZ);
+    group.add(base);
     const contacts = Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -100, 0));
     const directions = Array.from({ length: 12 }, () => new THREE.Vector2());
     const material = new THREE.ShaderMaterial({
@@ -132,7 +140,7 @@ export function createPipeWater() {
     }));
     jet.visible = false;
     group.add(mouth, lip, throat, stream, jet);
-    return { zone, x, z, side, mesh, stream, jet, contacts, directions, cursor: 0, level: 0, target: 0, began: -100, wet: 0 };
+    return { zone, x, z, side, mesh, stream, jet, wheel, contacts, directions, cursor: 0, level: 0, target: 0, began: -100, wet: 0 };
   });
   function update(state: GameState, seconds: number, dt: number, columns: ReadonlyMap<string, THREE.Group>) {
     for (const pool of pools) {
@@ -141,6 +149,11 @@ export function createPipeWater() {
       pool.target = target;
       pool.level += THREE.MathUtils.clamp(target - pool.level, -dt * .85, dt * .85);
       const { mesh, level } = pool;
+      pool.wheel.rotation.y = -Math.PI * 1.5 * THREE.MathUtils.smoothstep(level, 0, 1);
+      for (const id of ['pipe-button-1', 'pipe-button-2']) {
+        const lamp = columns.get(id)?.getObjectByName('WaterLevel' + pool.zone);
+        if (lamp instanceof THREE.Mesh) lamp.material.color.setHex(0x173537).lerp(filledLight, level);
+      }
       mesh.visible = level > 0;
       mesh.position.y = THREE.MathUtils.lerp(-PIPE_BASIN_DEPTH, fullWaterHeight, level);
       mesh.material.uniforms.seconds.value = seconds;
@@ -180,6 +193,7 @@ export function createPipeWater() {
   function reset() {
     for (const pool of pools) {
       pool.wet = pool.level = pool.target = 0;
+      pool.wheel.rotation.y = 0;
       pool.began = -100;
       pool.mesh.visible = pool.stream.visible = pool.jet.visible = false;
       pool.mesh.material.uniforms.hydrantImpact.value.set(1000, 1000);
@@ -388,10 +402,11 @@ function createWaterworks(span: number, anisotropy: number) {
       pipe.castShadow = true;
       works.add(pipe);
     };
-    // Join the back of the low outlet inside the wall, then level out above the supports.
-    if (!run.grounded) bend([point(run.mouth + .72, .32), point(run.mouth + .98, .36),
-      point(wall - .21, 1.16), point(wall + .12, 1.23)]);
-    const start = run.grounded ? run.mouth + .72 : wall + .12;
+    // Only the straight low section passes through the masonry. Keep the elbow outside.
+    if (!run.grounded) bend([point(run.mouth + .72, .32), point(wall + .36, .32),
+      point(wall + .68, .32), point(wall + 1.04, .44), point(wall + 1.65, 1.11),
+      point(wall + 2, 1.23), point(wall + raisedRunStart, 1.23)]);
+    const start = run.grounded ? run.mouth + .72 : wall + raisedRunStart;
     const axisY = run.grounded ? .32 : 1.23;
     for (let i = 0; i < run.segments; i++) {
       const center = start + (i + .5) * 2.42;

@@ -1,8 +1,8 @@
 # Damage while defending from a Tomb
 
-If Wreckna chooses a Defend Card, an occupied Tomb absorbs **1 point of incoming Attack Damage**, then breaks. Remaining Damage from that hit reduces Wreckna's Hit Points through the normal Damage rules. This uses Damage after defense and other applicable prevention, rather than the Attack's printed Value.
+If Wreckna chooses a Defend Card, Da Orkk adds his applicable Rage to the Attack and spends the stacks that contributed, regardless of who wins. An occupied Tomb absorbs **1 point of incoming Attack Damage**, then breaks. Remaining Damage from that hit reduces Wreckna's Hit Points at the normal rate after defense and other applicable prevention.
 
-If Wreckna declines to defend, a damaging direct combat hit destroys the Tomb without any direct combat Damage rolling over to HP. Da Orkk retains the Rage applied to the Tomb attack. After the Tomb breaks, reasonable post-combat effects can affect the exposed Wreckna, including Status Cards, pushes and effect Damage. No HP Damage means no Attack Damage credit for the direct hit.
+If Wreckna declines to defend, Da Orkk uses no Rage to boost the hit or power Rage-dependent effects. He keeps the stacks. A positive hit destroys the Tomb and deals zero direct Damage to Wreckna. After the Tomb breaks, eligible post-combat effects can still affect the exposed occupant.
 
 For example, ATT 6 against DEF 2 leaves 4 Damage: 1 breaks the Tomb and Wreckna takes 3. A 1-Damage hit breaks the Tomb without HP loss. A win, tie or fully prevented hit deals no Damage and leaves the Tomb intact. A broken Tomb cannot absorb another point or provide Damage immunity during the same combat. Attack Card effect Damage against that Tomb follows the same one-point absorption path; existing explicit bypasses and non-combat Tomb protections remain unchanged.
 

@@ -28,7 +28,7 @@ const state = createHotseatTestState(true, 'shinobi', 2, opponent);
 state.activePlayerId = 'P2'; state.phase = 'active';
 state.players.P1.hand = [{ instanceId: 'private-human-card', cardId: 'hello-there' }];
 const context: Record<string, any> = {
-  gameState: state, mode: 'hotseat', localSeat: null, merylinBotEnabled: true, isReplayViewer: false,
+  gameState: state, mode: 'hotseat', localSeat: null, hotseatBotSeats: ['P2'], isReplayViewer: false,
   merylinBotWorker: null, merylinBotTimer: undefined, merylinBotRevision: 0,
   merylinBotBusy: false, merylinBotRequestedState: null,
   merylinBotPacer: new BotDecisionPacer(), merylinBotPacingState: null,
@@ -60,12 +60,12 @@ context.merylinBotWorker.onmessage({ data: { revision: context.merylinBotRevisio
 assert.equal(dispatched.length, 1); assert.equal((dispatched[0] as unknown[])[1], true, 'Planner commands use the authorized bot path');
 context.scheduleMerylinBot(); flush();
 context.merylinBotWorker.onerror(); assert.equal(retries, 1); assert.equal(context.merylinBotBusy, false);
-context.merylinBotEnabled = false; context.scheduleMerylinBot(); flush();
+context.hotseatBotSeats = []; context.scheduleMerylinBot(); flush();
 assert.equal(sent.length, 3, 'Leaving bot mode does not schedule more work');
 
 // Active movement/effects cannot be overtaken by either a new request or a
 // response that finishes planning after the presentation has become busy.
-context.merylinBotEnabled = true; context.merylinBotPacer.reset();
+context.hotseatBotSeats = ['P2']; context.merylinBotPacer.reset();
 presentationBusy = true; context.scheduleMerylinBot();
 for (let i = 0; i < 5; i++) flush();
 assert.equal(sent.length, 3, 'Visual activity keeps the planner waiting');
@@ -80,7 +80,7 @@ const readyAt = now;
 context.merylinBotWorker.onmessage({ data: { revision: context.merylinBotRevision, decision: { command: { type: 'end-turn', playerId: 'P2' }, evaluated: 1 } } });
 assert.equal(dispatched.length, 2);
 context.scheduleMerylinBot(); flush(); assert.ok(now - readyAt >= 1000, 'Every bot decision has a readable minimum interval');
-context.merylinBotEnabled = false;
+context.hotseatBotSeats = [];
 
 assert.match(extract('showHotseatOpponentSelect'), /startHotseat\(playerCharacter, 'duel', character, arena, true\)/);
 const starts: { state: GameState; bot: boolean }[] = [];
@@ -90,11 +90,26 @@ runInNewContext(ts.transpile(extract('startHotseat') + `
   for (const arena of ['nagrand', 'trench', 'pipe']) {
     for (const bot of DUEL_BOT_CHARACTERS) startHotseat('shinobi', 'duel', bot, arena, true);
   }
+  startHotseat('shinobi', 'ffa', 'magician', 'nagrand', true);
 `), startup);
-assert.deepEqual(starts.map(({ state }) => arenaForState(state).id), ['nagrand', 'trench', 'pipe'].flatMap(arena => DUEL_BOT_CHARACTERS.map(() => arena)));
-assert.ok(starts.every(({ state, bot }) => bot && !state.perkMode && state.players.P2.name.endsWith(' · Bot')));
-assert.deepEqual(DUEL_BOT_CHARACTERS, ['orkk', 'merylin', 'shinobi']);
+assert.deepEqual(starts.slice(0, -1).map(({ state }) => arenaForState(state).id), ['nagrand', 'trench', 'pipe'].flatMap(arena => DUEL_BOT_CHARACTERS.map(() => arena)));
+assert.ok(starts.slice(0, -1).every(({ state, bot }) => bot && !state.perkMode && state.players.P2.name.endsWith(' · Bot')));
+assert.ok(DUEL_BOT_CHARACTERS.includes('magician'));
+const lordaeron = starts.at(-1)!;
+assert.equal(arenaForState(lordaeron.state).id, 'lordaeron');
+assert.ok(lordaeron.bot && !lordaeron.state.perkMode);
+assert.equal(lordaeron.state.players.P2.character, 'magician');
+assert.equal(lordaeron.state.players.P3.character, 'magician');
+assert.match(extract('showHotseatFreeForAllOpponents'), /startHotseat\(playerCharacter, 'ffa', 'magician', 'nagrand', true\)/);
 assert.match(extract('showHotseatOpponentSelect'), /of DUEL_BOT_CHARACTERS/, 'All registered bots are selectable');
-assert.match(extract('dispatch'), /command\.playerId === 'P2' && !fromBot/);
-assert.match(extract('renderCombatReveal'), /merylinBotEnabled \? 'P1'/, 'Private Combat Card UI never switches to bot Hand');
-console.log('Bot UI/controller checks passed: all duel arenas, human-only input/perspective, sanitized Worker messages, stale responses, recovery and leaving bot mode.');
+assert.match(extract('dispatch'), /hotseatBotSeats\.includes\(command\.playerId\) && !fromBot/);
+assert.match(extract('renderCombatReveal'), /viewer && !combatants\.includes\(viewer\)/, 'Private Combat Card UI treats a human outside combat as a spectator.');
+context.hotseatBotSeats = ['P2', 'P3'];
+context.gameState = { ...lordaeron.state, phase: 'active', activePlayerId: 'P3' };
+context.merylinBotPacer.reset();
+context.merylinBotBusy = false;
+assert.equal(context.actingPlayer(), 'P1');
+assert.equal(context.canLocalAct('P3'), false);
+context.scheduleMerylinBot(); flush();
+assert.equal((sent.at(-1) as { observation: { playerId: string } }).observation.playerId, 'P3');
+console.log('Bot UI/controller checks passed: all four arenas, both Lordaeron bot seats, human-only input, sanitized Worker messages, stale responses, recovery and leaving bot mode.');

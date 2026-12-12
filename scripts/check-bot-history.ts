@@ -81,12 +81,15 @@ try {
   assert.equal(games.filter(game => game.status === 'playing').length, 3);
   assert.equal(retainedBotGames(games).length, 13);
   const selection = JSON.parse(execFileSync(process.execPath, ['--experimental-transform-types', resolve('scripts/read-bot-history.ts'),
-    '--games', '3', '--skip', '2', '--bot', 'future-bot'], { cwd: temporaryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+    '--games', '3', '--skip', '2', '--bot', 'future-bot', '--human', 'shinobi'], { cwd: temporaryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   assert.equal(selection.selected, 3); assert.equal(selection.available, 10);
   assert.deepEqual(selection.games.map((game: { id: string }) => game.id), games.filter(game => game.status === 'completed').slice(2, 5).map(game => game.id));
   const missing = JSON.parse(execFileSync(process.execPath, ['--experimental-transform-types', resolve('scripts/read-bot-history.ts'),
     '--games', '3', '--bot', 'unknown'], { cwd: temporaryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   assert.equal(missing.selected, 0); assert.match(missing.note, /Fewer/);
+  const wrongSeat = JSON.parse(execFileSync(process.execPath, ['--experimental-transform-types', resolve('scripts/read-bot-history.ts'),
+    '--human', 'future-bot'], { cwd: temporaryRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  assert.equal(wrongSeat.selected, 0, 'A bot opponent cannot qualify as a human example.');
   const newest = games.find(game => game.status === 'playing')!;
   text = await readFile(newest.file, 'utf8');
   assert.ok(text.includes('fixture') && text.includes('future-bot'), 'Build and generic controller metadata survive');

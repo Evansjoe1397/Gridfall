@@ -72,6 +72,32 @@ for (const stack of [false, true]) {
   assert.equal(state.objects.find(o => o.id === 'target')?.phylacteryType, 'wisdom');
   assert.equal(state.players.P2.hp, 9); assert.equal(state.pendingAttack, null); assert.equal(state.phase, 'active'); assert.equal(state.activePlayerId, 'P1');
 
+  state = setup(stack, false, 'grimoire-cleanse');
+  state.players.P1.character = 'magician';
+  state.players.P2.hand.push({ instanceId: 'discard-a', cardId: 'attack-2' }, { instanceId: 'discard-b', cardId: 'bone-chill' });
+  state = ack(fight(state));
+  assert.equal(state.phase, 'choosing-test-phylactery-target');
+  state = step(state, { type: 'test-phylactery-target', playerId: 'P2', objectId: 'target' });
+  state = step(state, { type: 'wreckna-phylactery-choice', playerId: 'P2', phylacteryType: 'wisdom' });
+  assert.equal(state.phase, 'choosing-grimoire-discard');
+  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 2);
+  state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'discard-a' });
+  state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'discard-b' });
+  assert.equal(state.phase, 'active');
+  assert.equal(state.pendingAttack, null);
+
+  state = setup(stack, true, 'mana-blast');
+  state.players.P1.character = 'magician';
+  state.players.P2.hand.push({ instanceId: 'mana-payment', cardId: 'attack-2' });
+  state = ack(fight(state));
+  assert.equal(state.phase, 'choosing-immortality-phylactery');
+  state = step(state, { type: 'immortality-phylactery-choice', playerId: 'P2', objectId: 'protecting' });
+  assert.equal(state.phase, 'mana-blast-offer');
+  state = step(state, { type: 'mana-blast-refuse', playerId: 'P2' });
+  assert.equal(state.phase, 'active');
+  assert.equal(state.pendingAttack, null);
+  assert.equal(state.players.P2.hp, 10);
+
   state = ack(fight(setup(stack, false, 'attack-2'))); assert.equal(state.phase, 'active', 'Tie does not create a Phylactery');
   state = setup(stack, false, 'attack-2'); state.players.P2.hand.push({ instanceId: 'exhaust', cardId: 'exhaust' });
   state = ack(fight(state)); assert.equal(state.phase, 'choosing-test-phylactery-target', 'Loss uses final combat values, including Exhaust');

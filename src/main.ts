@@ -26,6 +26,7 @@ import { OracleVisual } from './oracleVisual.ts';
 import { arcaneBarriersActive, spawnArcaneBarrier, updateArcaneBarriers } from './arcaneBarrierVisuals.ts';
 import { isLoganSpell, LoganAttackVisual, startLoganBoltSequence, type LoganSpell } from './loganAttackVisuals.ts';
 import { ShizzleVisual, shizzleMovementDuration } from './shizzleVisual.ts';
+import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure, type WrecknaCombatClip } from './wrecknaModel.ts';
 import { applySlidePose, slideRouteSample, slideTimeline, type SlideTimeline } from './slideAnimation.ts';
 import { applyCharacterHologram } from './characterHologram.ts';
 import { SnowballEffectVisual } from './snowballEffectVisual.ts';
@@ -365,7 +366,7 @@ let playback: { cursor: ReplayCursor; nextAt: number; deadline: number;
   gap: number; quietSince?: number; boardPose: ReplayCameraPose; shot: boolean; finished: boolean } | undefined;
 let mode: 'hotseat' | 'online' = 'hotseat';
 let restartHotseat: (() => Promise<void>) | null = null;
-let merylinBotEnabled = false;
+let hotseatBotSeats: PlayerId[] = [];
 let merylinBotWorker: Worker | null = null;
 let merylinBotTimer: ReturnType<typeof setTimeout> | undefined;
 let merylinBotRevision = 0;
@@ -389,26 +390,27 @@ function botPresentationBusy(now: number): boolean {
 
 function scheduleMerylinBot() {
   if (merylinBotTimer) clearTimeout(merylinBotTimer);
-  if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
+  if (isReplayViewer || mode !== 'hotseat' || !hotseatBotSeats.some(id => merylinDecisionPending(gameState, id))) return;
   if (merylinBotBusy) return;
   if (merylinBotPacingState !== gameState) { merylinBotPacingState = gameState; merylinBotPacer.stateChanged(); }
   const delay = merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now()));
   merylinBotTimer = setTimeout(() => {
-    if (!merylinBotEnabled || mode !== 'hotseat' || !merylinDecisionPending(gameState, 'P2')) return;
+    const playerId = hotseatBotSeats.find(id => merylinDecisionPending(gameState, id));
+    if (isReplayViewer || mode !== 'hotseat' || !playerId) return;
     if (merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now())) > 0) { scheduleMerylinBot(); return; }
     if (!merylinBotWorker) {
       merylinBotWorker = new Worker(new URL('./merylin-bot-worker.ts', import.meta.url), { type: 'module' });
       merylinBotWorker.onmessage = (event: MessageEvent<{ revision: number; decision?: MerylinDecision; error?: string }>) => {
         if (event.data.revision !== merylinBotRevision) return;
         merylinBotBusy = false;
-        if (merylinBotRequestedState !== gameState || !merylinBotEnabled || mode !== 'hotseat') { scheduleMerylinBot(); return; }
+        if (isReplayViewer || merylinBotRequestedState !== gameState || !hotseatBotSeats.length || mode !== 'hotseat') { scheduleMerylinBot(); return; }
         if (merylinBotPacer.delay(performance.now(), botPresentationBusy(performance.now())) > 0) { scheduleMerylinBot(); return; }
         if (event.data.error || !event.data.decision) {
           console.error('Bot decision failed', event.data.error ?? gameState.phase);
           notify('The bot could not complete this decision. Use Retry bot to try again.');
           showMerylinRetry(); return;
         }
-        debugRecorder.event('bot.decision', { type: event.data.decision.command.type, evaluated: event.data.decision.evaluated });
+        debugRecorder.event('bot.decision', { playerId: event.data.decision.command.playerId, type: event.data.decision.command.type, evaluated: event.data.decision.evaluated });
         merylinBotPacer.committed(performance.now());
         dispatch(event.data.decision.command, true);
       };
@@ -418,7 +420,7 @@ function scheduleMerylinBot() {
       };
     }
     merylinBotBusy = true; merylinBotRequestedState = gameState;
-    merylinBotWorker.postMessage({ revision: ++merylinBotRevision, observation: observeMerylinMatch(gameState, 'P2') });
+    merylinBotWorker.postMessage({ revision: ++merylinBotRevision, observation: observeMerylinMatch(gameState, playerId) });
   }, delay);
 }
 
@@ -649,7 +651,7 @@ document.querySelector('#openStatistics')!.addEventListener('click', () => { cam
 document.querySelector('#freeMoveButton')!.addEventListener('click', () => dispatch({ type: 'free-move', playerId: actingPlayer() }));
 document.querySelector('#activateConsumeButton')!.addEventListener('click', () => {
   const playerId = gameState.pendingManaChoice;
-  if (!playerId) return;
+  if (!playerId || !canLocalAct(playerId)) return;
   gameState.phase = 'choosing-mana-mode';
   renderUI();
 });
@@ -1024,6 +1026,7 @@ let johnCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: Ca
 let johnCombatImpactPending = false;
 let fyrebanksCombatAttacker: { targetObjectId?: string; clip: FyrebanksCast; attackerId: PlayerId; defenderId: PlayerId; defenderPosition?: Cell; lenses: Cell[] } | null = null;
 let fyrebanksCombatImpactPending = false;
+let wrecknaCombatCues: { playerId: PlayerId; target: Cell; clip: WrecknaCombatClip }[] = [];
 let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; secondBolt: boolean; target: THREE.Vector3 } | null = null;
 let loganCombatImpactPending = false;
 const loganAttackVisuals: (LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
@@ -1049,6 +1052,7 @@ function pendingSpiritVisualAttack(playerId: PlayerId) {
   return pending?.attackerId === playerId && pending.attackerWasInSpiritForm ? pending : undefined;
 }
 function resetCombatSummary() {
+  wrecknaCombatCues = [];
   fyrebanksCombatAttacker = null;
   fyrebanksCombatImpactPending = false;
   for (const playerId of loganCastingPlayers) applyWizardPowerVisualIntent({ kind: 'cancel', playerId });
@@ -1211,8 +1215,19 @@ function showHotseatCharacterSelect(format: GameFormat, arena: HotseatArena = 'n
   panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach((button) => button.addEventListener('click', () => {
     const character = button.dataset.hotseatCharacter as HotseatCharacter;
     if (format === 'duel') showHotseatOpponentSelect(character, arena, seriesMode);
-    else startHotseat(character, format, 'dummy', arena);
+    else showHotseatFreeForAllOpponents(character);
   }));
+}
+
+function showHotseatFreeForAllOpponents(playerCharacter: HotseatCharacter) {
+  const panel = byId('onlineWaiting');
+  panel.innerHTML = `<p class="eyebrow">HOTSEAT · LORDAERON ARENA</p><h2>Choose Opponents</h2><div class="character-choices">
+    <button class="character-choice-card" id="lordaeronLoganBots" type="button"><strong>Two Long Hat Logan Bots</strong><small>Single player · Standard mode</small></button>
+    <button class="character-choice-card" id="lordaeronDummies" type="button"><strong>Two Training Dummies</strong><small>Three-player test</small></button>
+    </div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
+  panel.querySelector<HTMLButtonElement>('#lordaeronLoganBots')!.onclick = () => startHotseat(playerCharacter, 'ffa', 'magician', 'nagrand', true);
+  panel.querySelector<HTMLButtonElement>('#lordaeronDummies')!.onclick = () => startHotseat(playerCharacter, 'ffa');
+  panel.querySelector<HTMLButtonElement>('#backToPlayerCharacter')!.onclick = () => showHotseatCharacterSelect('ffa');
 }
 
 function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: HotseatArena, seriesMode?: BestOfThreeMode) {
@@ -1271,7 +1286,9 @@ function startHotseat(character: HotseatCharacter, format: GameFormat, opponentC
       : format === 'duel' && arena === 'trench'
       ? createTrenchTestState(false, character, opponentCharacter)
       : createHotseatTestState(false, character, format === 'ffa' ? 3 : 2, opponentCharacter);
-    if (bot) state.players.P2.name += ' · Bot';
+    if (bot) for (const player of Object.values(state.players)) {
+      if (player.id !== 'P1') player.name += format === 'ffa' ? ` · Bot ${player.id.slice(1)}` : ' · Bot';
+    }
     if (perkMode) enablePerkMode(state);
     return state;
   }, bot);
@@ -1297,7 +1314,7 @@ function enterHotseatState(state: GameState, bot: boolean, restarting: boolean) 
     resetCombatSummary();
   }
   mode = 'hotseat';
-  merylinBotEnabled = bot;
+  hotseatBotSeats = bot ? Object.values(state.players).filter(player => player.id !== 'P1').map(player => player.id) : [];
   merylinBotPacer.reset(); merylinBotPacingState = null;
   merylinBotBusy = false; merylinBotRequestedState = null; merylinBotRevision++;
   merylinBotWorker?.terminate(); merylinBotWorker = null;
@@ -1308,7 +1325,7 @@ function enterHotseatState(state: GameState, bot: boolean, restarting: boolean) 
   completedHotseatReplay = hotseatReplay.capture(gameState);
   debugRecorder.start({ mode, build: __GRIDFALL_BUILD__, botMatch: bot ? {
     players: Object.values(state.players).map(player => ({ playerId: player.id, character: player.character,
-      controller: player.id === 'P2' ? 'bot' : 'human' })),
+      controller: hotseatBotSeats.includes(player.id) ? 'bot' : 'human' })),
   } : undefined });
   resetDiagnosticObservations();
   debugRecorder.state(gameState);
@@ -1769,7 +1786,7 @@ function renderOnlineSelectionFrames() {
 }
 
 function actingPlayer(): PlayerId {
-  return mode === 'online' ? localSeat ?? 'P1' : merylinBotEnabled ? 'P1' : interactionPlayer(gameState);
+  return mode === 'online' ? localSeat ?? 'P1' : hotseatBotSeats.length ? 'P1' : interactionPlayer(gameState);
 }
 
 function hudSeatPlayerIds(): PlayerId[] {
@@ -1875,7 +1892,7 @@ game.addEventListener('pointerdown', event => {
 
 function dispatch(command: GameCommand, fromBot = false) {
   if (isReplayViewer) return;
-  if (merylinBotEnabled && mode === 'hotseat' && command.playerId === 'P2' && !fromBot) return;
+  if (mode === 'hotseat' && hotseatBotSeats.includes(command.playerId) && !fromBot) return;
   if (mode === 'online' && command.playerId !== localSeat) return;
   // Ignore stale turn-action clicks after control passes to another Player.
   // Reactions still work because interactionPlayer follows the pending choice.
@@ -2057,8 +2074,9 @@ function renderUI() {
   byId('turnLabel').style.color = activeColor;
   byId('turnLabel').style.textShadow = `0 0 12px ${activeColor}`;
   byId('phaseLabel').textContent = gameState.phase === 'defending' ? 'DEFENCE RESPONSE' : gameState.phase === 'finished' ? 'MATCH COMPLETE' : 'SELECT AN ACTION';
-  if (merylinBotEnabled && merylinDecisionPending(gameState, 'P2')) byId('phaseLabel').textContent = `${gameState.players.P2.name.toUpperCase()} · CHOOSING`;
-  if (gameState.phase !== 'finished' && !canLocalAct(interactionPlayer(gameState))) byId('phaseLabel').textContent = 'WAITING FOR OPPONENT';
+  const choosingBot = mode === 'hotseat' && hotseatBotSeats.find(id => merylinDecisionPending(gameState, id));
+  if (choosingBot) byId('phaseLabel').textContent = `${gameState.players[choosingBot].name.toUpperCase()} · CHOOSING`;
+  else if (gameState.phase !== 'finished' && !canLocalAct(interactionPlayer(gameState))) byId('phaseLabel').textContent = 'WAITING FOR OPPONENT';
   showTurnAnnouncement(actor);
   byId('activeTitle').textContent = actor.character === 'magician' ? 'THE MAGICIAN' : actor.character === 'orkk' ? 'WIZARD OF STRENGTH' : actor.character === 'shinobi' ? 'LIGHTSABER WIZARD' : actor.character === 'john-christ' ? 'UNDUYING WIZARD' : actor.character === 'spectre' ? 'THE LIVING SHADOW' : actor.character === 'wreckna' ? 'THE LICH' : actor.character === 'merylin' ? 'KNIGHTRESS WIZARD' : actor.character === 'kazka' ? 'THE NARRATOR' : actor.character === 'fyrebanks' ? 'FIRE MAGE' : 'TRAINING DUMMY';
   byId('activeName').textContent = actor.name;
@@ -2522,7 +2540,7 @@ function characterTraitHtml(ru: boolean) {
       trait: 'Rage',
       description: ru
         ? 'Да Оркк получает 1 Rage, когда получает урон от карты или Действия, не более одного раза за общий эффект; отдельный последующий эффект может дать Rage снова. При Атаке все накопленные стаки добавляются к ATT, затем все добавленные к карте стаки Rage удаляются. В конце хода также снимается 1 стак. Если Оркк начинает ход без Щита и без Rage, он получает 1 Rage.'
-        : 'Da Orkk gains 1 Rage when damaged by a Card or Action, at most once per overall effect; a separate later effect may grant Rage again. Burning Cards resolved together during Dash or at turn end grant at most 1 Rage in total, even with Double! active. Every stored stack adds +1 ATT to an Attack, then every Rage Stack applied to that Attack is consumed unless the target was an Object. One Rage Stack is also removed at turn end. If Orkk starts his turn with no Shield and no Rage, he gains 1 Rage.',
+        : 'Da Orkk gains 1 Rage when damaged by a Card or Action, at most once per overall effect; a separate later effect may grant Rage again. Burning Cards resolved together during Dash or at turn end grant at most 1 Rage in total, even with Double! active. Each applied Rage Stack adds +1 ATT and is spent in character combat. Ordinary Object attacks retain their applied Rage. Against an occupied Tomb, apply and spend Rage only if Wreckna plays a Defend Card. One Rage Stack is also removed at turn end. If Orkk starts his turn with no Shield and no Rage, he gains 1 Rage.',
       detail: ru
         ? 'Shield: метаемый Объект, который Да Оркк может экипировать. Щит наносит урон при броске или притягивании, если проходит через клетку, занятую врагом. В начале своего хода Да Оркк получает стак Rage, если Щит не экипирован и у него нет Rage; экипированный Щит вместо этого даёт +1 к значению DEF его карт Защиты.'
         : 'Shield: A throwable Object that can be equipped by Da Orkk. The Shield deals damage when thrown or pulled through a Square occupied by an enemy. At the beginning of his turn, Da Orkk gains 1 Rage if the Shield is not equipped and he has no Rage; while equipped, the Shield instead adds +1 to the Defend Value of his Cards.',
@@ -2977,7 +2995,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
       ['ritual', 'ritual', 'Phylactery of Ritual', 'Creating a Phylactery ignores its HP or Tomb sacrifice. Replacing one still destroys an active Phylactery.'],
     ] as const).map(([type, icon, name, description]) => `<div class="status-icon phylactery-status ${activeWrecknaPhylactery(gameState, player.id, type) ? 'active' : 'inactive'}" tabindex="0">${gameIcon(icon)}<span class="status-tooltip"><strong>${name} · ${activeWrecknaPhylactery(gameState, player.id, type) ? 'ACTIVE' : 'INACTIVE'}</strong>${description}</span></div>`).join('') : '';
     const orkkShieldIcon = player.character === 'orkk' ? `<div class="status-icon orkk-shield-status ${player.shieldEquipped ? 'highground-active' : 'inactive'}" tabindex="0" aria-label="Iron Shield · ${player.shieldEquipped ? 'Equipped' : 'Unequipped'}">${gameIcon('shield')}<span class="status-tooltip"><strong>Iron Shield · ${player.shieldEquipped ? 'Equipped' : 'Unequipped'}</strong>${player.shieldEquipped ? 'Defend Cards gain +1 Defence Value.' : 'The Shield is currently on the Board as an obstacle.'}</span></div>` : '';
-    const rageIcon = player.character === 'orkk' && player.rageStacks > 0 ? `<div class="status-icon rage-status" tabindex="0" aria-label="Rage · ${player.rageStacks} stacks">${gameIcon('rage')}<b>${player.rageStacks}</b><span class="status-tooltip"><strong>Rage Stacks</strong>Attack Cards gain +1 Attack Value from every stack, then consume every applied stack unless the target was an Object. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Remove 1 stack at turn end.</span></div>` : '';
+    const rageIcon = player.character === 'orkk' && player.rageStacks > 0 ? `<div class="status-icon rage-status" tabindex="0" aria-label="Rage · ${player.rageStacks} stacks">${gameIcon('rage')}<b>${player.rageStacks}</b><span class="status-tooltip"><strong>Rage Stacks</strong>Each applied stack adds +1 Attack Value and is spent in character combat. Ordinary Object attacks retain their applied Rage. Against an occupied Tomb, apply and spend Rage only if Wreckna plays a Defend Card. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Remove 1 stack at turn end.</span></div>` : '';
     const doubleRageIcon = player.doubleRageUntilEnemyTurnEnd ? `<div class="status-icon double-rage-status" tabindex="0">${gameIcon('double')}<b>×2</b><span class="status-tooltip"><strong>Double! · Rage</strong>Da Orkk receives doubled Rage Stacks until the end of the attacking Player's turn.</span></div>` : '';
     const pinnedIcon = stacks > 0 ? `<div class="status-icon pinned-status" tabindex="0">${gameIcon('pinned')}<b>${stacks}</b><span class="status-tooltip"><strong>Pinned</strong>Movement decreased by 1 per Pinned Card (current: ${stacks}). Remove 1 Pinned Card from Hand at the end of turn.</span></div>` : '';
     const graveChillIcon = graveChillStatusIcon(player);
@@ -3035,7 +3053,8 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const boomerangPenaltyIcon = boomerangAway ? `<div class="status-icon boomerang-penalty-status" tabindex="0">${gameIcon('boomerang')}<b>-1</b><span class="status-tooltip"><strong>Boomerang Away · -1 MOV</strong>Boomerang is outside this Player's Hand, decreasing MOV by 1. Drawing it removes this penalty; a Boomerang Removed from the game causes no penalty.</span></div>` : '';
     const curseIcon = player.traitBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">CURSE<span class="status-tooltip"><strong>Curse · Trait Blocked</strong>This character's unique passive Trait and its stat bonuses are disabled until the end of this character's turn. Card effects may still create associated statuses or resources where specified.</span></div>` : '';
     const lensBurningIcon = player.hp > 0 && player.lensBurningReady ? `<div class="status-icon" tabindex="0" aria-label="Summon Lens: next magnified Attack applies Burning">${gameIcon('lens-burning')}<span class="status-tooltip"><strong>Summon Lens · Burning Attack</strong>Your next Attack through Lens applies Burning to its target after both Cards’ post-combat effects finish. Independent of Attack Card effect cancellation. Remains until used.</span></div>` : '';
-    return appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
+    const shinobiProtectionIcon = player.hp > 0 && player.shinobiTurnProtection ? `<div class="status-icon shinobi-protection-status" tabindex="0" aria-label="Protected from effects until the next turn starts">${gameIcon('shield')}<span class="status-tooltip"><strong>Not a Shinobi You Looking For</strong>Effects cannot be applied to this character until the next turn starts. Ordinary combat Damage still applies.</span></div>` : '';
+    return shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
 }
 
 function renderHand() {
@@ -3614,7 +3633,8 @@ function renderPhaseRewardModal() {
   type PhasePlayerProgress = { selectedCardId?: CardTypeId; selectedCardInstanceId?: string; phaseThreeDuplicated?: boolean; phaseThreeRemoved?: boolean };
   const extended = gameState as GameState & { questPhases?: { lastQuestWinners: PlayerId[]; progression: Partial<Record<PlayerId, { initialFocus: 'attack' | 'defend' }>>; phaseReward: { phase: 1 | 2 | 3; pendingPlayerIds: PlayerId[]; completedPlayerIds?: PlayerId[]; playerProgress?: Partial<Record<PlayerId, PhasePlayerProgress>> } | null } };
   const reward = extended.questPhases?.phaseReward;
-  const playerId = mode === 'online' ? localSeat : merylinBotEnabled ? reward?.pendingPlayerIds[0] === 'P1' ? 'P1' : null : reward?.pendingPlayerIds[0];
+  const nextPlayerId = reward?.pendingPlayerIds[0];
+  const playerId = mode === 'online' ? localSeat : nextPlayerId && !hotseatBotSeats.includes(nextPlayerId) ? nextPlayerId : null;
   const visible = Boolean(reward && playerId && ['choosing-phase-card', 'choosing-phase-three-card'].includes(gameState.phase));
   phaseRewardModal.classList.toggle('hidden', !visible);
   if (!visible || !reward || !playerId) { phaseRewardModal.innerHTML = ''; return; }
@@ -3796,6 +3816,13 @@ function renderCombatReveal() {
     const blink = blinkCombatPresentation;
     const targetFor = (defenderId: PlayerId) => blink ? worldPosition(blink.from) : dummyGroups.get(defenderId)?.position ?? worldPosition(gameState.players[defenderId].position);
     const startAttackPresentation = () => {
+    for (const cue of wrecknaCombatCues.splice(0)) {
+      const group = dummyGroups.get(cue.playerId);
+      if (!group) continue;
+      const target = worldPosition(cue.target);
+      group.rotation.y = characterFacingRotation(group, target.x - group.position.x, target.z - group.position.z);
+      wrecknaFigure(group)?.combat(cue.clip);
+    }
     const fyrebanksAttack = fyrebanksCombatAttacker;
     if (fyrebanksAttack) {
       fyrebanksCombatAttacker = null;
@@ -3981,6 +4008,15 @@ function renderCombatReveal() {
   blockedCombatTargetId = pendingSwing && !combatForfeited && !blinkCombatPresentation?.missed && resolvedAttackDamage === 0 ? pendingSwing.defenderId : null;
   // Forfeited combat queues no attack presentation. Resolved combat still
   // plays its attack even when damage is blocked.
+  wrecknaCombatCues = [];
+  if (pendingSwing && portraitAttacker && portraitDefender) {
+    if (portraitAttacker.character === 'wreckna') wrecknaCombatCues.push({
+      playerId: pendingSwing.attackerId, clip: 'Cast', target: pendingSwing.defenderPosition ?? portraitDefender.position,
+    });
+    if (reveal.defendCardId && portraitDefender.character === 'wreckna') wrecknaCombatCues.push({
+      playerId: pendingSwing.defenderId, clip: 'Ward', target: pendingSwing.attackerPosition ?? portraitAttacker.position,
+    });
+  }
   merylinCombatAttacker = pendingSwing && gameState.players[pendingSwing.attackerId].character === 'merylin'
     ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, weapon: merylinWeaponForCard(pendingSwing.cardId) } : null;
   const obiWanClip = pendingSwing ? obiWanAttackClip(
@@ -4020,7 +4056,7 @@ function renderCombatReveal() {
   const defend = reveal.defendCardId ? cardDefinition({ instanceId: '', cardId: reveal.defendCardId }) : null;
   const seconds = Math.max(0, Math.ceil((reveal.expiresAt - Date.now()) / 1000));
   const modifier = (base: number, total: number) => total === base ? `${total}` : `${base} ${total > base ? '+' : '−'} ${Math.abs(total - base)} = ${total}`;
-  const viewer = mode === 'online' ? localSeat : merylinBotEnabled ? 'P1' : null;
+  const viewer = mode === 'online' ? localSeat : hotseatBotSeats.length ? 'P1' : null;
   const viewerParticipates = !viewer || !gameState.pendingAttack || [gameState.pendingAttack.attackerId, gameState.pendingAttack.defenderId].includes(viewer);
   const acknowledged = viewer ? !viewerParticipates || reveal.acknowledged.includes(viewer) || combatAckRequestFor === reveal.expiresAt : false;
   const modifierLines = (items: typeof reveal.attackModifiers) => items?.length
@@ -4042,14 +4078,14 @@ function renderCombatReveal() {
     const combatants = [pending.attackerId, pending.defenderId];
     const localCombatSelections = (gameState as GameState & { combatStackSelections?: Partial<Record<PlayerId, string[]>> }).combatStackSelections ?? {};
     const submittedIds = [...new Set([...(mode === 'online' ? combatStackSubmittedPlayerIds : []), ...combatants.filter((id) => localCombatSelections[id] !== undefined)])];
-    if (mode === 'online' && localSeat && !combatants.includes(localSeat)) {
+    if (viewer && !combatants.includes(viewer)) {
       const submissionStatus = combatants
         .map((id) => `${escapeHtml(gameState.players[id].name)}: ${submittedIds.includes(id) ? 'SUBMITTED' : 'CHOOSING'}`)
         .join(' · ');
       modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT STACK · SPECTATOR VIEW</span><h2>Attack and Defence Revealed</h2><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div><div class="combat-ack-status">${submissionStatus}</div><p class="combat-spectator-note">You are observing this combat. Combat Card choices remain private until both participants submit.</p></div>`;
       return;
     }
-    const combatSeat = localSeat ?? (merylinBotEnabled ? 'P1' : combatants.find((id) => localCombatSelections[id] === undefined));
+    const combatSeat = viewer ?? combatants.find((id) => localCombatSelections[id] === undefined);
     if (!combatSeat) return;
     const key = `${pending.cardInstanceId}:${pending.defenderId}`;
     if (combatStackSelectionKey !== key) { combatStackSelectionKey = key; selectedCombatCardIds.clear(); combatStackSubmittedPlayerIds = []; }
@@ -4549,7 +4585,7 @@ function hideCardPreview(event?: Event) {
 function canLocalAct(playerId: PlayerId) {
   if (isReplayViewer) return false;
   const blessingPending = (blessingPresentationQueues.get(playerId) ?? []).some((presentation) => !presentation.released);
-  return !blessingPending && (mode === 'hotseat' ? !merylinBotEnabled || playerId === 'P1' : localSeat === playerId);
+  return !blessingPending && (mode === 'hotseat' ? !hotseatBotSeats.includes(playerId) : localSeat === playerId);
 }
 
 function notify(message: string) {
@@ -5868,6 +5904,7 @@ renderer.setAnimationLoop((time) => {
       if (group.userData.character === 'shinobi') updateObiWanAnimation(group, id, false, deltaSeconds, time);
       if (group.userData.character === 'john-christ') updateJohnAnimation(group, id, deltaSeconds);
       if (group.userData.character === 'merylin') updateMerylinAnimation(group, id, deltaSeconds, true);
+      wrecknaFigure(group)?.update(deltaSeconds, time, false, true, true);
       if (group.userData.character === 'kazka') updateKazkaAnimation(group, time, 'idle');
       if (group.userData.character === 'fyrebanks') updateFyrebanksAnimation(group, time, 'idle', deltaSeconds, true);
       body.position.y = 0;
@@ -5922,23 +5959,10 @@ renderer.setAnimationLoop((time) => {
       updateKazkaAnimation(group, time, attack?.attackerId === id ? 'attack' : attack?.defenderId === id ? 'defend' : 'idle');
     }
     animateFearSigil(group, time);
-    const usesImportedAnimation = group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
-    body.position.y = usesImportedAnimation ? 0 : holdIdle && !locomoting ? group.userData.character === 'wreckna' ? 0.2 : 0 : group.userData.character === 'wreckna' ? 0.2 + Math.sin(time * 0.0022 + (id === 'P1' ? 0 : 2)) * 0.075 : locomoting ? Math.abs(Math.sin(time * 0.012)) * 0.08 : Math.sin(time * 0.002 + (id === 'P1' ? 0 : 2)) * 0.035;
-    const lichAura = group.getObjectByName('WrecknaLevitationAura');
-    if (lichAura) { lichAura.rotation.z = time * 0.0007; lichAura.scale.setScalar(1 + Math.sin(time * 0.004) * 0.08); }
-    if (group.userData.character === 'wreckna') {
-      const pulse = 1 + Math.sin(time * 0.006) * 0.18;
-      const mightLight = group.getObjectByName('WrecknaMightLight') as THREE.PointLight | undefined;
-      if (mightLight?.visible) mightLight.intensity = 3.8 * pulse;
-      const mantle = group.getObjectByName('WrecknaRitualMantle');
-      if (mantle?.visible) { mantle.rotation.y = Math.sin(time * 0.0018) * 0.035; const mantleLight = mantle.getObjectByName('WrecknaMantleLight') as THREE.PointLight | undefined; if (mantleLight) mantleLight.intensity = 3.2 * pulse; }
-      const wisdomCrownLight = group.getObjectByName('WrecknaWisdomCrownLight') as THREE.PointLight | undefined;
-      if (wisdomCrownLight?.visible) wisdomCrownLight.intensity = 3.4 * pulse;
-      const crownBand = group.getObjectByName('WrecknaCrownBand') as THREE.Mesh | undefined;
-      const crownMaterial = crownBand?.material as THREE.MeshStandardMaterial | undefined;
-      if (crownMaterial && crownMaterial.emissiveIntensity > 1) crownMaterial.emissiveIntensity = 3.8 * pulse;
-      for (const eyeName of ['WrecknaEyeLeft', 'WrecknaEyeRight']) { const eye = group.getObjectByName(eyeName) as THREE.Mesh | undefined; const material = eye?.material as THREE.MeshStandardMaterial | undefined; if (material?.emissiveIntensity && material.emissiveIntensity > 1) material.emissiveIntensity = 5.2 * pulse; }
-    }
+    const lich = wrecknaFigure(group);
+    lich?.update(deltaSeconds, time, locomoting && !forcedMovement && !movement?.verticalOnly, holdIdle);
+    const usesImportedAnimation = Boolean(lich) || group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
+    body.position.y = usesImportedAnimation || (holdIdle && !locomoting) ? 0 : locomoting ? Math.abs(Math.sin(time * 0.012)) * 0.08 : Math.sin(time * 0.002 + (id === 'P1' ? 0 : 2)) * 0.035;
     const shellAura = group.getObjectByName('StoicShellAura');
     if (shellAura?.visible) {
       const pulse = 1 + Math.sin(time * 0.0045) * 0.055;
@@ -6057,7 +6081,7 @@ renderer.setAnimationLoop((time) => {
   for (const restore of restoreSlidePoses) restore();
   if (mode === 'hotseat' && gameState.phase === 'finishing-fyrebanks-dash'
     && fyrebanksDashVisuals.get(gameState.activePlayerId)?.landing?.finished) {
-    dispatch({ type: 'finish-fyrebanks-dash', playerId: gameState.activePlayerId }, merylinBotEnabled && gameState.activePlayerId === 'P2');
+    dispatch({ type: 'finish-fyrebanks-dash', playerId: gameState.activePlayerId }, hotseatBotSeats.includes(gameState.activePlayerId));
   }
   resumeMerylinBotAfterPresentation(time);
   if (debugFrameStartedAt !== undefined) {
@@ -7365,7 +7389,7 @@ function updateCharacterFacing(deltaSeconds: number) {
     if (!group.userData.facingSide) return;
     if (gameState.players[playerId]?.hp <= 0) return;
     if (movementAnimations.has(playerId)) return;
-    if (fyrebanksDashPoseActive(playerId)) return;
+    if (fyrebanksDashPoseActive(playerId) || wrecknaFigure(group)?.inCombat) return;
     if (fyrebanksCastCues.has(playerId) || (group.userData.fyrebanksAnimation as FyrebanksAnimation | undefined)?.casting) return;
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
     if (group.userData.character === 'magician' &&
@@ -9062,7 +9086,7 @@ function resetSeriesMatchVisuals() {
   objectImpactAnimations.clear();
   processedObjectPushAnimations.clear();
   completedObjectMovementAnimationIds.clear();
-  dummyGroups.forEach((group) => { disposePyroChargeVisuals(group); disposeFlameWardVisuals(group); disposePyrodashVisuals(group); scene.remove(group); });
+  dummyGroups.forEach((group) => { disposeWrecknaFigure(group); disposePyroChargeVisuals(group); disposeFlameWardVisuals(group); disposePyrodashVisuals(group); scene.remove(group); });
   dummyGroups.clear();
   objectGroups.forEach((group) => { removeArenaObjectVisual(group); });
   objectGroups.clear();
@@ -9071,6 +9095,9 @@ function resetSeriesMatchVisuals() {
 function playAvailableDeathAnimation(playerId: PlayerId, startedAt: number) {
   const group = dummyGroups.get(playerId);
   if (!group) return null;
+  const lich = wrecknaFigure(group);
+  const lichDeathEnd = lich?.die(startedAt);
+  if (lichDeathEnd !== null && lichDeathEnd !== undefined) return lichDeathEnd;
   if (group.userData.character === 'magician') return playWizardDeathAnimation(playerId, startedAt);
   if (group.userData.character === 'orkk') return playOrkkDeathAnimation(playerId, startedAt);
   if (group.userData.character === 'shinobi') return playObiWanDeathAnimation(playerId, startedAt);
@@ -9112,7 +9139,7 @@ function botActionPresentationActive(time: number) {
   for (const group of dummyGroups.values()) {
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
     if (orkk?.oneShotUntil !== undefined) return true;
-    if ((group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
+    if (wrecknaFigure(group)?.inCombat || (group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
     const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
     if (obiWan?.attack && !obiWan.attack.finished) return true;
     if (obiWan?.power && obiWan.power.phase !== 'holding') return true;
@@ -10263,107 +10290,8 @@ function syncMerylinSummonVisual(group: THREE.Group, active: boolean, time: numb
 }
 
 function createWreckna(playerColor = 0x169bd3) {
-  const root = new THREE.Group();
-  const body = new THREE.Group(); body.name = 'WrecknaBody'; root.add(body);
-  root.userData.facingSide = 'negative-z';
-  const bone = new THREE.MeshStandardMaterial({ color: 0xd7decc, roughness: 0.78 });
-  const boneDark = new THREE.MeshStandardMaterial({ color: 0x718077, roughness: 0.82 });
-  const armor = new THREE.MeshStandardMaterial({ color: 0x172836, roughness: 0.42, metalness: 0.72 });
-  const crown = new THREE.MeshStandardMaterial({ color: 0x607887, emissive: 0x173b52, emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.86 });
-  const frost = new THREE.MeshStandardMaterial({ color: 0x6d93a3, emissive: 0x17445d, emissiveIntensity: 0.45, roughness: 0.2 });
-  const robe = new THREE.MeshStandardMaterial({ color: 0x151329, emissive: 0x171342, emissiveIntensity: 0.35, roughness: 0.88 });
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, position: [number, number, number], parent = body) => {
-    const mesh = new THREE.Mesh(geometry, material); mesh.position.set(...position); mesh.castShadow = true; parent.add(mesh); return mesh;
-  };
-  const spectralTail = add(new THREE.ConeGeometry(0.48, 1.18, 18, 1, true), robe, [0, 0.83, 0]);
-  spectralTail.rotation.y = Math.PI;
-  add(new THREE.CapsuleGeometry(0.27, 0.62, 6, 14), armor, [0, 1.42, 0]);
-  for (const side of [-1, 1]) {
-    const shoulder = add(new THREE.ConeGeometry(0.25, 0.62, 5), armor, [side * 0.43, 1.58, 0]);
-    shoulder.rotation.z = side * -Math.PI / 2; shoulder.rotation.y = Math.PI / 2;
-    const name = side > 0 ? 'Right' : 'Left';
-    const arm = new THREE.Group(); arm.name = `Slide${name}Arm`; arm.position.set(side * 0.43, 1.48, 0); body.add(arm);
-    const upperArm = add(new THREE.CapsuleGeometry(0.07, 0.43, 5, 9), side > 0 ? boneDark.clone() : boneDark, [side * 0.06, -0.28, 0], arm);
-    upperArm.name = `Wreckna${name}Arm`;
-    upperArm.rotation.z = side * 0.24;
-    const wrist = new THREE.Group(); wrist.name = `Slide${name}Hand`; wrist.position.set(side * 0.13, -0.57, -0.02); arm.add(wrist);
-    const hand = add(new THREE.SphereGeometry(0.105, 12, 9), side > 0 ? bone.clone() : bone, [0, 0, 0], wrist);
-    hand.name = `Wreckna${name}Hand`;
-    if (side > 0) {
-      const mightLight = new THREE.PointLight(0xff2638, 3.8, 2.5);
-      mightLight.name = 'WrecknaMightLight'; mightLight.position.set(-0.01, 0.22, -0.02); mightLight.visible = false; wrist.add(mightLight);
-    }
-  }
-  const skull = add(new THREE.SphereGeometry(0.25, 20, 15), bone, [0, 1.98, 0]); skull.scale.set(0.82, 1, 0.78);
-  const jaw = add(new THREE.BoxGeometry(0.27, 0.16, 0.2), boneDark, [0, 1.79, -0.035]); jaw.rotation.x = -0.08;
-  for (const side of [-1, 1]) {
-    const eye = add(new THREE.SphereGeometry(0.052, 12, 8), frost, [side * 0.085, 2.01, -0.205]); eye.name = side < 0 ? 'WrecknaEyeLeft' : 'WrecknaEyeRight'; eye.scale.z = 0.55;
-    const cheek = add(new THREE.ConeGeometry(0.045, 0.22, 6), boneDark, [side * 0.14, 1.87, -0.16]); cheek.rotation.z = side * 0.24;
-  }
-  const crownBand = add(new THREE.CylinderGeometry(0.24, 0.27, 0.12, 10), crown, [0, 2.19, 0]);
-  crownBand.name = 'WrecknaCrownBand';
-  crownBand.rotation.y = Math.PI / 10;
-  for (let index = 0; index < 7; index++) {
-    const angle = index / 7 * Math.PI * 2;
-    const spike = add(new THREE.ConeGeometry(0.045, 0.43, 5), crown, [Math.sin(angle) * 0.21, 2.4, Math.cos(angle) * 0.21]);
-    spike.name = `WrecknaCrownSpike${index + 1}`;
-    spike.rotation.z = Math.sin(angle) * 0.18; spike.rotation.x = -Math.cos(angle) * 0.18;
-  }
-  const wisdomCrownLight = new THREE.PointLight(0x26bfff, 3.4, 2.8); wisdomCrownLight.name = 'WrecknaWisdomCrownLight'; wisdomCrownLight.position.set(0, 2.35, 0); wisdomCrownLight.visible = false; body.add(wisdomCrownLight);
-  const mantle = new THREE.Group(); mantle.name = 'WrecknaRitualMantle'; mantle.visible = false; body.add(mantle);
-  const mantleGold = new THREE.MeshStandardMaterial({ color: 0xe0b94b, emissive: 0xb66a12, emissiveIntensity: 2.1, roughness: 0.3, metalness: 0.72 });
-  const collar = add(new THREE.TorusGeometry(0.39, 0.09, 8, 24, Math.PI), mantleGold, [0, 1.62, 0.08], mantle); collar.rotation.x = Math.PI / 2; collar.rotation.z = Math.PI / 2;
-  for (const side of [-1, 1]) {
-    const mantlePlate = add(new THREE.ConeGeometry(0.23, 0.78, 5), mantleGold, [side * 0.39, 1.5, 0.12], mantle);
-    mantlePlate.rotation.z = side * -0.48; mantlePlate.rotation.x = -0.2;
-  }
-  const cape = add(new THREE.ConeGeometry(0.48, 1.16, 10, 1, true, 0, Math.PI), mantleGold, [0, 1.03, 0.2], mantle); cape.rotation.y = Math.PI / 2;
-  const mantleLight = new THREE.PointLight(0xffc94d, 3.2, 4); mantleLight.name = 'WrecknaMantleLight'; mantleLight.position.set(0, 1.5, 0.18); mantle.add(mantleLight);
-  const aura = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 8, 42), new THREE.MeshBasicMaterial({ color: 0x65ccff, transparent: true, opacity: 0.58 }));
-  aura.name = 'WrecknaLevitationAura'; aura.rotation.x = Math.PI / 2; aura.position.y = 0.31; body.add(aura);
-  const light = new THREE.PointLight(0x4fc8ff, 2.4, 4); light.position.set(0, 1.55, -0.2); body.add(light);
-  add(new THREE.CylinderGeometry(0.56, 0.65, 0.12, 32), new THREE.MeshStandardMaterial({ color: playerColor, emissive: playerColor, emissiveIntensity: 0.65 }), [0, 0.1, 0], root);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.88, 48), new THREE.MeshBasicMaterial({ color: 0x72dcff, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
-  ring.name = 'TargetRing'; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.visible = false; root.add(ring); root.userData.player = true;
-  return root;
-}
-
-function syncWrecknaPhylacteryVisuals(group: THREE.Group, playerId: PlayerId) {
-  if (group.userData.character !== 'wreckna') return;
-  const might = Boolean(activeWrecknaPhylactery(gameState, playerId, 'might'));
-  const wisdom = Boolean(activeWrecknaPhylactery(gameState, playerId, 'wisdom'));
-  const ritual = Boolean(activeWrecknaPhylactery(gameState, playerId, 'ritual'));
-  for (const name of ['WrecknaRightArm', 'WrecknaRightHand']) {
-    const mesh = group.getObjectByName(name) as THREE.Mesh | undefined;
-    const material = mesh?.material as THREE.MeshStandardMaterial | undefined;
-    if (!material) continue;
-    material.color.setHex(might ? 0xd92c36 : name.endsWith('Hand') ? 0xd7decc : 0x718077);
-    material.emissive.setHex(might ? 0xff1828 : 0x000000);
-    material.emissiveIntensity = might ? 2.8 : 0;
-  }
-  const mightLight = group.getObjectByName('WrecknaMightLight') as THREE.PointLight | undefined;
-  if (mightLight) mightLight.visible = might;
-  for (const name of ['WrecknaEyeLeft', 'WrecknaEyeRight']) {
-    const eye = group.getObjectByName(name) as THREE.Mesh | undefined;
-    const material = eye?.material as THREE.MeshStandardMaterial | undefined;
-    if (!material) continue;
-    material.color.setHex(wisdom ? 0xaeeeff : 0x6d93a3);
-    material.emissive.setHex(wisdom ? 0x26bfff : 0x17445d);
-    material.emissiveIntensity = wisdom ? 5.2 : 0.45;
-    eye!.scale.setScalar(wisdom ? 1.18 : 1);
-    eye!.scale.z *= 0.55;
-  }
-  const crownBand = group.getObjectByName('WrecknaCrownBand') as THREE.Mesh | undefined;
-  const crownMaterial = crownBand?.material as THREE.MeshStandardMaterial | undefined;
-  if (crownMaterial) {
-    crownMaterial.color.setHex(wisdom ? 0x8adfff : 0x607887);
-    crownMaterial.emissive.setHex(wisdom ? 0x26bfff : 0x173b52);
-    crownMaterial.emissiveIntensity = wisdom ? 3.8 : 0.55;
-  }
-  const wisdomCrownLight = group.getObjectByName('WrecknaWisdomCrownLight') as THREE.PointLight | undefined;
-  if (wisdomCrownLight) wisdomCrownLight.visible = wisdom;
-  const mantle = group.getObjectByName('WrecknaRitualMantle');
-  if (mantle) mantle.visible = ritual;
+  return createWrecknaFigure(playerColor, loadGameModel(`${import.meta.env.BASE_URL}models/wreckna.glb`),
+    pending => { void trackGameAssetPreparation(pending).catch(error => reportDiagnosticError('Could not prepare Wreckna.', error)); });
 }
 
 let wrecknaLichTexture: THREE.Texture | undefined;
@@ -12350,7 +12278,7 @@ function syncBoard() {
     const character = gameState.players[id].character;
     let group = dummyGroups.get(id);
     if (!group || group.userData.character !== character) {
-      if (group) { disposePyroChargeVisuals(group); disposeFlameWardVisuals(group); disposePyrodashVisuals(group); scene.remove(group); }
+      if (group) { disposeWrecknaFigure(group); disposePyroChargeVisuals(group); disposeFlameWardVisuals(group); disposePyrodashVisuals(group); scene.remove(group); }
       fyrebanksDashVisuals.get(id)?.fire.dispose();
       fyrebanksDashVisuals.delete(id);
       const color = id === 'P1' ? 0x169bd3 : id === 'P2' ? 0xff5d68 : 0xa06cff;
@@ -12371,7 +12299,7 @@ function syncBoard() {
     const cell = gameState.players[id].position;
     const target = worldPosition(cell);
     const defeated = gameState.players[id].hp <= 0;
-    const hasRiggedDeathPose = character === 'magician' || character === 'orkk' || character === 'shinobi'
+    const hasRiggedDeathPose = (character === 'wreckna' && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
       || (character === 'fyrebanks' && group.userData.characterModelLoadSettled !== true)
       || Boolean(group.userData.fyrebanksAnimation) || (character === 'john-christ' && Boolean(group.userData.johnSpiritAnimation)) || (character === 'merylin' && Boolean(group.userData.merylinAnimation));
     if (defeated && group.userData.defeated !== true) {
@@ -12563,7 +12491,11 @@ function syncBoard() {
     updateOrkkRageCoreGlow(group, gameState.players[id].rageStacks);
     syncManaOrbVisual(group, gameState.players[id]);
     syncObiWanLightsaberVisual(group, gameState.players[id]);
-    syncWrecknaPhylacteryVisuals(group, id);
+    wrecknaFigure(group)?.setPhylacteries(
+      Boolean(activeWrecknaPhylactery(gameState, id, 'might')),
+      Boolean(activeWrecknaPhylactery(gameState, id, 'wisdom')),
+      Boolean(activeWrecknaPhylactery(gameState, id, 'ritual')),
+    );
     syncManaConsumeAnimation(id, group);
     group.traverse((child) => { child.userData.playerId = id; });
   });
@@ -14719,6 +14651,7 @@ function setupCharacterPreview() {
       const phase = Math.floor(time / 3500) % 3;
       updateKazkaAnimation(characterPreviewModel, time, phase === 1 ? 'attack' : phase === 2 ? 'defend' : 'idle');
     }
+    if (characterPreviewModel) wrecknaFigure(characterPreviewModel)?.update(delta, time);
     if (characterPreviewModel?.userData.spectreAnimation) updateSpectreAnimation(characterPreviewModel, undefined, delta);
     if (characterPreviewModel?.userData.character === 'john-christ') {
       const johnNormal = characterPreviewModel.userData.johnNormalAnimation as JohnAnimationState | undefined;
@@ -14999,6 +14932,7 @@ function renderLobbyModelPreviews() {
           (model.userData.wizardAnimation as WizardAnimationState | undefined)?.update(delta);
           (model.userData.obiWanAnimation as ObiWanAnimationState | undefined)?.mixer.update(delta);
           if (model.userData.merylinAnimation) updateMerylinAnimation(model, undefined, delta);
+          wrecknaFigure(model)?.update(delta, time);
           if (model.userData.spectreAnimation) updateSpectreAnimation(model, undefined, delta);
           if (model.userData.character === 'orkk') updateOrkkRageCoreAnimation(model, time);
           if (model.userData.character === 'fyrebanks') updateFyrebanksAnimation(model, time, 'playing', delta);

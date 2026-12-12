@@ -32,18 +32,52 @@ for (const stack of [false, true]) for (const defense of ['tomb-block', 'graveya
   let state = defend(declare(initial, objectTarget), defense !== null);
   const reveal = state.combatReveal!;
   assert.ok(reveal);
+  assert.equal(reveal.attackTotal, 3 + (defense === null ? 0 : rage));
+  assert.equal(reveal.attackModifiers?.some((modifier) => modifier.kind === 'rage'), defense !== null && rage > 0);
   const incoming = Math.max(0, reveal.attackTotal - reveal.defendTotal), expectedDamage = defense === null ? 0 : Math.max(0, incoming - 1);
   assert.equal(reveal.combatDamage, expectedDamage, 'Combat summary uses actual HP rollover');
   assert.equal(state.players.P2.hp, 10 - expectedDamage);
   assert.equal(state.objects.some(o => o.id === 'occupied'), incoming === 0, 'First actual Damage breaks the Tomb; wins/ties preserve it');
   assert.equal(state.players.P2.matchStats?.combatDamageBlocked ?? 0, defense === null ? 0 : reveal.attackTotal - expectedDamage, 'Only defended Tomb absorption counts as blocked Damage');
-  assert.equal(state.players.P1.rageStacks, rage, 'Tomb attacks preserve Rage');
+  assert.equal(state.players.P1.rageStacks, defense === null ? rage : 0, 'Committed Rage is spent regardless of who wins a defended combat');
   assert.equal(state.players.P1.matchStats?.attackDamage ?? 0, expectedDamage, 'Attack stats count rollover only');
   assert.equal(state.players.P1.matchStats?.totalDamage ?? 0, expectedDamage);
   assert.equal(state.objectPushAnimations.filter(e => e.objectId === 'occupied' && e.destroy).length, incoming > 0 ? 1 : 0);
   assert.equal(state.objectPushAnimations.filter(e => e.damage?.playerId === 'P2').reduce((total, e) => total + e.damage!.amount, 0), expectedDamage);
   state = ack(state); assert.equal(state.players.P2.hp, 10 - expectedDamage, 'Acknowledgement cannot apply rollover twice');
+  assert.equal(state.players.P1.rageStacks, defense === null ? rage : 0, 'Acknowledgement does not apply the Rage cost twice');
   assert.ok(!state.objects.some(o => o.kind === 'tomb' && o.id !== 'occupied'), 'Inside Tomb Block cannot create a replacement Tomb');
+}
+
+for (const stack of [false, true]) for (const objectTarget of [false, true]) {
+  const winningDefense = setup(stack, 1, 'graveyard');
+  winningDefense.players.P1.hand[0].cardId = 'attack-2';
+  const won = defend(declare(winningDefense, objectTarget), true);
+  assert.equal(won.combatReveal?.attackTotal, 3);
+  assert.equal(won.combatReveal?.combatWinnerId, 'P2');
+  assert.ok(won.objects.some((object) => object.id === 'occupied'));
+  assert.equal(won.players.P1.rageStacks, 0, 'Wreckna can win outright while Orkk still spends the Rage applied to his attack');
+
+  const declined = declare(setup(stack, 5, 'graveyard'), objectTarget);
+  assert.equal(declined.pendingAttack?.attackValue, 8, 'Wreckna sees the value they would face by defending');
+  for (const modifier of declined.pendingAttack?.attackModifiers ?? []) delete modifier.kind;
+  const result = defend(declined, false);
+  assert.equal(result.combatReveal?.attackTotal, 3, 'Declining an available Defend Card strips the Rage bonus even for older pending attacks');
+  assert.ok(!result.combatReveal?.attackModifiers?.some((modifier) => /Rage/.test(modifier.source)));
+  assert.equal(result.players.P1.rageStacks, 5);
+  assert.equal(result.players.P2.hp, 10);
+
+  const cursed = setup(stack, 5, 'graveyard');
+  cursed.players.P1.traitBlocked = true;
+  const defended = defend(declare(cursed, objectTarget), true);
+  assert.equal(defended.combatReveal?.attackTotal, 3);
+  assert.equal(defended.players.P1.rageStacks, 5, 'Rage that Curse prevented from contributing stays on Da Orkk');
+
+  const fistbolt = setup(stack, 0, 'graveyard');
+  fistbolt.players.P1.hand[0].cardId = 'fistbolt';
+  const fistboltResult = defend(declare(fistbolt, objectTarget), false);
+  assert.equal(fistboltResult.combatReveal?.attackTotal, 2, 'New Fistbolt Rage cannot boost the unopposed hit');
+  assert.equal(ack(fistboltResult).players.P1.rageStacks, 2, 'Fistbolt can still generate Rage before and after the attack');
 }
 
 // Repent's area Damage reaches the occupant without damaging a surviving Tomb.
@@ -80,8 +114,11 @@ for (const stack of [false, true]) for (const objectTarget of [false, true]) for
     assert.ok(state.players.P2.hand.some(c => c.cardId === 'exhaust'));
     assert.ok(state.players.P2.hand.some(c => c.cardId === 'grave-chill'));
   }
-  if (attack === 'knee-blast' || attack === 'displace') assert.ok(state.players.P2.position.x > 3, 'Push moves exposed Wreckna');
-  if (attack === 'knee-blast') assert.equal(state.players.P1.rageStacks, 2);
+  if (attack === 'displace') assert.ok(state.players.P2.position.x > 3, 'Push moves exposed Wreckna');
+  if (attack === 'knee-blast') {
+    assert.deepEqual(state.players.P2.position, { x: 3, y: 2 }, 'An unopposed attack has no Rage budget for Knee Blast to push');
+    assert.equal(state.players.P1.rageStacks, 2);
+  }
 }
 
 // Later damage in the same combat cannot reuse the old Tomb ID for immunity.
@@ -110,4 +147,4 @@ for (const phylacteryTomb of [false, true]) {
   assert.equal(state.players.P2.hp, 0); assert.equal(state.phase, 'finished'); assert.equal(state.winner, 'P1');
   assert.ok(!state.objects.some(o => o.id === 'occupied'), 'A Phylactery Tomb is destroyed before checking The Lich survival floor');
 }
-console.log('Tomb Damage checks passed: both combat modes and targeting paths, win/tie/loss/unopposed Damage, 1-point absorption, HP rollover, no repeat shield, stats/visuals/acknowledgements, independent prevention, lethal and Phylactery Tombs.');
+console.log('Tomb Damage checks passed: both combat modes and targeting paths, Rage on defended and unopposed attacks, 1-point absorption, HP rollover, stats and confirmations, independent prevention, lethal and Phylactery Tombs.');

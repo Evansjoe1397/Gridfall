@@ -85,7 +85,7 @@ entombed.players.P2.necronomiconTombDefenseActive = true;
 const tombCombat = resolveTombBlock(entombed);
 assert.equal(tombCombat.objects.some((object) => object.id === defendedTomb.id), false, 'Rage boosts the Attack Value enough to destroy the defended Tomb.');
 assert.equal(tombCombat.players.P2.hp, entombed.players.P2.hp - 2, 'The Tomb absorbs 1 of the 3 Damage; the rest reaches Wreckna.');
-assert.equal(tombCombat.players.P1.rageStacks, 3, 'Da Orkk retains Rage when attacking a defended Tomb.');
+assert.equal(tombCombat.players.P1.rageStacks, 0, 'Da Orkk spends the Rage he applied against a defended Tomb.');
 
 const exposed = setup([], 'orkk');
 exposed.players.P1.rageStacks = 3;

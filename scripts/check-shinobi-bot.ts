@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, distance, pinnedCount, type CardInstance, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createPipeTestState, distance, pinnedCount, type CardInstance, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { chooseNagrandCommand, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 
@@ -60,6 +60,37 @@ assert.equal(distance(pulling.players.P1.position, pulling.players.P2.position),
 const cut = choose(pulling, 'attack');
 assert.ok(cut.type === 'attack' && cut.cardInstanceId === 'cut-them-legs');
 
+// The Pipe 1539–1557. The human moved from B8 to C7 and pulled Logan off A4.
+const ledge = createPipeTestState(false, 'shinobi', 'magician');
+ledge.phase = 'active';
+ledge.activePlayerId = 'P1';
+ledge.objects = ledge.objects.filter(obj => obj.kind !== 'wooden-box');
+Object.assign(ledge, { pipeTurnIndex: 28, pipeFloodUntil: { 1: 30 } });
+Object.assign(ledge.players.P1, { position: { x: 2, y: 7 }, hp: 6, freeMoveUsed: true, actionsRemaining: 2, movementRemaining: 2,
+  hand: [card('double-jump'), card('mythril-helmet'), card('calmness'), card('block'), card('dance-through'), card('force-pull'), card('force-disarm')],
+  spellEcho: [card('force-throw'), card('mind-tricks'), card('higround-advantage')],
+  deck: [card('cut-them-legs'), card('flurry-defensive-strikes'), card('light-the-saber')] });
+Object.assign(ledge.players.P2, { position: { x: 1, y: 3 }, hp: 1, hand: [card('block'), card('attack-3'), card('attack-2')],
+  spellEcho: [card('shizzle'), card('magic-hand'), card('preparation')] });
+for (const fromEcho of [false, true]) {
+  let position = structuredClone(ledge);
+  if (fromEcho) {
+    position.players.P1.hand = position.players.P1.hand.filter(c => c.cardId !== 'force-pull');
+    position.players.P1.spellEcho[0] = card('force-pull');
+  }
+  for (const type of ['move', fromEcho ? 'use-echo-perk' : 'play-perk', 'force-pull-target']) {
+    const decision = chooseNagrandCommand(observeMerylinMatch(position, 'P1'));
+    assert.ok(decision);
+    assert.equal(decision.command.type, type, 'Recognize the winning Pull even when Guard looks better than movement alone.');
+    position = step(position, decision.command);
+  }
+  assert.equal(position.winner, 'P1');
+}
+const flat = structuredClone(ledge);
+flat.elevations = {};
+const flatDecision = chooseNagrandCommand(observeMerylinMatch(flat, 'P1'));
+assert.equal(flatDecision?.command.type, 'guard', 'Without the drop, Guard is still preferable to a nonlethal Pull.');
+
 let noTarget = duel('force-throw');
 noTarget.objects = [{ id: 'distant', name: 'Box', kind: 'wooden-box', hp: 1, maxHp: 1, position: { x: 8, y: 7 } }];
 noTarget = step(noTarget, { type: 'play-perk', playerId: 'P2', destination: 'direct', cardInstanceId: 'force-throw' });
@@ -69,6 +100,25 @@ assert.equal(forceView.canCancelForceTargeting, true);
 assert.equal(forceView.state.forceThrow?.undo, undefined);
 noTarget = step(noTarget, choose(noTarget, 'cancel-targeting'));
 assert.equal(noTarget.phase, 'active');
+
+let wounded = duel('hello-there', 'sweet-potato', 'force-disarm', 'swiftform', 'block');
+wounded.players.P2.hp = 9;
+wounded.players.P1.position = { x: 8, y: 7 };
+const healReward = choose(wounded, 'play-perk');
+assert.ok(healReward.type === 'play-perk' && healReward.cardInstanceId === 'sweet-potato');
+wounded = step(wounded, healReward);
+wounded = step(wounded, choose(wounded, 'sweet-potato-choice'));
+assert.equal(wounded.players.P2.hp, 11, 'Trench 1188–1204: resolve the heal before pricing a Dash.');
+assert.equal(wounded.players.P2.actionsRemaining, 1);
+
+const duplicates = duel('hello-there', 'cut-them-legs', 'flurry-defensive-strikes', 'calmness', 'dance-through');
+duplicates.players.P2.hand.push({ ...card('hello-there'), instanceId: 'second-hello' });
+duplicates.players.P2.actionsRemaining = 0;
+duplicates.players.P2.hp = 2;
+const limit = step(duplicates, { type: 'end-turn', playerId: 'P2' });
+const cycled = step(limit, choose(limit, 'discard-card'));
+assert.equal(cycled.players.P2.hand.filter(entry => entry.cardId === 'hello-there').length, 1);
+assert.ok(cycled.players.P2.hand.some(entry => entry.cardId === 'dance-through'), 'Trench 2129–2134: keep a way to apply Pinned.');
 
 let pinnedEnemy = duel('hello-there', 'cut-them-legs');
 pinnedEnemy.players.P1.position = { x: 3, y: 3 };
@@ -126,4 +176,21 @@ assert.equal(observation.state.pendingAttack?.cardId, 'attack-2', 'Flurry cannot
 assert.ok(!JSON.stringify(observation).includes('attack-3'));
 step(flurry, choose(flurry, 'flurry-decline'));
 
-console.log('Shinobi bot checks passed: Force collisions and recovery, Pull attacks, Pinned conversion, Dance Through, Double Jump, Mind Tricks and Flurry privacy.');
+// Pipe history, round 4: spend the last defense on Fyrebanks' second swing.
+let fireFight = createPipeTestState(true, 'fyrebanks', 'shinobi');
+fireFight.phase = 'active';
+fireFight.activePlayerId = 'P1';
+Object.assign(fireFight.players.P1, { position: { x: 5, y: 4 }, hp: 13, actionsRemaining: 1,
+  hand: [card('dragon-claws'), card('flame-ward'), card('burning'), card('pinned')] });
+Object.assign(fireFight.players.P2, { position: { x: 5, y: 3 }, hp: 11,
+  hand: [card('dance-through'), card('flurry-defensive-strikes'), card('cut-them-legs'), card('burning')] });
+fireFight = step(fireFight, { type: 'attack', playerId: 'P1', cardInstanceId: 'dragon-claws', targetId: 'P2' });
+const hiddenFire = structuredClone(fireFight);
+Object.assign(hiddenFire.pendingAttack!, { cardId: 'arch-beam', attackValue: 99, fyrePoints: 99 });
+assert.deepEqual(observeMerylinMatch(fireFight), observeMerylinMatch(hiddenFire), 'Fire forecasts must use public FP estimates.');
+const fireDefense = choose(fireFight, 'defend');
+assert.deepEqual(fireDefense, choose(hiddenFire));
+fireFight = step(fireFight, fireDefense);
+step(fireFight, choose(fireFight, 'flurry-decline'));
+
+console.log('Shinobi bot checks passed: Force collisions and recovery, Pull attacks, Pinned conversion, Dance Through, Double Jump, Mind Tricks, Flurry privacy and spending the last defense against Fyrebanks.');
