@@ -63,6 +63,8 @@ assert.equal(applyCommand(attackState, { type: 'attack', playerId: 'P1', cardIns
 assert.equal(isShallowWater(attackState, cell('B8')), false, 'A rejected Attack does not press the Button.');
 attackState.players.P1.hand = [{ instanceId: 'pipe-moonlight', cardId: 'moonlight' }];
 const afterAttack = step(attackState, { type: 'attack', playerId: 'P1', cardInstanceId: 'pipe-moonlight', targetId: 'pipe-button-1', targetKind: 'object' });
+assert.equal(afterAttack.objects.find(o => o.id === 'pipe-button-1')?.pipePressCount, 1);
+assert.equal(afterAttack.objects.find(o => o.id === 'pipe-button-2')?.pipePressCount, undefined);
 assert.ok(afterAttack.objects.some((object) => object.id === 'pipe-button-1'), 'Attacking a Button never destroys it.');
 assert.equal(isShallowWater(afterAttack, cell('B8')), true, 'Moonlight can target the Button, as with a Column, and activates it.');
 assert.equal(afterAttack.players.P1.actionsRemaining, attackState.players.P1.actionsRemaining - 1, 'Moonlight spends the Attack Card Action only.');
@@ -125,6 +127,7 @@ for (const [enemySquare, expectedZone] of [['B8', 1], ['G1', 2], ['D5', 1], ['F5
   dry.players.P2.position = cell(enemySquare);
   dry.players.P1.position = cell('F7');
   const flooded = flood(dry, 'pipe-button-2');
+  assert.equal(flooded.objects.find(o => o.id === 'pipe-button-2')?.pipePressCount, 1);
   assert.deepEqual(flooded.pipeFloodUntil, { [expectedZone]: 4 }, `Select the nearest Trench Square to an enemy at ${enemySquare}.`);
 }
 

@@ -3,11 +3,17 @@ import { THE_PIPE_ARENA } from '../shared/arenas.ts';
 import type { GameState } from '../shared/game.ts';
 import { loadGameTexture } from './game-assets.ts';
 import { createPipeValve } from './pipe-hardware.ts';
+import { createPipeJet } from './pipe-jet.ts';
+import { createPipeSandEffects } from './pipe-sand-effects.ts';
+import { createPipeRelics } from './pipe-relics.ts';
+import { applyBirdShadow, birdShader, birdUniforms, updateBirdShadow } from './pipe-bird-shadow.ts';
 
 const textures = new Map<string, Promise<THREE.Texture>>();
 export const PIPE_BASIN_DEPTH = .39;
 export const PIPE_IRON = 0x262725;
 const fullWaterHeight = .012;
+const waveHeight = new THREE.Vector2(.011, .007);
+const highWaterHeight = fullWaterHeight + waveHeight.x + waveHeight.y;
 const pitch = 1.92;
 const wetBanks = { value: new THREE.Vector2() };
 
@@ -23,8 +29,97 @@ const reservoirs = ([1, 2] as const).map(zone => {
   return { zone, x, z };
 });
 
+const reflectionLevels = { value: new THREE.Vector2() };
+const reflectionTime = { value: 0 };
+const basinCenters = { value: reservoirs.map(b => new THREE.Vector2(b.x.center, b.z.center)) };
+const basinHalf = { value: new THREE.Vector2(reservoirs[0].x.half, reservoirs[0].z.half) };
+
+// Only the walls and column receive bounced light. Damp sand stays matte.
+export const applyPipeReflections: THREE.MeshStandardMaterial['onBeforeCompile'] = shader => {
+  Object.assign(shader.uniforms, { reflectionLevels, reflectionTime, basinCenters, basinHalf });
+  shader.vertexShader = 'varying vec3 reflectionPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n reflectionPoint = (modelMatrix * vec4(transformed, 1.)).xyz;');
+  shader.fragmentShader = `
+    varying vec3 reflectionPoint;
+    uniform vec2 reflectionLevels, basinCenters[2], basinHalf;
+    uniform float reflectionTime;
+  ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    for (int pool = 0; pool < 2; pool++) {
+      float level = reflectionLevels[pool];
+      if (level <= 0.) continue;
+      vec2 gap = max(abs(reflectionPoint.xz - basinCenters[pool]) - basinHalf, vec2(0.));
+      float reach = 1. - smoothstep(.08, 1.42, length(gap));
+      if (reach <= 0.) continue;
+      float h = reflectionPoint.y - mix(-${PIPE_BASIN_DEPTH}, ${fullWaterHeight}, level);
+      float power = reach * smoothstep(.08, .85, level) * (1. - smoothstep(.08, 1.32, h));
+      vec2 q = reflectionPoint.xz * 4.8 + h * vec2(4.3, -5.8);
+      float t = reflectionTime;
+      q += .54 * sin(q.yx * 1.4 + vec2(t * .93, -t * 1.17));
+      float bands = sin(q.x + t) + cos(q.y - 1.3*t) + .64 * sin(q.x + q.y + .7*t);
+      float glimmer = smoothstep(-1.4, 2.4, bands);
+      outgoingLight += vec3(.021, .055, .048) * power * (.13 + .87 * glimmer);
+    }
+    #include <opaque_fragment>`);
+};
+
 const raisedRunStart = 2.32;
+const segmentPitch = 2.42;
+const collarOffset = 1.17;
 const filledLight = new THREE.Color(0x68fff4);
+
+function pipeRun(grounded: boolean, mouth: number, wall: number) {
+  const start = grounded ? mouth + .72 : wall + raisedRunStart;
+  return { start, axisY: grounded ? .32 : 1.23 };
+}
+
+// Two staggered jets from the upper edges of a single flange.
+function createSteamBurst() {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const plane = new THREE.PlaneGeometry();
+  geometry.setIndex(plane.index);
+  geometry.setAttribute('position', plane.attributes.position);
+  const seeds = [];
+  for (let i = 0; i < 32; i++) {
+    seeds.push(i % 2 ? 1 : -1, Math.floor(i / 2) / 16, (i * .618034) % 1);
+  }
+  geometry.instanceCount = seeds.length / 3;
+  geometry.setAttribute('seed', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 3));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 2.6);
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { age: { value: 0 } },
+    vertexShader: `
+      uniform float age;
+      attribute vec3 seed;
+      varying vec2 offset;
+      varying float opacity;
+      void main() {
+        float delay = .06 + .38 * seed.y + .07 * seed.x;
+        float t = clamp((age - delay) / .86, 0., 1.);
+        float spread = t * (.45 + seed.z * .48);
+        vec3 p = vec3(seed.x * (.32 + spread * (2. - t)),
+                      .43 + t * (.65 + seed.z * .32) + .58 * t * t,
+                      sin(seed.z * 31.) * t * .32);
+        vec4 mv = modelViewMatrix * vec4(p, 1.);
+        mv.xy += position.xy * (.18 + t * (.85 + .48 * seed.z));
+        gl_Position = projectionMatrix * mv;
+        offset = position.xy;
+        opacity = .34 * smoothstep(0., .08, t) * (1. - smoothstep(.18, 1., t));
+      }`,
+    fragmentShader: `
+      varying vec2 offset;
+      varying float opacity;
+      void main() {
+        float mist = 1. - smoothstep(.0, .5, length(offset));
+        gl_FragColor = vec4(.82, .88, .85, opacity * mist);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const steam = new THREE.Mesh(geometry, material);
+  steam.visible = false;
+  return steam;
+}
 
 export function createPipeWater(wallSpan: number) {
   const group = new THREE.Group();
@@ -34,24 +129,28 @@ export function createPipeWater(wallSpan: number) {
     const side = Math.sign(z.center);
     const mouthZ = z.center + side * z.half;
     const { base, wheel } = createPipeValve();
-    const valveZ = zone === 1 ? Math.abs(mouthZ) + .72 + 1.5 * 2.42 : wallSpan / 2 + raisedRunStart + 1.21;
-    base.position.set(x.center, zone === 1 ? .32 : 1.23, side * valveZ);
-    group.add(base);
+    const { start, axisY } = pipeRun(zone === 1, Math.abs(mouthZ), wallSpan / 2);
+    const valveZ = start + (zone === 1 ? 1.5 : .5) * segmentPitch;
+    base.position.set(x.center, axisY, side * valveZ);
+    const steam = createSteamBurst();
+    steam.name = 'PipeSteam' + zone;
+    steam.position.set(x.center, axisY, side * (valveZ + collarOffset));
     const contacts = Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -100, 0));
     const directions = Array.from({ length: 12 }, () => new THREE.Vector2());
     const material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { seconds: { value: 0 }, fill: { value: 0 },
+      uniforms: { ...birdUniforms, seconds: { value: 0 }, fill: { value: 0 },
         inlet: { value: new THREE.Vector2(x.center, mouthZ) }, surgeAge: { value: 10 },
-        hydrantImpact: { value: new THREE.Vector2(1000, 1000) },
+        drain: { value: 0 }, drainCenter: { value: new THREE.Vector2(x.center, z.center) },
+        hydrantImpact: { value: new THREE.Vector2(1000, 1000) }, hitAge: { value: -1 },
         contacts: { value: contacts }, directions: { value: directions } },
       vertexShader: `
         uniform float seconds;
         varying vec3 surface;
         void main() {
           vec4 p = modelMatrix * vec4(position, 1.);
-          p.y += .011 * sin(dot(p.xz, vec2(3.1, 1.7)) - seconds * 1.5)
-               + .007 * sin(dot(p.xz, vec2(-2.2, 4.3)) + seconds);
+          p.y += ${waveHeight.x} * sin(dot(p.xz, vec2(3.1, 1.7)) - seconds * 1.5)
+               + ${waveHeight.y} * sin(dot(p.xz, vec2(-2.2, 4.3)) + seconds);
           surface = p.xyz;
           gl_Position = projectionMatrix * viewMatrix * p;
         }`,
@@ -59,28 +158,56 @@ export function createPipeWater(wallSpan: number) {
         uniform float seconds;
         uniform float fill;
         uniform float surgeAge;
+        uniform float hitAge;
+        uniform float drain;
+        uniform vec2 drainCenter;
         uniform vec2 inlet, hydrantImpact, directions[12];
         uniform vec4 contacts[12];
         varying vec3 surface;
+        ${birdShader}
         void main() {
           vec2 p = surface.xz;
-          float swell = sin(p.x * 2.4 + p.y * 1.8 - seconds);
-          float ripple = sin(p.y * 8. + p.x * 3. + swell * 1.6 + seconds * 1.9);
-          float crossWave = cos(p.x * 6. - p.y * 4. + swell - seconds * 1.4);
-          vec3 n = normalize(vec3(.12 * crossWave + .05 * swell, 1., .16 * ripple));
+          vec2 bend = sin(p.yx * 1.7 + vec2(.57, -.74) * seconds);
+          vec2 q = p + .22 * bend;
+          float swell = sin(dot(q, vec2(3.1, 1.7)) - seconds * 1.5);
+          float ripple = sin(dot(q, vec2(-2.2, 4.3)) + seconds);
+          float crossWave = cos(dot(q, vec2(5.3, -3.1)) + swell - seconds * 1.4);
+          vec3 n = normalize(vec3(.045 * crossWave + .03 * swell, 1., .052 * ripple - .02 * swell));
           vec3 viewDir = normalize(cameraPosition - surface);
           float fresnel = pow(1. - clamp(dot(viewDir, n), 0., 1.), 2.);
           float glint = pow(max(dot(n, normalize(viewDir + normalize(vec3(-.5, 1., -.45)))), 0.), 90.);
-          float lace = 1. - smoothstep(.015, .14, abs(ripple + .65 * crossWave));
-          vec3 water = mix(vec3(.016,.20,.21), vec3(.32,.68,.72), fresnel);
-          water += .065 * lace * vec3(.52, 1., .86) + glint * vec3(.9,.76,.53);
-          float dist = distance(p, inlet);
-          float surge = exp(-8.0 * abs(dist - surgeAge * 3.8)) * exp(-surgeAge * .65);
-          float foam = exp(-dist * 2.4) * (1.0 - smoothstep(.9, 2.0, surgeAge))
-            * (.65 + .35 * sin(dist * 27.0 - seconds * 14.0));
+          vec3 water = mix(vec3(.018,.16,.17), vec3(.29,.49,.5), fresnel);
+          water += glint * vec3(.44,.38,.28);
+          vec2 offsetInlet = p - inlet;
+          float dist = length(offsetInlet * vec2(.68, 1.)) + .045 * (ripple + swell);
+          float surge = smoothstep(0., .09, surgeAge) * exp(-6. * abs(dist - surgeAge * 3.8))
+            * exp(-surgeAge * 1.8);
+          float foam = (1. - smoothstep(.05, .58, dist)) * (.73 + .18 * ripple + .09 * crossWave)
+            * smoothstep(0., .09, surgeAge) * (1. - smoothstep(.96, 1.48, surgeAge));
           float splash = distance(p, hydrantImpact);
-          foam += exp(-splash * 2.7) * (.8 + .35 * sin(24.0 * splash - seconds * 13.0))
-            * smoothstep(.17,.32,surgeAge) * (1.0 - smoothstep(1.35,1.8,surgeAge));
+          float churn = smoothstep(0., .09, hitAge) * (1. - smoothstep(1.03, 1.65, hitAge));
+          float brokenRing = splash + .045 * (ripple + crossWave);
+          foam += churn * (1. - smoothstep(.08, .68, brokenRing)) * (.96 + .24 * ripple);
+          foam += churn * exp(-2. * splash) * (.34 + .33 * sin(24. * brokenRing - seconds * 17.));
+          if (drain > 0.) {
+            vec2 delta = p - drainCenter;
+            float radius = length(delta);
+            if (radius < .94) {
+              float angle = atan(delta.y, delta.x + .00001);
+              float spiral = sin(2. * angle + radius * 10. - seconds * 7. + .45 * swell);
+              float fade = drain * (1. - smoothstep(.16, .91, radius));
+              water *= 1. - fade * (.46 * exp(-radius * 6.) + .12 * spiral);
+              foam += .27 * fade * smoothstep(.65, 1., spiral) * smoothstep(.05, .28, radius);
+              for (int b = 0; b < 10; b++) {
+                float phase = float(b) * 2.4;
+                float life = fract(seconds * 1.65 + phase * .27);
+                float a = phase + 2.7 * life;
+                vec2 bubble = vec2(cos(a), sin(a)) * (.56 - .41 * life);
+                float rim = abs(distance(delta, bubble) - (.025 + .04 * life));
+                foam += .72 * fade * sin(life * 3.14159) * (1. - smoothstep(.004, .022, rim));
+              }
+            }
+          }
           for (int i = 0; i < 12; i++) {
             float age = seconds - contacts[i].z;
             if (age < 0.0 || age > 1.15) continue;
@@ -96,7 +223,7 @@ export function createPipeWater(wallSpan: number) {
             foam += crest * (1.0 - age / 1.15);
           }
           water = mix(water, vec3(.71,.86,.78), clamp(foam * .78 + surge * .48, 0., .83));
-          gl_FragColor = vec4(water, smoothstep(0., .3, fill) * (.50 + .31 * fresnel + .12 * glint));
+          gl_FragColor = vec4(water * pipeBirdShade(p), smoothstep(0., .3, fill) * (.50 + .31 * fresnel + .12 * glint));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -114,41 +241,38 @@ export function createPipeWater(wallSpan: number) {
     const throat = new THREE.Mesh(new THREE.CircleGeometry(.405, 20),
       new THREE.MeshStandardMaterial({ color: 0x0d0e0e, side: THREE.DoubleSide }));
     throat.position.set(x.center, .32, mouthZ + side * .11);
-    const stream = new THREE.Mesh(new THREE.CylinderGeometry(.16, .23, 1, 12),
-      new THREE.MeshStandardMaterial({ color: 0x89c6bd, transparent: true, opacity: .73, depthWrite: false }));
-    stream.position.set(x.center, 0, mouthZ - side * .18);
-    stream.visible = false;
-    // Unit arc along +Z. Scale it from the live nozzle to the moving waterline.
-    const arc = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => {
-      const t = i / 12;
-      return new THREE.Vector3(0, -t * t, t);
-    }));
-    const jet = new THREE.Mesh(new THREE.TubeGeometry(arc, 24, .085, 10, false), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { age: { value: 0 } },
-      vertexShader: `varying vec2 vUv; void main(){
-        vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }`,
-      fragmentShader: `varying vec2 vUv; uniform float age; void main(){
-        float travel = age - vUv.x * .26;
-        if (travel < 0.0 || travel > 1.15) discard;
-        float streak = .5 + .5 * sin(6.283 * (vUv.y * 3.0 + vUv.x * 2.0 - age * 5.0));
-        gl_FragColor = vec4(mix(vec3(.08,.38,.42), vec3(.77,.91,.85), streak * streak),
-          .78 * smoothstep(0.,.04,travel) * (1. - smoothstep(.96,1.15,travel)));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-    }));
-    jet.visible = false;
-    group.add(mouth, lip, throat, stream, jet);
-    return { zone, x, z, side, mesh, stream, jet, wheel, contacts, directions, cursor: 0, level: 0, target: 0, began: -100, wet: 0 };
+    const stream = createPipeJet('outlet');
+    stream.root.position.set(x.center, .27, mouthZ + side * .045);
+    stream.root.rotation.y = side > 0 ? Math.PI : 0;
+    const jet = createPipeJet('column');
+    const fittings = new THREE.Group();
+    fittings.add(mouth, lip, throat, stream.root, base, steam);
+    group.add(fittings, jet.root);
+    return { zone, x, z, side, mesh, stream, jet, fittings, wheel, steam, contacts, directions, cursor: 0, level: 0, target: 0, began: -100, wet: 0 };
   });
+  const presses = new Map<string, { count: number; began: number }>();
   function update(state: GameState, seconds: number, dt: number, columns: ReadonlyMap<string, THREE.Group>) {
+    updateBirdShadow(seconds);
+    reflectionTime.value = seconds;
+    for (const object of state.objects) {
+      if (object.kind !== 'pipe-button') continue;
+      const count = object.pipePressCount ?? 0;
+      const press = presses.get(object.id) ?? { count, began: -100 };
+      if (count !== press.count) press.began = count > press.count ? seconds : -100;
+      press.count = count;
+      presses.set(object.id, press);
+      const cap = columns.get(object.id)?.getObjectByName('FloodPlunger');
+      const t = seconds - press.began;
+      if (cap) cap.position.y = -.133 * THREE.MathUtils.smoothstep(t, 0, .105)
+        * (1 - THREE.MathUtils.smoothstep(t, 1.35, 1.66));
+    }
     for (const pool of pools) {
       const target = Number((state.pipeFloodUntil?.[pool.zone] ?? 0) > (state.pipeTurnIndex ?? 0));
       if (target && !pool.target) pool.began = seconds;
       pool.target = target;
       pool.level += THREE.MathUtils.clamp(target - pool.level, -dt * .85, dt * .85);
       const { mesh, level } = pool;
+      reflectionLevels.value.setComponent(pool.zone - 1, level);
       pool.wheel.rotation.y = -Math.PI * 1.5 * THREE.MathUtils.smoothstep(level, 0, 1);
       for (const id of ['pipe-button-1', 'pipe-button-2']) {
         const lamp = columns.get(id)?.getObjectByName('WaterLevel' + pool.zone);
@@ -158,24 +282,28 @@ export function createPipeWater(wallSpan: number) {
       mesh.position.y = THREE.MathUtils.lerp(-PIPE_BASIN_DEPTH, fullWaterHeight, level);
       mesh.material.uniforms.seconds.value = seconds;
       mesh.material.uniforms.fill.value = level;
-      mesh.material.uniforms.surgeAge.value = seconds - pool.began;
+      mesh.material.uniforms.drain.value = target ? 0 : THREE.MathUtils.smoothstep(level, .12, .42)
+        * (1 - THREE.MathUtils.smoothstep(level, .86, 1));
       const age = seconds - pool.began;
+      pool.fittings.position.x = target && age < 1.25
+        ? .034 * Math.sin(age * 56) * Math.sin(Math.PI * age / 1.25) : 0;
+      pool.stream.root.visible = !!target && age >= 0 && age < 1.95;
+      mesh.material.uniforms.surgeAge.value = pool.stream.root.visible
+        ? pool.stream.update(age, mesh.position.y, mesh.material.uniforms.inlet.value) : -1;
+      pool.steam.visible = !!target && age >= 0 && age < 1.35;
+      pool.steam.material.uniforms.age.value = age;
       const column = columns.get(`pipe-column-${pool.zone}`);
-      pool.jet.visible = !!column && !!target && age < 1.42;
-      if (column && pool.jet.visible) {
+      const nozzle = pool.jet.root;
+      nozzle.visible = !!column && !!target && age >= 0 && age < 2.6;
+      mesh.material.uniforms.hitAge.value = -1;
+      if (column && nozzle.visible) {
         // The GLB lip is at (−.002, .248, .335) before the model is grounded and scaled.
         const imported = column.getObjectByName('PipeColumnImportedModel');
-        if (imported) imported.localToWorld(pool.jet.position.set(-.002, .248, .335));
-        else column.localToWorld(pool.jet.position.set(0, 2.42, 1.42));
-        pool.jet.rotation.y = pool.side > 0 ? 0 : Math.PI;
-        pool.jet.scale.set(1.45, pool.jet.position.y - mesh.position.y, 1.68);
-        pool.jet.material.uniforms.age.value = age;
-        mesh.material.uniforms.hydrantImpact.value.set(pool.jet.position.x, pool.jet.position.z + pool.side * 1.68);
+        if (imported) imported.localToWorld(nozzle.position.set(-.002, .248, .335));
+        else column.localToWorld(nozzle.position.set(0, 2.42, 1.42));
+        nozzle.rotation.y = pool.side > 0 ? 0 : Math.PI;
+        mesh.material.uniforms.hitAge.value = pool.jet.update(age, mesh.position.y, mesh.material.uniforms.hydrantImpact.value);
       }
-      pool.stream.visible = !!target && seconds - pool.began < 1.35;
-      pool.stream.scale.y = .32 - mesh.position.y;
-      pool.stream.position.y = (.32 + mesh.position.y) / 2;
-      pool.stream.scale.x = pool.stream.scale.z = THREE.MathUtils.clamp((1.35 - seconds + pool.began) * 4, 0, 1);
       pool.wet = Math.max(level, pool.wet - dt * .20);
       wetBanks.value.setComponent(pool.zone - 1, pool.wet);
     }
@@ -188,20 +316,27 @@ export function createPipeWater(wallSpan: number) {
       pool.contacts[i].set(point.x, point.z, seconds, Number(sliding));
       pool.directions[i].set(direction.x, direction.z).normalize();
       pool.cursor = (i + 1) % pool.contacts.length;
+      return true;
     }
+    return false;
   }
   function reset() {
+    presses.clear();
+    birdUniforms.birdStrength.value = 0;
     for (const pool of pools) {
       pool.wet = pool.level = pool.target = 0;
       pool.wheel.rotation.y = 0;
+      pool.fittings.position.x = 0;
+      pool.mesh.material.uniforms.drain.value = 0;
       pool.began = -100;
-      pool.mesh.visible = pool.stream.visible = pool.jet.visible = false;
+      pool.mesh.visible = pool.stream.root.visible = pool.jet.root.visible = pool.steam.visible = false;
       pool.mesh.material.uniforms.hydrantImpact.value.set(1000, 1000);
       pool.contacts.forEach(mark => { mark.z = -100; });
     }
     wetBanks.value.set(0, 0);
+    reflectionLevels.value.set(0, 0);
   }
-  return { group, update, contact, reset };
+  return { group, update, contact, reset, fittings: pools.map(pool => pool.fittings) };
 }
 
 function pipeTexture(name: string, anisotropy: number) {
@@ -246,7 +381,7 @@ function duneHeight(x: number, z: number, wallSpan: number) {
     + rise * height + wallDrift(x, z, wallSpan) - channel * (height + .65);
   const south = reservoirs[0];
   const mouth = south.z.center + south.z.half;
-  const end = mouth + .72 + 3 * 2.42;
+  const end = mouth + .72 + 3 * segmentPitch;
   const bed = Math.exp(-((x - south.x.center) ** 2) / 1.8) *
     THREE.MathUtils.smoothstep(z, mouth, mouth + .7) * (1 - THREE.MathUtils.smoothstep(z, end + .5, end + 3));
   return THREE.MathUtils.lerp(natural, .10 + .86 * THREE.MathUtils.smoothstep(z, end - 2, end - .2), bed);
@@ -288,8 +423,52 @@ function createCrestGust(span: number, time: { value: number }) {
   return plume;
 }
 
-function createWaterworks(span: number, anisotropy: number) {
+function createPipeLeak(sand: THREE.Mesh, collar: THREE.Mesh, side: number, period: number) {
+  const origin = collar.position.clone().add(new THREE.Vector3(side * .51, -.18, 0));
+  // Sample the triangulated dune once, before the waterworks are attached.
+  const [hit] = new THREE.Raycaster(origin, new THREE.Vector3(0, -1, 0)).intersectObject(sand, false);
+  if (!hit?.face || hit.distance < .15) return;
+
+  const drop = new THREE.Mesh(new THREE.SphereGeometry(.062, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0x93d8d6, emissive: 0x285254, roughness: .12 }));
+  drop.name = 'PipeDrip';
+  drop.position.copy(origin);
+  const stain = new THREE.CircleGeometry(1, 16);
+  const colors = new THREE.BufferAttribute(new Float32Array(stain.attributes.position.count * 4), 4);
+  for (let i = 0; i < colors.count; i++) colors.setXYZW(i, 1, 1, 1, i === 0 ? 1 : 0);
+  stain.setAttribute('color', colors);
+  const wet = new THREE.Mesh(stain, new THREE.MeshBasicMaterial({
+    color: 0x412b1a, vertexColors: true, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  }));
+  wet.name = 'PipeDripMark';
+  wet.position.copy(hit.point).addScaledVector(hit.face.normal, .008);
+  wet.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.face.normal);
+  sand.add(drop, wet);
+
+  const fall = Math.sqrt(2 * hit.distance / 9.81);
+  return (seconds: number) => {
+    const age = (seconds + (side > 0 ? 2.3 : 0)) % period;
+    const t = Math.max(0, age - .48);
+    drop.visible = t < fall;
+    if (drop.visible) {
+      const size = THREE.MathUtils.smoothstep(age, 0, .48);
+      drop.scale.set(size, size * (1.25 + .65 * t / fall), size);
+      drop.position.y = origin.y - 4.905 * t * t;
+    }
+    const sinceImpact = t - fall;
+    wet.visible = sinceImpact >= 0 && sinceImpact < 2.8;
+    if (wet.visible) {
+      const radius = .09 + .24 * THREE.MathUtils.smoothstep(sinceImpact, 0, .42);
+      wet.scale.set(radius, radius * .78, 1);
+      wet.material.opacity = .76 * (1 - THREE.MathUtils.smoothstep(sinceImpact, .4, 2.8));
+    }
+  };
+}
+
+function createWaterworks(span: number, anisotropy: number, sand: THREE.Mesh, fittings: THREE.Group[]) {
   const works = new THREE.Group();
+  const leaks: Array<(seconds: number) => void> = [];
   works.name = 'PipeExteriorWaterworks';
   const blocks: THREE.Matrix4[] = [];
   const stamp = new THREE.Object3D();
@@ -394,92 +573,48 @@ function createWaterworks(span: number, anisotropy: number) {
   const joint = new THREE.MeshStandardMaterial({ color: PIPE_IRON, roughness: .43, metalness: .48 });
   const segmentGeometry = new THREE.CylinderGeometry(.46, .5, 2.45, 20);
   const jointGeometry = new THREE.CylinderGeometry(.54, .54, .17, 20);
-  for (const run of runs) {
+  for (const [index, run] of runs.entries()) {
+    const line = fittings[index];
     const point = (distance: number, y: number) => new THREE.Vector3(run.x, y, run.side * distance);
     const bend = (points: THREE.Vector3[]) => {
       const curve = new THREE.CatmullRomCurve3(points);
       const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, .46, 20, false), iron);
       pipe.castShadow = true;
-      works.add(pipe);
+      line.add(pipe);
     };
     // Only the straight low section passes through the masonry. Keep the elbow outside.
     if (!run.grounded) bend([point(run.mouth + .72, .32), point(wall + .36, .32),
       point(wall + .68, .32), point(wall + 1.04, .44), point(wall + 1.65, 1.11),
       point(wall + 2, 1.23), point(wall + raisedRunStart, 1.23)]);
-    const start = run.grounded ? run.mouth + .72 : wall + raisedRunStart;
-    const axisY = run.grounded ? .32 : 1.23;
+    const { start, axisY } = pipeRun(run.grounded, run.mouth, wall);
     for (let i = 0; i < run.segments; i++) {
-      const center = start + (i + .5) * 2.42;
+      const center = start + (i + .5) * segmentPitch;
       const pipe = new THREE.Mesh(segmentGeometry, iron);
       pipe.rotation.x = Math.PI / 2;
       pipe.position.copy(point(center, axisY));
       const collar = new THREE.Mesh(jointGeometry, joint);
       collar.rotation.copy(pipe.rotation);
-      collar.position.copy(point(center + 1.17, axisY));
+      collar.position.copy(point(center + collarOffset, axisY));
       pipe.castShadow = collar.castShadow = true;
-      works.add(pipe, collar);
+      line.add(pipe, collar);
+      if (!run.grounded && (i === 0 || i === 2)) {
+        const leak = createPipeLeak(sand, collar, i === 0 ? -1 : 1, i === 0 ? 5.3 : 7.7);
+        if (leak) leaks.push(leak);
+      }
     }
     if (run.grounded) continue;
-    const end = start + run.segments * 2.42;
+    const end = start + run.segments * segmentPitch;
     const ground = duneHeight(run.x, run.side * (end + 1.12), span);
     bend([point(end, 1.23), point(end + .65, 1.12), point(end + 1, .7),
       point(end + 1.12, Math.min(-1, ground - .55))]);
   }
-  return works;
-}
-
-function createBasinLining(anisotropy: number, time: { value: number }) {
-  const group = new THREE.Group();
-  for (const basin of reservoirs) {
-    const stones: THREE.Matrix4[] = [];
-    const stamp = new THREE.Object3D();
-    for (const side of [-1, 1]) {
-      for (const alongX of [true, false]) {
-        const half = alongX ? basin.x.half : basin.z.half;
-        const length = 2 * half - (alongX ? .30 : .60);
-        const count = Math.ceil(length / .85);
-        for (let i = 0; i < count; i++) {
-          const along = ((i + .5) / count - .5) * length;
-          stamp.position.set(basin.x.center + (alongX ? along : side * (basin.x.half - .22)),
-            -.15 + .014 * Math.sin(i * 3.2), basin.z.center + (alongX ? side * (basin.z.half - .22) : along));
-          stamp.scale.set(length / count - .014, .44, .145);
-          stamp.rotation.y = alongX ? 0 : Math.PI / 2;
-          stamp.updateMatrix();
-          stones.push(stamp.matrix.clone());
-        }
-      }
-    }
-    const stone = new THREE.MeshStandardMaterial();
-    const lining = new THREE.InstancedMesh(new THREE.BoxGeometry(), stone, stones.length);
-    texturePipeTile(lining, 1, 1, 0, anisotropy);
-    stones.forEach((m, i) => lining.setMatrixAt(i, m));
-    stone.onBeforeCompile = shader => {
-      shader.uniforms.wetBanks = wetBanks;
-      shader.uniforms.bankTime = time;
-      shader.uniforms.outlet = { value: new THREE.Vector2(basin.x.center, basin.z.center + Math.sign(basin.z.center) * basin.z.half) };
-      shader.vertexShader = 'varying vec3 stonePos;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\n stonePos = (instanceMatrix * vec4(position,1.)).xyz;');
-      shader.fragmentShader = 'varying vec3 stonePos; uniform vec2 wetBanks, outlet; uniform float bankTime;\n' +
-        shader.fragmentShader.replace('#include <color_fragment>', `
-          #include <color_fragment>
-          float grain = .009 * sin(dot(stonePos.xz,vec2(16.0,12.0)));
-          float salt = exp(-85.0 * abs(stonePos.y + .075 + grain)) + .6 * exp(-95.0 * abs(stonePos.y + .21 + grain));
-          float scrub = exp(-2.2 * distance(stonePos.xz,outlet));
-          float wet = wetBanks[${basin.zone - 1}] * (1.0 - smoothstep(-.05,.055,stonePos.y));
-          diffuseColor.rgb *= (1.0 - .48 * wet) * (.79 + .21 * scrub);
-          diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.69,.61,.49),salt * .45 * (1.0 - scrub));
-          diffuseColor.rgb += vec3(.022,.085,.07) * wet * pow(.5+.5*sin(bankTime*2.7 + dot(stonePos.xz,vec2(11.,8.))),4.);
-        `);
-    };
-    stone.customProgramCacheKey = () => `PipeBasinLining${basin.zone}`;
-    lining.receiveShadow = true;
-    group.add(lining);
-  }
-  return group;
+  return { works, updateLeaks(seconds: number) {
+    for (const leak of leaks) leak(seconds);
+  } };
 }
 
 /** One continuous sand bed. Its ridges rise in the joints and lap over a few paver edges. */
-export function createPipeSand(width: number, height: number, wallSpan: number, anisotropy: number, time: { value: number }) {
+export function createPipeSand(width: number, height: number, wallSpan: number, anisotropy: number, time: { value: number }, fittings: THREE.Group[]) {
   // A single indexed surface shares normals, texture coordinates and shading across the wall.
   const innerSteps = Math.ceil(wallSpan * .5 / .12);
   const outerSteps = 64;
@@ -518,28 +653,57 @@ export function createPipeSand(width: number, height: number, wallSpan: number, 
   }
   geometry.computeVertexNormals();
   const material = new THREE.MeshStandardMaterial({ color: 0xd5ad7f, roughness: 1 });
-  material.onBeforeCompile = shader => {
+  const effects = createPipeSandEffects();
+  material.onBeforeCompile = (shader, renderer) => {
+    applyBirdShadow(shader, renderer);
     shader.uniforms.wetBanks = wetBanks;
-    shader.uniforms.bankTime = time;
-    shader.uniforms.basinCenters = { value: reservoirs.map(b => new THREE.Vector2(b.x.center, b.z.center)) };
-    shader.uniforms.basinHalf = { value: new THREE.Vector2(reservoirs[0].x.half, reservoirs[0].z.half) };
-    shader.vertexShader = 'varying vec3 bankPos;\n' + shader.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n bankPos = position;');
-    shader.fragmentShader = 'varying vec3 bankPos; uniform vec2 wetBanks, basinCenters[2], basinHalf; uniform float bankTime;\n' +
+    shader.uniforms.basinCenters = basinCenters;
+    shader.uniforms.basinHalf = basinHalf;
+    shader.uniforms.heatTime = time;
+    shader.vertexShader = 'varying vec3 bankPos; uniform float heatTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      bankPos = position;
+      // Only the distant sand shimmers. Leave the play area and nearby ruins fixed.
+      float heat = smoothstep(32., 67., length(position.xz));
+      if (heat > 0.) {
+        float haze = sin(position.x * .91 + position.z * .37 + heatTime * 2.8)
+                   + .53 * sin(position.z * 1.14 - heatTime * 4.1 + position.x * .44);
+        transformed.y += .068 * heat * haze;
+        #ifdef USE_MAP
+          vMapUv += vec2(.007, .003) * heat * haze;
+        #endif
+      }`);
+    shader.fragmentShader = 'varying vec3 bankPos; uniform vec2 wetBanks, basinCenters[2], basinHalf;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
+        float dampness = 0.0;
+        float grain = .5;
+        #ifdef USE_MAP
+          vec3 sediment = texture2D(map, vMapUv.yx * 2.7).rgb;
+          float patches = texture2D(map, vMapUv * .43).r;
+          grain = smoothstep(.40, .56, mix(patches, sediment.r, .3));
+        #endif
         for (int i = 0; i < 2; i++) {
           vec2 offset = abs(bankPos.xz - basinCenters[i]) - basinHalf;
           float edge = max(offset.x, offset.y);
-          float grit = sin(bankPos.x * 17.0 + sin(bankPos.z * 22.0));
-          float salt = exp(-abs(edge + .15 + grit * .018) * 28.0);
-          float wet = wetBanks[i] * exp(-abs(edge + .11) * 4.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.76,.67,.52), salt * .65);
+          if (edge > 3.0) continue;
+          // Moisture wicks above the highest crest and fades across the bank.
+          float reach = 1.0 - smoothstep(.0, .18 + .22 * grain, edge);
+          float stain = reach * (1.0 - smoothstep(${highWaterHeight}, .075 + .09 * grain, bankPos.y));
+          float waterY = mix(-${PIPE_BASIN_DEPTH}, ${highWaterHeight}, wetBanks[i]);
+          float wet = stain * (1.0 - smoothstep(waterY, waterY + .12, bankPos.y)) * smoothstep(.0, .25, wetBanks[i]);
+          float moisture = .36 * stain + .64 * wet;
+          dampness = max(dampness, moisture);
+          #ifdef USE_MAP
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * sediment, .42 * stain);
+          #endif
+          diffuseColor.rgb *= mix(vec3(1.), vec3(.38,.47,.54), moisture);
           float scoured = exp(-length(bankPos.xz - vec2(basinCenters[i].x, basinCenters[i].y + sign(basinCenters[i].y) * basinHalf.y)) * 1.8);
-          diffuseColor.rgb *= 1.0 - wet * .52 - scoured * .18;
-          float light = pow(.5 + .5 * sin(bankPos.z * 11.0 + bankTime * 2.4 + sin(bankPos.x * 9.0 - bankTime)), 5.0);
-          diffuseColor.rgb += vec3(.04,.18,.16) * light * wet * smoothstep(-.4,.4,bankPos.x - basinCenters[i].x);
-        }`);
+          diffuseColor.rgb *= 1.0 - scoured * .18;
+        }`).replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        roughnessFactor *= 1.0 - .58 * dampness;`);
+    effects.shade(shader, renderer);
   };
   void pipeTexture('sand', anisotropy).then(texture => {
     material.map = texture;
@@ -547,9 +711,11 @@ export function createPipeSand(width: number, height: number, wallSpan: number, 
   }).catch(error => console.error('Failed to load The Pipe sand grain.', error));
   const sand = new THREE.Mesh(geometry, material);
   sand.name = 'PipeSandBed';
-  sand.add(createWaterworks(wallSpan, anisotropy), createCrestGust(wallSpan, time), createBasinLining(anisotropy, time));
+  const { works, updateLeaks } = createWaterworks(wallSpan, anisotropy, sand, fittings);
+  sand.add(works, createCrestGust(wallSpan, time), ...effects.particles,
+    createPipeRelics((x, z) => duneHeight(x, z, wallSpan), time));
   sand.receiveShadow = true;
-  return sand;
+  return Object.assign(sand, { updateLeaks, effects });
 }
 
 /** The four atlas patches come from the courtyard exterior brick projection. */
@@ -571,6 +737,7 @@ export function texturePipeTile(
   }
   mesh.geometry.setAttribute('uv', coords);
   const material = mesh.material;
+  material.onBeforeCompile = applyBirdShadow;
   const stone = (x + y) % 2 ? 0.94 : 0.88;
   const peak = Math.max(material.color.r, material.color.g, material.color.b);
   if (peak > 0) material.color.multiplyScalar(1 / peak);

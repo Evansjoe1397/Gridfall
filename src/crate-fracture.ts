@@ -63,8 +63,80 @@ function thickenShard(shard: THREE.BufferGeometry, core: THREE.Vector3) {
   shard.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
 }
 
-// Partition the visible shell along existing triangle edges. Positions, normals
-// and atlas coordinates stay attached even across the crate's UV seams.
+type Corner = { point: THREE.Vector3; normal: THREE.Vector3; uv: THREE.Vector2 };
+
+// Interpolate from the inside endpoint in either winding so adjacent
+// triangles agree on the new vertex, including across UV seams.
+function clipPanel(polygon: Corner[], plane: THREE.Vector3) {
+  const result: Corner[] = [];
+  let previous = polygon[polygon.length - 1];
+  let distance = previous.point.dot(plane);
+  for (const current of polygon) {
+    const next = current.point.dot(plane);
+    if (distance * next < 0) {
+      const inside = distance > 0 ? previous : current;
+      const outside = distance > 0 ? current : previous;
+      const t = Math.max(distance, next) / Math.abs(distance - next);
+      result.push({
+        point: inside.point.clone().lerp(outside.point, t),
+        normal: inside.normal.clone().lerp(outside.normal, t),
+        uv: inside.uv.clone().lerp(outside.uv, t),
+      });
+    }
+    if (next >= 0) result.push(current);
+    previous = current;
+    distance = next;
+  }
+  return result;
+}
+
+// Each panel meets its four neighbours at 45 degrees through the crate centre.
+function cratePanels(geometry: THREE.BufferGeometry, core: THREE.Vector3) {
+  const { position, normal, uv } = geometry.attributes;
+  const faces = [
+    new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0),
+    new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1),
+  ];
+  const panels = faces.map(face => ({
+    planes: faces.filter(other => face.dot(other) === 0).map(other => face.clone().sub(other)),
+    positions: [] as number[], normals: [] as number[], uvs: [] as number[],
+  }));
+  const triangle = Array.from({ length: 3 }, () => ({
+    point: new THREE.Vector3(), normal: new THREE.Vector3(), uv: new THREE.Vector2(),
+  }));
+  for (let i = 0; i < position.count; i += 3) {
+    triangle.forEach((v, j) => {
+      v.point.fromBufferAttribute(position, i + j).sub(core);
+      v.normal.fromBufferAttribute(normal, i + j);
+      v.uv.set(uv.getX(i + j), uv.getY(i + j));
+    });
+    for (const panel of panels) {
+      let polygon = triangle;
+      for (const plane of panel.planes) {
+        if (polygon.every(v => v.point.dot(plane) >= 0)) continue;
+        polygon = clipPanel(polygon, plane);
+        if (polygon.length < 3) break;
+      }
+      for (let j = 2; j < polygon.length; j++) {
+        for (const v of [polygon[0], polygon[j - 1], polygon[j]]) {
+          panel.positions.push(v.point.x + core.x, v.point.y + core.y, v.point.z + core.z);
+          panel.normals.push(v.normal.x, v.normal.y, v.normal.z);
+          panel.uvs.push(v.uv.x, v.uv.y);
+        }
+      }
+    }
+  }
+  return panels.filter(panel => panel.positions.length).map(panel => {
+    const shard = new THREE.BufferGeometry();
+    shard.setAttribute('position', new THREE.Float32BufferAttribute(panel.positions, 3));
+    shard.setAttribute('normal', new THREE.Float32BufferAttribute(panel.normals, 3));
+    shard.setAttribute('uv', new THREE.Float32BufferAttribute(panel.uvs, 2));
+    thickenShard(shard, core);
+    return shard;
+  });
+}
+
 export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
   root.updateWorldMatrix(true, true);
   const inverseRoot = root.matrixWorld.clone().invert();
@@ -76,43 +148,9 @@ export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
     geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, source.matrixWorld));
     geometry.computeBoundingBox();
     const core = geometry.boundingBox!.getCenter(new THREE.Vector3());
-    const position = geometry.getAttribute('position');
-    // Stagger the breaks on the four walls and across the lid and base.
-    const seeds: THREE.Vector3[] = [];
-    for (const sign of [-1, 1]) {
-      for (const offset of [-0.34, 0.34]) {
-        seeds.push(new THREE.Vector3(sign * .65, .68 + offset * sign, offset));
-        seeds.push(new THREE.Vector3(offset, .68 - offset * sign, sign * .65));
-        seeds.push(new THREE.Vector3(offset, .68 + sign * .66, offset * sign * .45));
-      }
-    }
-    const parts = seeds.map(() => [] as number[]);
-    const center = new THREE.Vector3();
-    const vertex = new THREE.Vector3();
-    for (let i = 0; i < position.count; i += 3) {
-      center.fromBufferAttribute(position, i)
-        .add(vertex.fromBufferAttribute(position, i + 1))
-        .add(vertex.fromBufferAttribute(position, i + 2)).multiplyScalar(1 / 3);
-      let nearest = 0;
-      let distance = Infinity;
-      for (let j = 0; j < seeds.length; j++) {
-        const d = center.distanceToSquared(seeds[j]);
-        if (d < distance) { distance = d; nearest = j; }
-      }
-      parts[nearest].push(i, i + 1, i + 2);
-    }
-    for (const indices of parts) {
-      if (!indices.length) continue;
-      const shard = new THREE.BufferGeometry();
-      for (const [name, attribute] of Object.entries(geometry.attributes)) {
-        const values = new Float32Array(indices.length * attribute.itemSize);
-        indices.forEach((index, i) => {
-          for (let k = 0; k < attribute.itemSize; k++)
-            values[i * attribute.itemSize + k] = attribute.getComponent(index, k);
-        });
-        shard.setAttribute(name, new THREE.BufferAttribute(values, attribute.itemSize));
-      }
-      thickenShard(shard, core);
+    // The fallback already consists of separate solid boards.
+    const panels = model.name === 'WoodenBoxProceduralFallback' ? [geometry] : cratePanels(geometry, core);
+    for (const shard of panels) {
       shard.computeBoundingBox();
       const pivot = shard.boundingBox!.getCenter(new THREE.Vector3());
       shard.translate(-pivot.x, -pivot.y, -pivot.z);
@@ -125,7 +163,7 @@ export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
       mesh.receiveShadow = source.receiveShadow;
       fragments.push(mesh);
     }
-    geometry.dispose();
+    if (!panels.includes(geometry)) geometry.dispose();
   });
   return fragments;
 }

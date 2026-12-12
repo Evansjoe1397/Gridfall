@@ -48,6 +48,23 @@ export function createPipeValve() {
   rim.disk(.115, .09, .1, brass, 6);
   rim.add(new THREE.CylinderGeometry(.076, .055, .23, 10), brass, .14, .68);
   const wheel = rim.finish();
+  // Local coordinates keep exposed metal and oxidation fixed to the turning rim.
+  wheel.material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 rimPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n rimPoint = position;');
+    shader.fragmentShader = `
+      varying vec3 rimPoint;
+      float patina(vec3 p) {
+        return sin(p.x + sin(p.y * 1.7)) * sin(p.z + cos(p.x * .7)) + .4 * cos(p.y + p.z * 1.4);
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      float fleck = patina(rimPoint * 18.) + .48 * patina(rimPoint * 49.);
+      float worn = smoothstep(.49, .85, fleck + .32 * smoothstep(.67, .76, length(rimPoint.xz)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24,.215,.17), worn);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.135,.035,.009), smoothstep(.47, 1.1, -fleck));
+    `);
+  };
   wheel.position.y = 1.03;
   base.add(wheel);
   return { base, wheel };
@@ -78,7 +95,9 @@ export function createPipeButton() {
   drop.bezierCurveTo(.16, -.267, -.16, -.267, -.16, -.053);
   drop.bezierCurveTo(-.16, .055, -.046, .14, 0, .246);
   cap.add(new THREE.ShapeGeometry(drop).rotateX(-Math.PI / 2), 0xffedbf, .59);
-  root.add(base.finish(), cap.finish());
+  const plunger = cap.finish();
+  plunger.name = 'FloodPlunger';
+  root.add(base.finish(), plunger);
   for (const zone of [1, 2]) {
     const arc = new THREE.TorusGeometry(.557, .038, 8, 16, .54);
     arc.rotateZ((zone === 1 ? -1 : 1) * Math.PI / 2 - .27).rotateX(-Math.PI / 2);

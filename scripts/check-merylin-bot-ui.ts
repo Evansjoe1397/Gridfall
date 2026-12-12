@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { arenaForState, createHotseatTestState, createPipeTestState, createTrenchTestState, type GameState } from '../shared/game.ts';
+import { arenaForState, cellLabel, createHotseatTestState, createPipeTestState, createTrenchTestState, distance, type GameState } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { DUEL_BOT_CHARACTERS, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 import { BotDecisionPacer } from '../src/bot-pacing.ts';
@@ -112,4 +112,36 @@ assert.equal(context.actingPlayer(), 'P1');
 assert.equal(context.canLocalAct('P3'), false);
 context.scheduleMerylinBot(); flush();
 assert.equal((sent.at(-1) as { observation: { playerId: string } }).observation.playerId, 'P3');
+
+const pipeState = createPipeTestState(true, 'shinobi', opponent);
+pipeState.phase = 'active';
+const floodButton = pipeState.objects.find((object) => object.kind === 'pipe-button')!;
+pipeState.players.P1.position = { ...floodButton.position, x: floodButton.position.x + 1 };
+pipeState.players.P2.position = { ...floodButton.position, x: floodButton.position.x - 1 };
+const floodControls: { textContent?: string }[] = [];
+const pipeUi = {
+  gameState: pipeState, mode: 'hotseat', localSeat: null as string | null, hotseatBotSeats: ['P2'],
+  isReplayViewer: false, blessingPresentationQueues: new Map(),
+  visualArena: () => arenaForState(pipeState), distance, cellLabel,
+  document: { createElement: () => ({ addEventListener() {} }) },
+  pipeButtonControls: {
+    replaceChildren: () => { floodControls.length = 0; },
+    append: (control: { textContent: string }) => floodControls.push(control),
+  },
+};
+runInNewContext(ts.transpile(`${extract('canLocalAct')}\n${extract('renderPipeButtonControls')}`), pipeUi);
+const renderFlood = () => runInNewContext('renderPipeButtonControls()', pipeUi);
+pipeState.activePlayerId = 'P1';
+renderFlood();
+assert.equal(floodControls[0]?.textContent, `Use Action - Flood · ${cellLabel(floodButton.position)}`);
+pipeState.activePlayerId = 'P2';
+renderFlood();
+assert.equal(floodControls.length, 0, 'An adjacent Flood Button is hidden during the bot turn.');
+pipeUi.mode = 'online';
+pipeUi.localSeat = 'P1';
+renderFlood();
+assert.equal(floodControls.length, 0, 'An adjacent Flood Button is hidden during a remote turn.');
+pipeState.activePlayerId = 'P1';
+renderFlood();
+assert.equal(floodControls[0]?.textContent, `Use Action - Flood · ${cellLabel(floodButton.position)}`);
 console.log('Bot UI/controller checks passed: all four arenas, both Lordaeron bot seats, human-only input, sanitized Worker messages, stale responses, recovery and leaving bot mode.');

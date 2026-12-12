@@ -1,6 +1,67 @@
 import * as THREE from 'three';
 import { createWindParticles } from './wind-particles.ts';
 
+// Face the starting azimuth of The Pipe, just above the distant dunes.
+const sunset = { value: new THREE.Vector3(-.5, .079, -1).normalize() };
+
+// Slow, backlit grains between the faster gusts. Each point carries its own
+// starting position and phase, so the entire perimeter costs one draw call.
+function createSunlitDust(time: { value: number }) {
+  const starts: number[] = [];
+  const phases: number[] = [];
+  for (let i = 0; i < 240; i++) {
+    const along = ((i * .618034) % 1 - .5) * 23;
+    const across = (i % 4 < 2 ? 1 : -1) * (7.2 + (i * .414214) % 1 * 4.4);
+    const height = .55 + (i * .732051) % 1 * 2.85;
+    starts.push(i % 2 ? along : across, height, i % 2 ? across : along);
+    phases.push((i * .645751) % 1, (i * .316625) % 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(starts, 3));
+  geometry.setAttribute('phase', new THREE.Float32BufferAttribute(phases, 2));
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 20);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { time, sunset }, transparent: true, depthWrite: false,
+    vertexShader: `
+      uniform float time;
+      uniform vec3 sunset;
+      attribute vec2 phase;
+      varying float opacity;
+      void main() {
+        float life = fract(phase.x + time / mix(9., 16., phase.y));
+        float eddy = time * (.52 + .31 * phase.y) + phase.x * 31.;
+        vec3 p = position;
+        p.xz += vec2(.848, .53) * (life - .5) * 4.8;
+        p.xz += vec2(-.53, .848) * .34 * sin(eddy);
+        p.y += .32 * sin(eddy * 1.4) + .55 * life;
+        vec4 world = modelMatrix * vec4(p, 1.);
+        vec4 view = viewMatrix * world;
+        vec3 ray = normalize(world.xyz - cameraPosition);
+        float sun = max(0., dot(ray, sunset));
+        float rim = smoothstep(6.7, 8.6, max(abs(p.x), abs(p.z)));
+        float fade = smoothstep(0., .2, life) * (1. - smoothstep(.72, 1., life));
+        float glint = pow(.5 + .5 * cos(eddy * 2.3), 5.);
+        opacity = rim * fade * (.24 + .34 * glint + .31 * sun * sun);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp((58. + 55. * phase.y + 28. * glint) / max(1., -view.z), 1., 6.);
+      }`,
+    fragmentShader: `
+      varying float opacity;
+      void main() {
+        float r = length(gl_PointCoord - .5);
+        float core = 1. - smoothstep(.04, .29, r);
+        float halo = 1. - smoothstep(.08, .5, r);
+        gl_FragColor = vec4(mix(vec3(1., .48, .1), vec3(1., .86, .51), core),
+                            opacity * (.64 * core + .36 * halo));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const motes = new THREE.Points(geometry, material);
+  motes.name = 'PipeSunlitDust';
+  return motes;
+}
+
 // Desert dusk. Fixed procedural fields, animated only by slow wind advection.
 // Direction-space sampling avoids a longitude seam and also dresses the lower
 // hemisphere, which fills most of the view from the tactical camera.
@@ -8,7 +69,7 @@ export function createDesertAtmosphere(time: { value: number }) {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(1500, 48, 24),
     new THREE.ShaderMaterial({
-      uniforms: { time },
+      uniforms: { time, sunset },
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
@@ -21,6 +82,7 @@ export function createDesertAtmosphere(time: { value: number }) {
       `,
       fragmentShader: `
         uniform float time;
+        uniform vec3 sunset;
         varying vec3 skyDirection;
 
         float hash(vec3 p) {
@@ -46,7 +108,7 @@ export function createDesertAtmosphere(time: { value: number }) {
         }
         void main() {
           vec3 d = normalize(skyDirection);
-          vec3 sun = normalize(vec3(-.72, .12, -.66));
+          vec3 sun = sunset;
           float facing = max(dot(d, sun), 0.0);
           float horizon = exp(-abs(d.y - .015) * 4.8);
           // Bleached ochre near the sun; graphite and umber in the deep sky.
@@ -73,20 +135,19 @@ export function createDesertAtmosphere(time: { value: number }) {
           float silk = smoothstep(.49, .68, strata) * (1.0 - smoothstep(.68, .84, strata));
           color += vec3(.085, .05, .025) * silk * (.25 + .75 * facing) * exp(-abs(d.y + .15) * 1.7);
 
-          // An immense pale sun seen through airborne sand. Approximately
-          // four times the original disc diameter, with a broad dusty aureole.
+          // Keep the solar limb legible through the dust along the horizon.
           float sunDistance = length(d - sun);
-          float sunVeil = 1.0 - veil * .58 - shadow * .25;
-          float disc = 1.0 - smoothstep(.112, .125, sunDistance);
-          float limb = 1.0 - .2 * smoothstep(.045, .122, sunDistance);
+          float sunVeil = 1.0 - veil * .32 - shadow * .14;
+          float disc = 1.0 - smoothstep(.086, .095, sunDistance);
+          float limb = 1.0 - .2 * smoothstep(.045, .095, sunDistance);
           color += vec3(.30, .175, .065) * exp(-sunDistance * sunDistance * 9.0) * sunVeil;
           color += vec3(.22, .125, .045) * exp(-sunDistance * sunDistance * 48.0) * sunVeil;
-          vec3 sunlight = vec3(.95, .68, .32) * limb * sunVeil;
-          color = mix(color, sunlight, disc * .88);
+          vec3 sunlight = vec3(1.48, 1.04, .48) * limb * sunVeil;
           color = mix(color, vec3(.27, .167, .098), horizon * .16);
           // Airborne sand merges the distant dune silhouettes into the sky.
           float dustBank = 1.0 - smoothstep(.012, .12 + .07 * billow, abs(d.y));
           color = mix(color, vec3(.451, .296, .168), dustBank);
+          color = mix(color, sunlight, disc * (.97 - .22 * dustBank));
           float sector = smoothstep(.70, .97, dot(d.xz, vec2(.94, -.34)));
           float stormTop = .045 + .13 * billow + .025 * strata;
           float distantFront = smoothstep(-.02, .035, d.y) * (1.0 - smoothstep(stormTop - .028, stormTop, d.y));
@@ -104,5 +165,6 @@ export function createDesertAtmosphere(time: { value: number }) {
   sky.visible = false;
 
   const dust = createWindParticles(time, 'sand');
+  dust.add(createSunlitDust(time));
   return { sky, dust };
 }

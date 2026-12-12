@@ -1767,18 +1767,11 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
   .game:has(> .command-deck > .hand.compact-hand):not(.hidden) > .command-deck { height: 224px; flex-wrap: wrap; justify-content: center; width: min(600px, calc(100% - 16px)); }
   .game:has(> .command-deck > .hand.compact-hand) .command-deck .hand.compact-hand { order: -1; flex-basis: 100%; justify-content: flex-start; }
 }
-.pipe-button-controls {
-  position: absolute;
-  left: 50%;
-  bottom: 1.25rem;
-  transform: translateX(-50%);
-  display: flex;
-  gap: .6rem;
-  z-index: 12;
-  pointer-events: none;
-}
+.pipe-button-controls { display: contents; }
 .pipe-button-control {
   pointer-events: auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: .7rem 1.1rem;
   min-height: 3rem;
   border: 2px solid #8ed3e4;
@@ -1791,9 +1784,6 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 }
 .pipe-button-control:hover { background: #26708c; }
 .pipe-button-control:disabled { opacity: .55; cursor: default; }
-.game:not(.hidden) .pipe-button-controls {
-  bottom: calc(clamp(240px, 28vh, 260px) + 82px);
-}
 
 .card b.exhaust-reduced-value { color: #ff8b8b; }
 .developer-panel { position: fixed; top: 12px; right: 12px; z-index: 1500; box-sizing: border-box; width: min(300px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 12px 14px; border: 1px solid #49786b; border-radius: 8px; background: rgba(5, 17, 14, .96); color: #d5ebe4; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }

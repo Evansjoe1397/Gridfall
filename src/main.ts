@@ -83,7 +83,7 @@ import { PortalTeleport, PORTAL_TELEPORT_MS } from './portalTeleport.ts';
 import { FireboltVisual } from './fireboltVisuals.ts';
 import { JohnRepentFire } from './johnRepentFire.ts';
 import { textureTrenchTile } from './trench-tile-textures.ts';
-import { createPipeSand, createPipeWater, PIPE_BASIN_DEPTH, PIPE_IRON, texturePipeTile } from './pipe-surfaces.ts';
+import { applyPipeReflections, createPipeSand, createPipeWater, PIPE_BASIN_DEPTH, PIPE_IRON, texturePipeTile } from './pipe-surfaces.ts';
 import { createPipeButton } from './pipe-hardware.ts';
 import { textureLordaeronTile } from './lordaeron-tile-textures.ts';
 import { textureNagrandTile, textureNagrandPlatform } from './nagrand-floor-textures.ts';
@@ -130,6 +130,7 @@ import { clearCutThemLegsBlood, spawnCutThemLegsBlood, updateCutThemLegsBlood } 
 import { addNagrandBrazierFire, updateNagrandBrazierFire } from './nagrand-brazier-fire.ts';
 import { PatchOfFlamesVisuals } from './patch-of-flames.ts';
 import { createDesertAtmosphere } from './desert-atmosphere.ts';
+import { createWallLizards } from './pipe-lizards.ts';
 import { createStormAtmosphere } from './storm-atmosphere.ts';
 import { createWindParticles } from './wind-particles.ts';
 import { createNagrandMountains, NAGRAND_LANDSCAPE_SCALE } from './nagrand-mountains.ts';
@@ -531,13 +532,13 @@ nagrandTextureButton.addEventListener('click', toggleNagrandTextures);
 boardEl.parentElement?.append(nagrandTextureButton);
 const pipeButtonControls = document.createElement('div');
 pipeButtonControls.className = 'pipe-button-controls';
-boardEl.parentElement?.append(pipeButtonControls);
+byId('arenaActions').append(pipeButtonControls);
 
 function renderPipeButtonControls() {
   pipeButtonControls.replaceChildren();
   if (visualArena().id !== 'pipe') return;
   const actor = gameState.players[gameState.activePlayerId];
-  if (mode === 'online' && localSeat !== actor.id) return;
+  if (!canLocalAct(actor.id)) return;
   for (const object of gameState.objects) {
     if (object.kind !== 'pipe-button' || distance(actor.position, object.position) !== 1) continue;
     const control = document.createElement('button');
@@ -1987,7 +1988,6 @@ function renderAll() {
   const uiStarted = performance.now();
   renderUI();
   scheduleMerylinBot();
-  renderPipeButtonControls();
   const totalMs = performance.now() - started;
   if (totalMs >= 12) debugRecorder.event('render.state-work', {
     totalMs: Math.round(totalMs * 100) / 100, boardMs: Math.round(boardMs * 100) / 100,
@@ -2060,6 +2060,7 @@ function renderRequiredDiscardNotice() {
 
 function renderUI() {
   if (isReplayViewer || game.classList.contains('hidden')) return;
+  renderPipeButtonControls();
   renderPrivateNotice();
   renderRequiredDiscardNotice();
   const actor = gameState.players[gameState.activePlayerId];
@@ -5313,6 +5314,7 @@ trenchPerimeterGroup.visible = false;
 scene.add(trenchPerimeterGroup);
 let trenchPerimeterModel: THREE.Group | null = null;
 const pipePerimeterGroup = new THREE.Group();
+let pipeLizards: ReturnType<typeof createWallLizards> | undefined;
 pipePerimeterGroup.name = 'PipePerimeter';
 pipePerimeterGroup.visible = false;
 scene.add(pipePerimeterGroup);
@@ -5824,6 +5826,11 @@ renderer.setAnimationLoop((time) => {
   const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
   if (pipeWater?.group.visible) pipeWater.update(gameState, time / 1000, deltaSeconds, objectGroups);
+  if (pipeSand?.visible) {
+    pipeSand.updateLeaks(time / 1000);
+    pipeSand.effects.update(time / 1000);
+  }
+  if (pipeLizards?.mesh.visible) pipeLizards.update(time / 1000);
   if (nagrandOuterRingGroup.visible) updateNagrandBrazierFire(time);
   if (cameraKeys.size > 0) cameraMotion.input(() => updateCameraMovement(deltaSeconds));
   cameraMotion.update(deltaSeconds);
@@ -6324,6 +6331,9 @@ function spawnDamageVisual(playerId: PlayerId, amount: number, collision: boolea
   sprite.position.copy(origin); sprite.scale.set(1.25, 0.63, 1); sprite.renderOrder = 100; scene.add(sprite);
   damageNumbers.push({ sprite, playerId, lane, startedAt, origin });
   const damagedGroup = dummyGroups.get(playerId);
+  if (pipeSand?.visible && damagedGroup?.visible && amount > 0 && (collision || amount >= 3)) {
+    pipeSand.effects.impact(damagedGroup.position, startedAt / 1000);
+  }
   if (startedAt < Number(damagedGroup?.userData.repentDamagePending ?? 0)) {
     damagedGroup!.userData.repentSpiritNotBefore = startedAt + 550;
     delete damagedGroup!.userData.repentDamagePending;
@@ -7250,7 +7260,10 @@ function updateCharacterMovement(time: number) {
           segment.slide && routeSquare >= segment.from && routeSquare <= segment.to);
         if (!sliding && (i % 2 !== 0 || animation.flip || animation.danceThrough || animation.forced)) continue;
         moveAlongAnimationRoute(pipeContactPoint, animation.from, animation.to, animation.path, fraction, characterMovementDirection);
-        pipeWater.contact(pipeContactPoint, characterMovementDirection, time / 1000, Boolean(sliding));
+        const wet = pipeWater.contact(pipeContactPoint, characterMovementDirection, time / 1000, Boolean(sliding));
+        if (!wet && !sliding && i % 4 === 2 && pipeContactPoint.y <= .09) {
+          pipeSand?.effects.step(pipeContactPoint, characterMovementDirection, time / 1000, i % 8 === 2);
+        }
       }
     }
     animation.routeProgress = eased;
@@ -7903,9 +7916,10 @@ function createCell(cell: Cell) {
   const polishTile = polishedNagrandTiles(arena.id);
   const tileHeight = highGround ? highGroundHeight : 0.16;
   const mesh = new THREE.Mesh(polishTile ? polishedTileGeometry(tileHeight, cell.x, cell.y) : new THREE.BoxGeometry(1.72, tileHeight, 1.72), material);
-  const pipeTint = baseColor !== null || unclaimedPlacementBase || kamelotPainted ? 0.32
+  const pipeTint = baseColor !== null ? 0.56
+    : unclaimedPlacementBase || kamelotPainted ? 0.32
     : waterSquare && !drawSquare ? 0.58
-    : drawSquare ? 0.36
+    : drawSquare ? 0.72
     : 0;
   if (arena.id === 'pipe') texturePipeTile(mesh, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy());
   if (arena.id === 'trench') {
@@ -8157,6 +8171,7 @@ function installArenaProp(root: THREE.Group, fallback: THREE.Group, asset: Await
       for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
         if (!(material instanceof THREE.MeshStandardMaterial)) continue;
         material.color.setHex(PIPE_IRON);
+        material.onBeforeCompile = applyPipeReflections;
         material.map = null;
         material.metalness = .48;
         material.roughness = .55;
@@ -9078,6 +9093,7 @@ function resetSeriesMatchVisuals() {
   lastObjectVisualCells.clear();
   movementAnimations.clear();
   pipeWater?.reset();
+  pipeSand?.effects.reset();
   pendingOnlineDanceSteps.clear();
   dashWindTrails.clear();
   for (const dash of fyrebanksDashVisuals.values()) dash.fire.dispose();
@@ -11520,19 +11536,20 @@ function createObiWanShinobi(playerColor = 0x169bd3, previewLightsaber = false) 
 
 function createAxisLabels() {
   const pipe = visualArena().id === 'pipe';
-  const offset = pipe ? .76 : 1.2;
+  const offset = pipe ? .90 : 1.2;
+  const height = pipe ? 0.28 : 0.12;
   const size = pipe ? 0.53 : 0.7;
   const top = worldPosition({ x: 1, y: 0 }).z - offset;
   const left = worldPosition({ x: 1, y: 0 }).x - offset;
-  for (let x = 1; x <= visualBoardWidth(); x++) addLabel(String.fromCharCode(64 + x), worldPosition({ x, y: 0 }).x, top, size);
-  for (let y = 0; y < visualBoardHeight(); y++) addLabel(String(y + 1), left, worldPosition({ x: 1, y }).z, size);
+  for (let x = 1; x <= visualBoardWidth(); x++) addLabel(String.fromCharCode(64 + x), worldPosition({ x, y: 0 }).x, height, top, size);
+  for (let y = 0; y < visualBoardHeight(); y++) addLabel(String(y + 1), left, height, worldPosition({ x: 1, y }).z, size);
 }
 
-function addLabel(text: string, x: number, z: number, size: number) {
+function addLabel(text: string, x: number, y: number, z: number, size: number) {
   const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
   const context = canvas.getContext('2d')!; context.font = '700 68px Arial'; context.textAlign = 'center'; context.textBaseline = 'middle'; context.fillStyle = '#79ffe1'; context.fillText(text, 64, 68);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, opacity: 0.8 }));
-  sprite.position.set(x, 0.12, z); sprite.scale.set(size, size, size); scene.add(sprite); axisLabels.push(sprite);
+  sprite.position.set(x, y, z); sprite.scale.set(size, size, size); scene.add(sprite); axisLabels.push(sprite);
 }
 
 function rebuildBoardGeometry(width: number, height: number) {
@@ -11727,6 +11744,7 @@ function pipePerimeterScale(width: number, height: number) {
 function syncPipePerimeter(width: number, height: number) {
   const visible = visualArena().id === 'pipe';
   pipePerimeterGroup.visible = visible;
+  if (pipeLizards) pipeLizards.mesh.visible = visible;
   if (!visible) return;
   const center = boardCenterWorld(width, height);
   const scale = pipePerimeterScale(width, height);
@@ -11739,16 +11757,22 @@ function syncPipePerimeter(width: number, height: number) {
     model.name = 'PipePerimeterImportedModel';
     const bounds = new THREE.Box3().setFromObject(model);
     // Keep the front walls low enough to read the edge tiles from the default camera.
-    const heightScale = 2.1 / (bounds.max.y - bounds.min.y);
+    const heightScale = 2.3 / (bounds.max.y - bounds.min.y);
     model.scale.y = heightScale;
     model.position.y = -bounds.min.y * heightScale - 0.02;
     improveImportedTextureQuality(model);
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
+      for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+        if (material instanceof THREE.MeshStandardMaterial) material.onBeforeCompile = applyPipeReflections;
+      }
       child.castShadow = true;
       child.receiveShadow = true;
     });
     pipePerimeterGroup.add(model);
+    pipeLizards = createWallLizards();
+    pipeLizards.mesh.visible = pipePerimeterGroup.visible;
+    scene.add(pipeLizards.mesh);
   }).catch((error) => {
     reportDiagnosticError('Failed to load The Pipe perimeter.', error);
   }).finally(() => {
@@ -11881,7 +11905,7 @@ function sizeArenaFloor(width: number, height: number) {
       const wallSpan = pipePerimeterScale(width, height) * 1.90;
       pipeWater = createPipeWater(wallSpan);
       scene.add(pipeWater.group);
-      pipeSand = createPipeSand(width, height, wallSpan, renderer.capabilities.getMaxAnisotropy(), hologramShaderTime);
+      pipeSand = createPipeSand(width, height, wallSpan, renderer.capabilities.getMaxAnisotropy(), hologramShaderTime, pipeWater.fittings);
       scene.add(pipeSand);
     }
     return;
@@ -11922,6 +11946,7 @@ function fitCameraToArena(width: number, height: number, force = false) {
   const arenaKey = `${visualArena().id}-${width}x${height}`;
   if (!force && fittedArenaKey === arenaKey) return;
   fittedArenaKey = arenaKey;
+  controls.maxPolarAngle = visualArena().id === 'pipe' ? THREE.MathUtils.degToRad(87) : Math.PI / 2.15;
 
   const spanX = Math.max(1, width - 1) * 1.92;
   const spanZ = Math.max(1, height - 1) * 1.92;
