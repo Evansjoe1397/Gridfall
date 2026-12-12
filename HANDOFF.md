@@ -1,6 +1,37 @@
 # Gridfall Development Handoff
 
-Updated 2026-12-10. Read this document completely before continuing. The replay update and December 9 snapshot reflect the current local work. Earlier runtime and development notes are retained as history.
+Updated 2026-12-12. Read `AGENTS.md` and this document completely. Use the December 12 snapshot for current rules and local work. Earlier snapshots, prompts, server addresses and Git references are historical. Keep the November 21 notes for the original Fyrebanks and Da Orkk decisions where later changes have not superseded them.
+
+## Resume snapshot - 2026-12-12
+
+All requested gameplay work is complete locally. Continue with the user's next request. The outstanding verification issue is documented below.
+
+### Workspace to preserve
+
+- Work in `C:/Users/evans/BoardGame/BoardGame2`. The shell may start in `C:/Users/evans/signal-cli`. At handoff, `main` and the local `origin/main` ref both pointed to `ae20809` (The Pipe visual improvements). No fetch, commit or push was performed for this handoff.
+- Run `git status -sb` before editing. Including this document there are 22 modified tracked files and five untracked entries at the default folder grouping. Nothing is staged. Preserve the whole working tree. Two new files are required for the Box change, `src/crate-damage.ts` and `scripts/check-box-collisions.ts`. Include them with the code if a push is requested. Keep the separate `docs/handbook/`, `scripts/handbook/` and `output/wreckna-model-preview.png` intact. The handbook assets include the PDFs, the December 9 Field Guide and 138 sketches. The printed rules predate the latest changes.
+- The December 12 Kamelot and Mana Shield work is already in the working tree. Keep stash `cbab381` and earlier recovery stashes as backups. Reapplying them could duplicate changes. Several changes share `shared/game.ts` and `src/main.ts`, so review individual hunks when editing or publishing.
+
+### Local changes since ae20809
+
+- **Boxes** start and respawn at 2/2 across arenas. The first collision leaves a damaged Box at 1/2. The second destroys it. Damage persists across turns and players. Repeated pushes and pulls without impact cost nothing, including two by the same player in a turn. When two Boxes collide, each takes one impact. Distinct impacts in one chain count separately. Positive direct attacks and explicit destruction still work normally. Kyk Level 3 destroys the pushed Object outright. A Box it strikes takes the usual collision.
+- **Collision resolution** uses `woodenBox`, `collideWithBox` and `destroyObject` in `shared/game.ts`. Force Throw, Smart Push, Slides and other collision effects use the same two stages. A healthy Box stops Smart Push and the target takes 1 collision Damage in place. A damaged Box breaks and the target enters its Square. Only destruction awards credit, drops a Lordaeron Apple or queues an eligible replacement. Revealing a random respawn timer locks undo under the existing rule. An already occupied queue can allow undo.
+- **Box presentation** uses `src/crate-damage.ts` to dent the existing model and add splintered boards to its lid and sides. `src/crate-fracture.ts` separates the planks on destruction. `src/main.ts` coordinates the model swap with impact events, replay and undo. HP restores the model from a snapshot. Movement and ability previews show Damaged or Destroyed.
+- **The Pipe** uses distinct High Ground, ordinary Low Ground and muddy brown Trench surfaces in `src/pipe-surfaces.ts` and `src/main.ts`. Ramps match the terrain. Floodwater, special Square colors and gameplay are unchanged.
+- **Kamelot** preserves the extra start-of-turn draw on a painted Yellow Square exclusively for the Merylin who owns that Base. Normal eligibility returns when the paint expires. Use `isBonusDrawSquare` for terrain and `canDrawSquareBonus` for player eligibility, including bot planning. The owner color has a yellow border. See `check:kamelot` and `check:bot-arenas`.
+- **Logan's Mana Shield** converts all stored Mana before combat. It absorbs up to its capacity from one combat or Perk Damage instance and breaks on any positive absorption. Excess capacity is lost. If DEF prevents all Damage it remains available. Shizzle and Dash remove it. Card text, HUD and tests are updated. See `check:mana-shield` and `check:mana-shield-status`.
+
+### Recent committed work to retain
+
+- Da Orkk spends the Rage contributed to an attack against an occupied Tomb if Wreckna defends, even when Wreckna wins. Passing defense keeps Rage and prevents direct HP rollover. See `docs/tomb-damage.md`. Other recent fixes cover Blessed Might cancelling Calmness, Shinobi's turn-long protection and conditional heal, and forced High Ground Slide collisions hurting the slider. Each character has a balancing Slide animation.
+- Saved replays retain animated HUD portraits and progressive injuries. Portrait code is in `src/hud-portraits.ts` and `src/hud-portrait-damage.ts`. The rigged Wreckna in `src/wrecknaModel.ts` carries a spellbook and has Phylactery-specific glows on the arm, cloak and crown.
+- Duel bots cover Da Orkk, Merylin, Shinobi and Long Hat Logan (`magician`) on Nagrand, The Trench and The Pipe. See `src/nagrand-bot.ts`, `src/nagrand-bot-core.ts`, `src/logan-bot.ts` and `docs/bot-game-history.md`. Logan weighs automatic Pinned Removal against spending a copy, with escape and lethal exceptions. For learning requests, prioritize bot mistakes, then consider human tactics for matching characters using only the acting player's information. Follow `AGENTS.md` for recordings and evidence.
+
+### Verification and runtime
+
+- The latest gameplay pass completed `npm run typecheck`, `npm run build`, `git diff --check` and 30 focused checks. Start with `npm run check:box-collisions` for durability, timing, rewards, respawn, replay, undo, model picking and fracture. Offline checks also examined the actual crate GLB, all 64 Pipe tiles and eight ramps. The build reported the existing large-chunk warning. Browser verification remains with the user.
+- **Known full-suite failure.** `npm run check:rules` stops at `scripts/check-rules.ts:1062`. It expects Lordaeron P1 bases B7/B8 while `shared/arenas.ts:83` specifies A6/A7. Both values already existed at `ae20809`. Later assertions in that suite did not run. The arena layout was left alone.
+- At handoff neither port 5173 nor 2567 had a listener and no `cloudflared` process was running. No services were launched. Recheck when a launch is requested and follow `AGENTS.md` for public multiplayer. Keep new UI text English-only while Russian localization is paused.
 
 ## Replay feature update - 2026-12-10
 
@@ -777,10 +808,10 @@ Public multiplayer must follow the workflow in `AGENTS.md`: build, run the produ
 
 Large rules and UI files contain layered historical logic. Search related selectors, state, command handlers, and existing tests before editing. Keep Hotseat and multiplayer behavior aligned unless explicitly directed otherwise.
 
-The latest documented full `npm run check:rules` run stopped at a stale Windwalker Level 1 assertion before the Calmness and Knee Blast cases. Do not claim the complete rules suite passes unless it is rerun successfully. Use the focused checks for these changes.
+See the December 12 snapshot above for the latest full rules run and focused checks. The earlier Windwalker failure is historical.
 
 There are historical safety stashes from earlier pulls. Do not apply or drop any stash without inspecting it and confirming it is needed.
 
 ## Prompt for the new conversation
 
-Continue Gridfall development in `C:\Users\evans\BoardGame\BoardGame2`. Read `AGENTS.md` and `HANDOFF.md` completely, prioritizing the December 9, 2026 resume snapshot. Preserve all uncommitted gameplay/UI changes and handbook sources, PDFs and 138 sketches. HEAD is `e87939e` on `main`; recovery stashes are already applied and retained, so do not reapply/drop them. Latest completed code change enforces one held copy per Blessing type for John, with Remove-and-replace and normal Stoic Shell behavior. No development task is pending. Servers/tunnel were not running at handoff; follow launch instructions if requested. Do not commit/push without an explicit request. Keep new text English-only and use non-browser checks. Wait for my next development request.
+Resume Gridfall development in `C:\Users\evans\BoardGame\BoardGame2`. Read `AGENTS.md` and `HANDOFF.md` completely, prioritizing the December 12, 2026 snapshot. Preserve all uncommitted and untracked work, including both new Box files and the handbook assets. Leave recovery stashes intact. Use non-browser checks. Do not commit or push unless requested. Wait for my next development request.

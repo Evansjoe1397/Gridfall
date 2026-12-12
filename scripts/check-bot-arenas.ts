@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { applyCommand, arenaForState, cellLabel, createHotseatTestState, createPipeTestState, createTrenchTestState,
-  isBonusDrawSquare, isShallowWater, movementCost, movementPath, type GameCommand, type GameState } from '../shared/game.ts';
+  isBonusDrawSquare, isShallowWater, movementCost, movementPath, type GameCommand, type GameState, type GameStateWithKamelot } from '../shared/game.ts';
 import { DUEL_BOT_CHARACTERS, chooseNagrandCommand, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 import { merylinCandidates } from '../src/merylin-bot.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
@@ -102,9 +102,19 @@ assert.equal(lowGround.elevations[cellLabel(moveUp)], 1);
 assert.ok(!merylinCandidates(lowGround, 'P2').some(cmd => cmd.type === 'move' && cellLabel(cmd.to) === 'D3'));
 assert.equal(applyCommand(lowGround, { type: 'move', playerId: 'P2', to: moveUp }).ok, false);
 
-const covered = setup('nagrand', 'merylin');
-covered.players.P2.position = { x: 4, y: 1 };
-(covered as GameState & { kamelotChanges: unknown[] }).kamelotChanges = [{ label: 'D1', ownerId: 'P2', value: 1, ready: true }];
-assert.ok(!isBonusDrawSquare(covered, { x: 4, y: 0 }), 'Kamelot removes the Yellow bonus using the shared rules.');
+const covered: GameStateWithKamelot = setup('nagrand', 'merylin');
+covered.players.P2.position = { x: 3, y: 1 };
+covered.kamelotChanges = [{ label: 'D1', ownerId: 'P2', value: 1, ready: true }];
+assert.ok(isBonusDrawSquare(covered, { x: 4, y: 0 }), 'Kamelot retains the Yellow bonus.');
+assert.equal(cellLabel(step(covered, choose(covered)).players.P2.position), 'D1', 'The bot still uses the painted Yellow Square.');
+
+for (const bot of DUEL_BOT_CHARACTERS) {
+  const rivalPaint: GameStateWithKamelot = setup('nagrand', bot);
+  rivalPaint.players.P1.character = 'merylin';
+  rivalPaint.players.P2.position = { x: 4, y: 1 };
+  rivalPaint.kamelotChanges = [{ label: 'D1', ownerId: 'P1', value: 1, ready: true }];
+  assert.equal(cellLabel(step(rivalPaint, choose(rivalPaint)).players.P2.position), 'E1',
+    `${bot} should take the available Yellow draw instead of relying on the opponent's Base.`);
+}
 
 console.log('Tactical bots use Yellow draws, respect Trench ascents and Pipe MOV costs, land slides, and can use the Flood Button.');

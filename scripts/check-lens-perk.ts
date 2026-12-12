@@ -102,8 +102,13 @@ for (const blocked of [false, true]) {
   state.objects.push({ id: 'box', name: 'Box', kind: 'wooden-box', hp: 1, maxHp: 1, position: cell('D2') });
   if (blocked) state.objects.push({ id: 'column', name: 'Column', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('E2') });
   state = place(use(state, 2)); state = step(state, { type: 'lens-push', playerId: 'P1', to: cell('D2') });
-  assert.deepEqual(state.objects.find((object) => object.id === 'box')?.position, cell(blocked ? 'D2' : 'E2'));
-  assert.deepEqual(state.objects.find((object) => object.kind === 'lens')?.position, cell(blocked ? 'C2' : 'D2'));
+  const displaced = state.objects.find((object) => object.id === 'box');
+  if (blocked) assert.equal(displaced, undefined, 'The Lens impact and the subsequent Column impact break the Box.');
+  else {
+    assert.deepEqual(displaced?.position, cell('E2'));
+    assert.equal(displaced?.hp, 1);
+  }
+  assert.deepEqual(state.objects.find((object) => object.kind === 'lens')?.position, cell('D2'));
 }
 for (const barrier of ['column', 'edge', 'object'] as const) {
   state = setup(); state.players.P2.position = cell(barrier === 'edge' ? 'H2' : 'D2');

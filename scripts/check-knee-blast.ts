@@ -48,6 +48,7 @@ const objectCollision = fight(2, true);
 assert.deepEqual(objectCollision.state.players.P2.position, { x: 6, y: 1 });
 assert.equal(objectCollision.state.players.P2.hp, objectCollision.beforeHp - objectCollision.combatDamage - 1, 'Colliding with an Object adds 1 Damage.');
 assert.equal(objectCollision.state.players.P2.hand.some((card) => card.cardId === 'headache'), true);
+assert.equal(objectCollision.state.objects[0].hp, 1, 'Knee Blast damages the Box even though its character damage resolves separately.');
 
 const blocked = fight(3, false, true);
 assert.deepEqual(blocked.state.players.P2.position, { x: 6, y: 1 }, 'Block cancels Knee Blast\'s push.');

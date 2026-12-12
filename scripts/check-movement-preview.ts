@@ -20,9 +20,9 @@ for (const obstacle of ['empty', 'box', 'blocked-box', 'wall', 'enemy', 'blocked
   assert.ok(actual.ok);
   assert.deepEqual(preview.path, actual.state.players.P1.visualMovement!.path, obstacle);
   // Enemy pushes also stop here because C6 is forbidden High Ground from C5.
-  assert.equal(preview.collision, obstacle === 'wall' || obstacle.includes('enemy'), obstacle);
-  if (obstacle === 'box') assert.equal(preview.effects[0].label, 'Push');
-  if (obstacle === 'blocked-box') assert.equal(preview.effects[0].label, 'Destroyed');
+  assert.equal(preview.collision, obstacle === 'wall' || obstacle === 'blocked-box' || obstacle.includes('enemy'), obstacle);
+  if (obstacle === 'box') assert.equal(preview.effects[0].label, 'Damaged · Push');
+  if (obstacle === 'blocked-box') assert.equal(preview.effects[0].label, 'Damaged');
   if (obstacle === 'slide-immune') assert.deepEqual(preview.path, [cell('C4')]);
   if (obstacle.includes('enemy')) assert.match(preview.effects[0].label, /HP/);
 }

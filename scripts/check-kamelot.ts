@@ -111,11 +111,51 @@ capped.activePlayerId = 'P1'; capped.phase = 'active'; capped.players.P1.perkUse
 capped.players.P1.hand = [{ instanceId: 'capped', cardId: 'kamelot-stance' }];
 assert.equal(applyCommand(capped, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'capped', destination: 'direct' }).ok, false, 'A Base cannot be raised above +3 DEF.');
 
-let yellow = castAt(fresh(), 'D1');
-assert.equal(baseSquareAt(yellow, 'D1')?.ownerId, 'P1', 'A Yellow Square becomes Merylin\'s Base.');
-yellow = step(yellow, { type: 'end-turn', playerId: 'P1' });
-yellow = step(yellow, { type: 'end-turn', playerId: 'P2' });
-assert.ok(!yellow.log.some((line) => line.includes('started the turn on D1 and drew')), 'A repainted Yellow Square no longer grants a draw.');
+for (const label of ['D1', 'B4']) {
+  let paintedSquare = fresh();
+  for (const value of [1, 2, 3]) {
+    paintedSquare = castAt(paintedSquare, label);
+    assert.equal(baseSquareAt(paintedSquare, label)?.ownerId, 'P1');
+    assert.equal(baseSquareAt(paintedSquare, label)?.value, value);
+    assert.equal(paintedSquare.players.P1.hand.length, 0, 'Painting does not immediately draw a Card.');
+    paintedSquare.players.P1.deck = [{ instanceId: 'reserve', cardId: 'sting' }, { instanceId: 'bonus', cardId: 'excalibur' }];
+    paintedSquare = step(paintedSquare, { type: 'end-turn', playerId: 'P1' });
+    paintedSquare = step(paintedSquare, { type: 'end-turn', playerId: 'P2' });
+    assert.deepEqual(paintedSquare.players.P1.hand.map(card => card.instanceId), label === 'D1' ? ['bonus'] : [],
+      'Only a painted Yellow Square grants a draw, exactly once regardless of Base value.');
+  }
+  paintedSquare.players.P1.position = cell('C4');
+  paintedSquare.players.P2.position = cell(label);
+  paintedSquare.players.P2.hand = [];
+  paintedSquare.players.P2.deck = [{ instanceId: 'visitor', cardId: 'attack-2' }];
+  paintedSquare = step(paintedSquare, { type: 'end-turn', playerId: 'P1' });
+  assert.equal(paintedSquare.players.P2.hand.length, 0, 'Visitors get no extra Card on a painted Square.');
+  assert.equal(paintedSquare.players.P2.deck[0]?.instanceId, 'visitor');
+}
+
+// A second Merylin must own the paint to receive the draw.
+let mirror = castAt(createHotseatTestState(true, 'merylin', 2, 'merylin'), 'D1');
+mirror.players.P1.position = cell('C4');
+mirror.players.P2.position = cell('D1');
+mirror.players.P2.hand = [{ instanceId: 'repaint', cardId: 'kamelot-stance' }];
+mirror.players.P2.deck = [{ instanceId: 'mirror-draw', cardId: 'sting' }];
+mirror = step(mirror, { type: 'end-turn', playerId: 'P1' });
+assert.equal(mirror.players.P2.hand.length, 1, 'The opposing Merylin gets no bonus.');
+mirror = step(mirror, { type: 'play-perk', playerId: 'P2', cardInstanceId: 'repaint', destination: 'direct' });
+mirror = step(mirror, { type: 'end-turn', playerId: 'P2' });
+mirror = step(mirror, { type: 'end-turn', playerId: 'P1' });
+assert.equal(baseSquareAt(mirror, 'D1')?.ownerId, 'P2');
+assert.deepEqual(mirror.players.P2.hand.map(card => card.instanceId), ['mirror-draw'], 'Repainting transfers the bonus.');
+
+let reverted = fresh();
+for (const label of ['D1', 'B2', 'B3', 'B4']) reverted = castAt(reverted, label);
+assert.equal(baseSquareAt(reverted, 'D1'), null);
+reverted.players.P2.position = cell('D1');
+reverted.players.P2.hand = [];
+reverted.players.P2.deck = [{ instanceId: 'restored-draw', cardId: 'attack-2' }];
+reverted = step(reverted, { type: 'end-turn', playerId: 'P1' });
+assert.equal(reverted.players.P2.hand[0]?.instanceId, 'restored-draw', 'Once the paint expires, anyone can draw here again.');
+
 const enemyBase = castAt(fresh(), 'H4');
 assert.equal(baseSquareAt(enemyBase, 'H4')?.ownerId, 'P1', 'An enemy Base changes ownership.');
 enemyBase.players.P1.position = cell('G4');

@@ -148,13 +148,15 @@ export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
     geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, source.matrixWorld));
     geometry.computeBoundingBox();
     const core = geometry.boundingBox!.getCenter(new THREE.Vector3());
-    // The fallback already consists of separate solid boards.
-    const panels = model.name === 'WoodenBoxProceduralFallback' ? [geometry] : cratePanels(geometry, core);
+    // The broken planks and fallback are already separate solid pieces.
+    const solid = model.name === 'WoodenBoxProceduralFallback' || model.name === 'DamagedCrateBoards';
+    const panels = solid ? [geometry] : cratePanels(geometry, core);
     for (const shard of panels) {
       shard.computeBoundingBox();
       const pivot = shard.boundingBox!.getCenter(new THREE.Vector3());
       shard.translate(-pivot.x, -pivot.y, -pivot.z);
       const material: THREE.Material = source.material.clone();
+      if (!shard.hasAttribute('color')) material.vertexColors = false;
       material.side = THREE.FrontSide;
       material.transparent = true;
       const mesh = new THREE.Mesh(shard, material);

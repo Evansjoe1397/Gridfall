@@ -14,14 +14,15 @@ assert.equal(functions.length, names.length);
 const code = ts.transpileModule(functions.map((node) => node.getText(parsed)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const gameState = createHotseatTestState(true, 'magician', 2, 'merylin');
 for (const player of Object.values(gameState.players)) { player.hand = []; player.deck = []; player.discard = []; }
-const element = { className: '', innerHTML: '', style: { setProperty() {} }, querySelector() { return null; } };
+const element = { className: '', innerHTML: '', dataset: {}, style: { setProperty() {} }, querySelector() { return null; } };
 const render = runInNewContext(code + '\n({ playerStatusIcons, renderFighter });', {
   gameState, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, burningResistance, isBurningCard, graveChillStatusIcon: () => '',
   displayedStoicShell: (_id: string, shell: boolean) => shell,
   gameIcon: (name: string) => '<img class="game-icon" data-icon="' + name + '">',
   byId: () => element, playerUiColor: () => '#5e54ff', combatImpactUiDeferred: () => false,
+  renderHudPortrait: () => {}, characterProfile: () => '',
   playerAbilityIcon: () => '', escapeHtml: (value: string) => value,
-}) as { playerStatusIcons: (player: typeof gameState.players.P1) => string; renderFighter: (id: 'P1' | 'P2', elementId: string, side: string) => void };
+}) as { playerStatusIcons: (player: typeof gameState.players.P1) => string; renderFighter: (id: 'P1' | 'P2', slot: number) => void };
 
 // HUD and overhead status share the remaining absorption counter.
 const logan = gameState.players.P1;
@@ -30,10 +31,10 @@ const icons = render.playerStatusIcons(logan);
 assert.match(icons, /mana-shield-reserve-status/);
 assert.match(icons, /data-icon="mana-shield-reserve"/);
 assert.match(icons, /<b>1<\/b>/);
-assert.match(icons, /Absorbs up to 1 more combat or Perk Damage/);
-assert.match(icons, /The first Perk hit breaks the shield after absorption/);
+assert.match(icons, /Absorbs up to 1 Damage from a single combat or Perk hit/);
+assert.match(icons, /The shield breaks after absorbing any Damage/);
 assert.match(icons, /Using Shizzle or Dash removes the shield/);
-render.renderFighter('P1', 'p1Stats', 'left');
+render.renderFighter('P1', 1);
 assert.match(element.innerHTML, /hud-status-strip[^]*mana-shield-reserve-status/);
 
 logan.hand.push({ instanceId: 'headache', cardId: 'headache' });
@@ -41,13 +42,13 @@ logan.manaShieldAbsorption = 4;
 assert.match(render.playerStatusIcons(logan), /<b>4<\/b>/);
 assert.match(render.playerStatusIcons(logan), /headache-status/);
 logan.manaShieldAbsorption = 0;
-render.renderFighter('P1', 'p1Stats', 'left');
+render.renderFighter('P1', 1);
 assert.doesNotMatch(element.innerHTML, /mana-shield-reserve-status/);
 assert.match(element.innerHTML, /headache-status/);
 logan.manaShieldAbsorption = 1; logan.hp = 0;
 assert.doesNotMatch(render.playerStatusIcons(logan), /mana-shield-reserve-status/);
 const other = gameState.players.P2;
 other.manaShieldAbsorption = 2;
-render.renderFighter('P2', 'p2Stats', 'right');
+render.renderFighter('P2', 2);
 assert.match(element.innerHTML, /mana-shield-reserve-status[^]*<b>2<\/b>/);
 console.log('Mana Shield status checks passed: remaining absorption, actual status/HUD output, tooltip, updates, other icons, consumption, defeat and either seat.');

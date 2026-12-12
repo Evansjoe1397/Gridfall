@@ -1,5 +1,5 @@
 import {
-  STARTING_DECKS, applicableCombatCardInstanceIds, arenaForState, attackCardTargetInRange, canAttackTargetSquare, cardBaseValue, cardDefinition, cellLabel, effectiveAttackRange, effectiveMoveRange, focusLensFyrePoints, hasLineOfSight, isBonusDrawSquare, isFixedWallObject, isShallowWater, movementCost, movementPath, pinnedCount,
+  STARTING_DECKS, applicableCombatCardInstanceIds, arenaForState, attackCardTargetInRange, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, cellLabel, effectiveAttackRange, effectiveMoveRange, focusLensFyrePoints, hasLineOfSight, isFixedWallObject, isShallowWater, movementCost, movementPath, pinnedCount,
   phaseCardCandidates, simulateGameCommand, type CardInstance, type CardTypeId, type GameCommand,
   type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
@@ -245,7 +245,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   function hasUsefulBonusDraw(state: GameState, id: PlayerId) {
     const player = state.players[id];
     const pool = player.deck.length ? player.deck : player.discard;
-    return isBonusDrawSquare(state, player.position) && pool.some(card => !negative.has(card.cardId));
+    return canDrawSquareBonus(state, player) && pool.some(card => !negative.has(card.cardId));
   }
 
   function evaluate(state: GameState, id: PlayerId): number {

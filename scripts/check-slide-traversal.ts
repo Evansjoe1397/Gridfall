@@ -84,7 +84,7 @@ const boxSlide = forcedSlideSetup('C3');
 boxSlide.objects = [{ id: 'box', name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('F3') }];
 const boxResult = forceThrow(boxSlide);
 assert.deepEqual(boxResult.objects[0].position, cell('G3'), 'Moving Boxes retain their usual Slide displacement.');
-assert.equal(boxResult.objects[0].hp, 3);
+assert.equal(boxResult.objects[0].hp, 1, 'The collision damages the Box while the forced slider takes character damage.');
 assert.equal(boxResult.players.P2.hp, 9);
 
 const atEdge = forcedSlideSetup('C3', undefined, true);

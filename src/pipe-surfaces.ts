@@ -718,10 +718,18 @@ export function createPipeSand(width: number, height: number, wallSpan: number, 
   return Object.assign(sand, { updateLeaks, effects });
 }
 
+// Linear multipliers for the warm paver atlas, from pale limestone to muddy brown.
+const pipeTerrainTones = {
+  high: new THREE.Color(1.31, 1.44, 1.58),
+  low: new THREE.Color(1, 0.81, 0.67),
+  trench: new THREE.Color(0.46, 0.32, 0.21),
+};
+
 /** The four atlas patches come from the courtyard exterior brick projection. */
 export function texturePipeTile(
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
   x: number, y: number, tint: number, anisotropy: number,
+  terrain?: keyof typeof pipeTerrainTones,
 ) {
   const variant = (x * 3 + y + Math.floor(x / 2) + Math.floor(y / 3)) % 4;
   const uv = mesh.geometry.attributes.uv;
@@ -744,6 +752,8 @@ export function texturePipeTile(
   material.color.r = THREE.MathUtils.lerp(stone, material.color.r, tint);
   material.color.g = THREE.MathUtils.lerp(stone, material.color.g, tint);
   material.color.b = THREE.MathUtils.lerp(stone, material.color.b, tint);
+  // Special squares keep their own tint and the waterworks keep neutral stone.
+  if (terrain && tint === 0) material.color.multiply(pipeTerrainTones[terrain]);
   material.emissiveIntensity *= 0.3;
   let disposed = false;
   material.addEventListener('dispose', () => { disposed = true; });

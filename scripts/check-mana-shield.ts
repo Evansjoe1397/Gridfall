@@ -42,7 +42,9 @@ function finish(state: GameState): GameState {
   state = step(state, { type: 'ack-combat', playerId: 'P1' });
   return step(state, { type: 'ack-combat', playerId: 'P2' });
 }
-assert.equal(cardDefinition({ instanceId: '', cardId: 'mana-shield' }).value, 2);
+const shieldCard = cardDefinition({ instanceId: '', cardId: 'mana-shield' });
+assert.equal(shieldCard.value, 2);
+assert.equal(shieldCard.effectText, 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. The shield breaks after absorbing any Damage. Using Shizzle or Dash removes the shield.');
 for (const stack of [false, true]) {
   for (const mana of [0, 1, 2, 3]) for (const attack of [0, 1, 2, 3, 5, 8]) for (const reserve of [0, 2, 5]) {
     const state = reveal(setup(stack, mana, reserve), attack);
@@ -52,27 +54,34 @@ for (const stack of [false, true]) {
     assert.equal(state.players.P2.manaPoints, 0, 'All Mana is converted before combat.');
     assert.equal(state.pendingAttack?.manaShieldCreated ?? false, mana > 0);
     assert.equal(state.combatReveal?.combatDamage, Math.max(0, incoming - capacity));
-    assert.equal(state.players.P2.manaShieldAbsorption, Math.max(0, capacity - incoming));
+    assert.equal(state.players.P2.manaShieldAbsorption, incoming > 0 ? 0 : capacity);
     const settled = finish(state);
     assert.equal(settled.players.P2.manaShieldAbsorption, state.players.P2.manaShieldAbsorption);
     assert.ok(settled.players.P2.discard.some((card) => card.instanceId === 'defense'));
   }
 
-  let state = finish(reveal(setup(stack, 3), 3));
-  assert.equal(state.players.P2.manaShieldAbsorption, 2);
+  let state = finish(reveal(setup(stack, 2), 3));
+  assert.equal(state.players.P2.hp, 30, 'A 2-point shield absorbs the first 1 Damage after DEF.');
+  assert.equal(state.players.P2.manaShieldAbsorption, 0, 'The unused point is lost.');
   state.players.P1.hand.push({ instanceId: 'attack', cardId: 'attack-3' });
-  state = reveal(state, 1, true);
-  assert.equal(state.combatReveal?.combatDamage, 0, 'The shield absorbs damage when the defender passes.');
-  state = finish(state);
-  assert.equal(state.players.P2.manaShieldAbsorption, 1);
+  state = finish(reveal(state, 1, true));
+  assert.equal(state.players.P2.hp, 29, 'A separate 1 Damage hit reaches HP.');
+
+  state = finish(reveal(setup(stack, 2), 2));
   state = step(state, { type: 'end-turn', playerId: 'P1' });
-  assert.equal(state.players.P2.manaShieldAbsorption, 1, 'The shield survives a turn boundary.');
+  assert.equal(state.players.P2.manaShieldAbsorption, 2, 'DEF stopped the entire hit, so the shield survives the turn.');
+  state = step(state, { type: 'end-turn', playerId: 'P2' });
+  state.players.P1.hand.push({ instanceId: 'attack', cardId: 'attack-3' });
+  state = finish(reveal(state, 3, true));
+  assert.equal(state.players.P2.hp, 29, 'The stored shield absorbs 2 of a single 3 Damage hit.');
+  assert.equal(state.players.P2.manaShieldAbsorption, 0);
 
   state = setup(stack, 2, 4);
   state.players.P2.hand[0].cardId = 'defend-1';
   const defended = reveal(state, 3);
   assert.equal(defended.combatReveal?.defendTotal, 1);
-  assert.equal(defended.players.P2.manaShieldAbsorption, 2, 'Ordinary defense uses the shield only for remaining damage.');
+  assert.equal(defended.players.P2.manaShieldAbsorption, 0, 'Absorbing damage left after ordinary DEF breaks the stored shield.');
+  assert.equal(defended.combatReveal?.combatDamage, 0);
   assert.equal(defended.players.P2.manaPoints, 2);
 
   for (const attackId of ['blessed-might', 'feint'] as const) {
@@ -106,10 +115,11 @@ for (const mode of ['generate', 'consume'] as const) {
   if (state.phase === 'choosing-mana-barrage') {
     state = step(state, { type: 'mana-barrage-decision', playerId: 'P1', use: true });
   }
-  assert.equal(state.combatReveal?.combatDamage, 0);
+  assert.equal(state.combatReveal?.combatDamage, mode === 'generate' ? 1 : 0,
+    'The initial combat hit breaks the shield before the separate Mana-powered hit.');
   state = finish(state);
-  assert.equal(state.players.P2.manaShieldAbsorption, mode === 'generate' ? 1 : 2);
-  assert.equal(state.players.P2.hp, mode === 'generate' ? 30 : 28, 'Only the during-combat Mana Barrage bonus can be absorbed.');
+  assert.equal(state.players.P2.manaShieldAbsorption, 0);
+  assert.equal(state.players.P2.hp, mode === 'generate' ? 29 : 28, 'The second damage instance reaches HP.');
 }
 const hazard = setup(false, 0, 2);
 assert.equal(dealDamage(hazard, hazard.players.P2, 1), 1);

@@ -68,7 +68,7 @@ assert.equal(selection.players.P1.hand.find((card) => card.instanceId === 'newer
 
 for (const stack of [false, true]) {
   let state = cast(setup(1, stack));
-  state.objects = [box()];
+  state.objects = [{ ...box(), hp: 1, maxHp: 2 }];
   state = reveal(state);
   const baselineHp = state.players.P2.hp;
   assert.equal(state.objects.length, 1, 'Smart Push waits for the result acknowledgment.');
@@ -80,6 +80,18 @@ for (const stack of [false, true]) {
   assert.equal(state.players.P1.matchStats?.objectsDestroyed, 1);
   assert.equal(state.players.P2.visualMovement?.sourceCardId, 'spellsinger-stance');
   assert.ok(state.objectPushAnimations.some((event) => event.objectId === 'box' && event.destroy));
+
+  const blocked = cast(setup(1, stack));
+  blocked.elevations = { C3: 1 };
+  blocked.objects = [box()];
+  state = reveal(blocked);
+  const beforeCollision = state.players.P2.hp;
+  state = finish(state);
+  assert.deepEqual(state.players.P2.position, { x: 3, y: 2 }, 'A surviving Box blocks the push.');
+  assert.equal(state.players.P2.hp, beforeCollision - 1, 'Only collision damage applies if the enemy never falls.');
+  assert.equal(state.objects[0].hp, 1);
+  assert.equal(state.players.P1.matchStats?.objectsDestroyed, 0);
+  assert.equal(state.players.P1.spellsingerSmartPush, false);
 
   const falling = cast(setup(1, stack));
   falling.elevations = { C3: 1 };
@@ -112,7 +124,7 @@ for (const stack of [false, true]) {
 // Smart Push remains pending until a successful enemy hit, rather than ending with the turn allowances.
 const combined = cast(setup());
 combined.elevations = { C3: 1 };
-combined.objects = [box()];
+combined.objects = [{ ...box(), hp: 1, maxHp: 2 }];
 let result = reveal(combined);
 const combinedHp = result.players.P2.hp;
 result = finish(result);
@@ -136,7 +148,7 @@ const replica = cast(setup());
 replica.players.P1.merylinSummonActive = true;
 replica.players.P2.character = 'spectre';
 replica.players.P2.position = { x: 8, y: 7 };
-replica.objects = [{ id: 'enemy-replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', position: { x: 3, y: 2 }, hp: 999, maxHp: 999 }, box()];
+replica.objects = [{ id: 'enemy-replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', position: { x: 3, y: 2 }, hp: 999, maxHp: 999 }, { ...box(), hp: 1, maxHp: 2 }];
 result = step(replica, { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'attack', origin: 'spectre', targetKind: 'replica', targetId: 'enemy-replica' });
 result = step(result, { type: 'pass-defense', playerId: 'P2' });
 const replicaHp = result.players.P2.hp;
