@@ -93,6 +93,33 @@ function createRockMaterial(textureUrl?: string, bareStone = false) {
   return material;
 }
 
+function createValleyFlocks() {
+  const positions = new THREE.BufferAttribute(new Float32Array(14 * 6 * 3), 3);
+  positions.setUsage(THREE.DynamicDrawUsage);
+  const geometry = new THREE.BufferGeometry().setAttribute('position', positions);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0x302b33, side: THREE.DoubleSide }));
+  mesh.name = 'ValleyFlocks';
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 85);
+  function update(t: number) {
+    for (let i = 0; i < 14; i++) {
+      const row = Math.ceil(i % 7 / 2);
+      const a = i < 7 ? t * .068 - row * .047 : 3.6 - t * .052 + row * .047;
+      const r = (i < 7 ? 48 : 67) + (i % 2 ? -1 : 1) * row * 2.45;
+      const c = Math.cos(a), s = Math.sin(a);
+      const x = c * r, z = s * r, y = -10 + 3 * Math.sin(a * 3) + terrainRandom(i) * 1.4;
+      const flap = .53 * Math.sin(t * (6 + terrainRandom(i)) + i);
+      for (const side of [-1, 1]) {
+        const k = i * 6 + (side === 1 ? 3 : 0);
+        positions.setXYZ(k, x - s * .32, y, z + c * .32);
+        positions.setXYZ(k + 1, x + s * .32, y, z - c * .32);
+        positions.setXYZ(k + 2, x + side * c * .93, y + flap, z + side * s * .93);
+      }
+    }
+    positions.needsUpdate = true;
+  }
+  return { mesh, update };
+}
+
 export function createNagrandMountains(time: { value: number }, textureUrl?: string) {
   const group = new THREE.Group();
   group.name = 'NagrandMountainLandscape';
@@ -223,8 +250,13 @@ export function createNagrandMountains(time: { value: number }, textureUrl?: str
   }
   group.add(mist);
 
+  const birds = createValleyFlocks();
+  birds.update(time.value);
+  group.add(birds.mesh);
+
   return {
     group,
+    update() { birds.update(time.value); },
     setDaylight(enabled: boolean) {
       mist.visible = enabled;
     },

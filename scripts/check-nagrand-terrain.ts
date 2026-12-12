@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { createNagrandMountains, NAGRAND_LANDSCAPE_SCALE } from '../src/nagrand-mountains.ts';
 
 // CPU-only checks: keep scenic geometry below the board and outside camera rays.
-const landscape = createNagrandMountains({ value: 0 });
+const time = { value: 0 };
+const landscape = createNagrandMountains(time);
 landscape.sync(true, new THREE.Vector3(), 24.96);
 landscape.setDaylight(true);
 landscape.group.updateMatrixWorld(true);
@@ -22,8 +23,13 @@ landscape.group.traverse((object) => {
   triangles += (object.geometry.index?.count ?? positions.count) / 3 * instances;
   if (!object.material.transparent) obstacles.push(object);
 });
-assert.ok(triangles < 100_000, 'Keep landscape within its triangle budget');
-assert.ok(draws <= 8, 'Batch rocks and mountain ranges');
+assert.ok(triangles < 100_000, `Keep landscape within its triangle budget: ${triangles}`);
+assert.ok(draws <= 9, 'Batch rocks, mountain ranges and flocks');
+const birds = landscape.group.getObjectByName('ValleyFlocks') as THREE.Mesh;
+const initialBird = birds.geometry.attributes.position.getX(0);
+time.value = 4;
+landscape.update();
+assert.notEqual(initialBird, birds.geometry.attributes.position.getX(0));
 const summit = landscape.group.getObjectByName('FlatGrassySummitAndCliffs') as THREE.Mesh;
 const positions = summit.geometry.getAttribute('position');
 const normals = summit.geometry.getAttribute('normal');

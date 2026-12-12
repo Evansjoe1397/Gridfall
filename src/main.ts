@@ -5825,6 +5825,7 @@ renderer.setAnimationLoop((time) => {
   if (isReplayViewer) updateReplayPlayback(time);
   const debugFrameStartedAt = developerPanel.visible || debugRecorder.recordingEnabled ? performance.now() : undefined;
   hologramShaderTime.value = time / 1000;
+  if (nagrandMountains?.group.visible) nagrandMountains.update();
   if (pipeWater?.group.visible) pipeWater.update(gameState, time / 1000, deltaSeconds, objectGroups);
   if (pipeSand?.visible) {
     pipeSand.updateLeaks(time / 1000);
