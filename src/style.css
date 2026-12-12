@@ -594,6 +594,12 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .card.attack:disabled, .card.perk:disabled { filter: grayscale(1) saturate(.15); }
 .status-icon.panic-status { border-color: #ff3e5f; color: #fff0b8; background: #5b1321; box-shadow: 0 0 14px rgba(255,45,82,.58); }
 .status-icon.movement-annulled-status { border-color: #7a5cff; color: #eee9ff; background: #21164e; box-shadow: 0 0 14px rgba(113,83,255,.48); font: 800 9px 'Barlow Condensed', sans-serif; letter-spacing: .08em; }
+.status-icon.shinobi-protection-status {
+  border-color: #70e9d5;
+  background: #103d3a;
+  box-shadow: 0 0 10px #52e8d05c, inset 0 0 7px #52e8d037;
+}
+.shinobi-protection-status > .game-icon { filter: drop-shadow(0 0 2px #8ff6e1); }
 .status-icon.guardian-penalty-status { border-color: #d8a93d; color: #ffe39a; background: #3b2910; box-shadow: 0 0 14px rgba(255,201,74,.42); font: 800 12px 'Barlow Condensed', sans-serif; }
 .status-icon.boomerang-penalty-status { border-color: #d69243; color: #ffe0a4; background: #432715; box-shadow: 0 0 14px rgba(230,142,54,.42); }
 .status-icon.spectre-attack-status { border-color: #9d72ff; color: #f0e9ff; background: #291650; box-shadow: 0 0 14px rgba(141,91,255,.5); font: 800 10px 'Barlow Condensed', sans-serif; letter-spacing: .05em; }

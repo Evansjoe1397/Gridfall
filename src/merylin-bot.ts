@@ -7,6 +7,8 @@ const planner = createNagrandPlanner({
   focus: ['lightbringer', 'frostmourne', 'yamato', 'oracle'],
   forecastFinishingMoves: true,
   forecastAttackingMoves: true,
+  forecastDashMovement: true,
+  forecastEnemyApproach: true,
   resources(state, id) {
     const player = state.players[id];
     // Beyond the immediate payment, carrying Burning threatens another turn's

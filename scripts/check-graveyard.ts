@@ -80,7 +80,8 @@ for (const stack of [false, true]) {
   const lost = finishCombat(tombAttack(losingState));
   assert.equal(lost.objects.some((object) => object.id === 'tomb'), false, 'Losing combat destroys the Tomb.');
   assert.equal(lost.players.P2.wrecknaInsideTombId, null);
-  assert.equal(lost.players.P2.hp, losingState.players.P2.hp, 'The Tomb absorbs this Attack; combat Damage does not spill into Wreckna.');
+  assert.equal(lost.players.P2.hp, losingState.players.P2.hp - 1, 'The Tomb absorbs 1 of the 2 Damage and the rest reaches Wreckna.');
+  assert.equal(lost.players.P1.rageStacks, 0, 'A defended Tomb attack spends the applied Rage.');
 }
 
 const tieState = setup({ x: 3, y: 2 }, true);
@@ -95,7 +96,7 @@ effectState.players.P1.hand = [{ instanceId: 'attack', cardId: 'mana-barrage' }]
 effectState.players.P1.manaMode = 'consume';
 const effectResult = finishCombat(tombAttack(effectState));
 assert.equal(effectResult.objects.some((object) => object.id === 'tomb'), false, 'Mana Barrage post-combat Damage destroys the Tomb even after Graveyard wins combat.');
-assert.equal(effectResult.players.P2.hp, effectState.players.P2.hp, 'Post-combat target Damage goes to the Tomb.');
+assert.equal(effectResult.players.P2.hp, effectState.players.P2.hp - 1, 'After the Tomb absorbs 1, the remaining effect Damage reaches Wreckna.');
 
 const displacedState = setup({ x: 3, y: 2 }, true);
 displacedState.players.P1.character = 'spectre';
@@ -116,13 +117,13 @@ const repentState = setup({ x: 3, y: 2 }, true);
 repentState.players.P1.character = 'john-christ';
 repentState.players.P1.hand = [{ instanceId: 'attack', cardId: 'repent' }];
 const repented = finishCombat(tombAttack(repentState));
-assert.equal(repented.objects.some((object) => object.id === 'tomb'), false, 'Repent destroys the attacked Tomb with area Damage.');
+assert.equal(repented.objects.some((object) => object.id === 'tomb'), true, 'Repent area Damage leaves the winning defender’s Tomb intact.');
 assert.equal(repented.players.P2.hp, repentState.players.P2.hp - 2, 'Repent retains its special area Damage exception for Wreckna.');
 
 const survived = finishCombat(tombAttack(setup({ x: 3, y: 2 }, true)));
 survived.players.P1.hand = [{ instanceId: 'attack', cardId: 'attack-2' }];
 survived.players.P1.actionsRemaining = 2;
-assert.equal(tombAttack(survived).objects.some((object) => object.id === 'tomb'), false, 'The same surviving Tomb is destroyed on a later Attack without another usable Graveyard.');
+assert.equal(finishCombat(tombAttack(survived), false).objects.some((object) => object.id === 'tomb'), false, 'The same surviving Tomb is destroyed after Wreckna declines a later defense.');
 
 const abandoned = finishCombat(tombAttack(setup({ x: 3, y: 2 }, true)));
 abandoned.players.P2.wrecknaInsideTombId = null;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyCommand, createHotseatTestState, type GameCommand, type GameState, type GameStateWithQuestPhases, type CardTypeId } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createTrenchTestState, type GameCommand, type GameState, type GameStateWithQuestPhases, type CardTypeId } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { chooseOrkkCommand, orkkDecisionPending } from '../src/orkk-bot.ts';
 import { nagrandDecisionPending } from '../src/nagrand-bot.ts';
@@ -37,6 +37,47 @@ assert.equal(choice(state).type, 'attack', 'Use Fistbolt for a credible finish e
 state = setup(); state.players.P2.rageStacks = 3;
 state.players.P2.hand = [{ instanceId: 'knee', cardId: 'knee-blast' }]; state.players.P1.hp = 5;
 assert.equal(choice(state).type, 'attack', 'Spend Rage on an Attack rather than hoarding it');
+
+state = setup();
+state.activePlayerId = 'P1';
+state.players.P1.actionsRemaining = 1;
+state.players.P1.hand = [{ instanceId: 'saber', cardId: 'light-the-saber' }, { instanceId: 'dance', cardId: 'dance-through' }];
+state.players.P2.hp = 15;
+state.players.P2.hand = [{ instanceId: 'blokk', cardId: 'da-blokk' }, { instanceId: 'fist', cardId: 'fistbolt' }];
+state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'saber', targetId: 'P2' });
+assert.equal(choice(state).type, 'defend', 'Spend Da Blokk against the last attack instead of reserving it for a follow-up that cannot occur.');
+
+state = setup();
+state.players.P1.position = { x: 2, y: 3 };
+state.players.P1.hp = 2;
+state.players.P2.position = { x: 7, y: 3 };
+state.players.P2.hand = [{ instanceId: 'portal', cardId: 'portal' }, { instanceId: 'fist', cardId: 'fistbolt' }];
+assert.equal(choice(state).type, 'play-free-action', 'Look through Portal targeting to find a finishing attack.');
+state = step(state, choice(state));
+state = step(state, choice(state));
+assert.equal(choice(state).type, 'attack');
+
+// Trench history, round 12: a lateral retreat avoids the D6 box throw down the D-file.
+const trench = createTrenchTestState(true, 'shinobi', 'orkk');
+trench.phase = 'dashing';
+trench.activePlayerId = 'P2';
+trench.objects = trench.objects.filter(object => object.kind !== 'wooden-box');
+trench.objects.push({ id: 'thrown-box', kind: 'wooden-box', name: 'Wooden Box', hp: 3, maxHp: 3, position: { x: 4, y: 5 } });
+Object.assign(trench.players.P1, { position: { x: 4, y: 2 }, hp: 6, hand: [], deck: [],
+  spellEcho: [{ instanceId: 'force-throw', cardId: 'force-throw' }, null, null] });
+Object.assign(trench.players.P2, { position: { x: 8, y: 3 }, hp: 1, hand: [{ instanceId: 'double', cardId: 'double' }],
+  freeMoveUsed: true, movementRemaining: 4 });
+const intoThrow = step(trench, { type: 'move', playerId: 'P2', to: { x: 4, y: 7 } });
+const throwBox = (target: GameState) => {
+  const armed = step(target, { type: 'use-echo-perk', playerId: 'P1', position: 1 });
+  const aimed = step(armed, { type: 'force-throw-target', playerId: 'P1', targetKind: 'object', targetId: 'thrown-box' });
+  return step(aimed, { type: 'force-throw-direction', playerId: 'P1', to: { x: 4, y: 6 } });
+};
+assert.equal(throwBox(intoThrow).players.P2.hp, 0, 'The recorded retreat gives the visible Force Throw a lethal line.');
+const retreat = choice(trench);
+const moved = step(trench, retreat);
+const finished = moved.activePlayerId === 'P2' ? step(moved, { type: 'end-turn', playerId: 'P2' }) : moved;
+assert.equal(throwBox(finished).players.P2.hp, 1, 'Avoid the box collision even when holding a Defend Card.');
 
 state = perk('arkane-arow', 3); state.players.P1.hp = 1;
 let cmd = choice(state); assert.equal(cmd.type, 'arkane-arow-target');

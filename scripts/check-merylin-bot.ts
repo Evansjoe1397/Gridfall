@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, simulateGameCommand, type GameCommand, type GameState, type GameStateWithQuestPhases } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createPipeTestState, distance, simulateGameCommand, type GameCommand, type GameState, type GameStateWithQuestPhases } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { chooseMerylinCommand, merylinCandidates, merylinDecisionPending } from '../src/merylin-bot.ts';
 
@@ -164,13 +164,59 @@ for (const cardId of ['kamelot-stance', 'spellsinger-stance', 'carian-stance', '
 
 // Yamato is chosen under uncertainty and still picks a legal escape from melee.
 state = setup(); state.activePlayerId = 'P1'; state.players.P1.position = { x: 4, y: 3 };
-state.players.P1.hand = [{ instanceId: 'incoming', cardId: 'attack-3' }];
+state.players.P1.character = 'merylin';
+state.players.P1.merylinSummonActive = true;
+state.players.P1.hand = [{ instanceId: 'incoming', cardId: 'excalibur' }, { instanceId: 'spare', cardId: 'sting' }];
 state.players.P2.hand = [{ instanceId: 'escape', cardId: 'yamato' }];
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'incoming', targetId: 'P2' });
 state = step(state, { type: 'defend', playerId: 'P2', cardInstanceId: 'escape' });
 assert.equal(state.phase, 'choosing-yamato-move');
+// The Pipe 886–898. Yamato can return to active before the reveal closes.
+let escaped = step(state, { type: 'yamato-move', playerId: 'P2', to: { x: 6, y: 2 } });
+assert.equal(escaped.phase, 'active');
+assert.ok(escaped.combatReveal);
+const acknowledgement = chooseMerylinCommand(observeMerylinMatch(escaped, 'P1'));
+assert.equal(acknowledgement?.command.type, 'ack-combat', 'Do not start a Dash that will be rolled back.');
+escaped = step(escaped, acknowledgement.command);
+assert.equal(merylinDecisionPending(escaped, 'P1'), false, 'Wait for the other combatant.');
+escaped = step(escaped, bot(escaped).command);
+assert.equal(escaped.combatReveal, null);
+assert.ok(merylinDecisionPending(escaped, 'P1'));
 state = step(state, bot(state).command);
 assert.notEqual(state.phase, 'choosing-yamato-move');
+
+// The Pipe 914–967. E5 via D6 slides to Yellow B8 beside a Summoned
+// opponent on A8. Merylin has no defense until after the opponent acts.
+const dash = createPipeTestState(false, 'merylin', 'merylin');
+dash.phase = 'dashing';
+dash.activePlayerId = 'P2';
+dash.objects = dash.objects.filter(obj => obj.kind !== 'wooden-box');
+dash.pipeTurnIndex = 19;
+dash.pipeFloodUntil = { 1: 22 };
+Object.assign(dash.players.P1, { position: { x: 1, y: 7 }, hp: 9, merylinSummonActive: true,
+  hand: [{ instanceId: 'one', cardId: 'tactician' }, { instanceId: 'two', cardId: 'frostmourne' }],
+  spellEcho: ['kamelot-stance', 'carian-stance', 'windwalker-stance'].map(cardId => ({ cardId, instanceId: 'rival-' + cardId })) });
+Object.assign(dash.players.P2, { position: { x: 5, y: 4 }, hp: 8, freeMoveUsed: true, movementRemaining: 2,
+  perkUsed: true, actionsRemaining: 0, merylinSummonActive: false,
+  hand: ['frostmourne', 'lightbringer'].map(cardId => ({ cardId, instanceId: cardId })),
+  deck: ['redirect', 'moonlight', 'decisive-block', 'tactician'].map(cardId => ({ cardId, instanceId: cardId })),
+  spellEcho: ['windwalker-stance', 'kamelot-stance', 'carian-stance'].map(cardId => ({ cardId, instanceId: cardId })) });
+const slide = step(dash, { type: 'move', playerId: 'P2', to: { x: 4, y: 5 } });
+assert.deepEqual(slide.players.P2.position, { x: 2, y: 7 });
+const retreat = step(dash, bot(dash).command);
+assert.ok(distance(retreat.players.P1.position, retreat.players.P2.position) > 1, 'Avoid sliding into melee for a delayed draw.');
+
+// At critical HP the approach itself looks risky, but an undefended win is better.
+state = setup();
+Object.assign(state.players.P1, { position: { x: 2, y: 4 }, hp: 1 });
+Object.assign(state.players.P2, { position: { x: 5, y: 4 }, hp: 1, movementRemaining: 2, actionsRemaining: 1,
+  merylinSummonActive: true, perkUsed: true, hand: [{ instanceId: 'sting', cardId: 'sting' }] });
+state = step(state, bot(state).command);
+const finisher = bot(state).command;
+assert.ok(finisher.type === 'attack' && finisher.targetId === 'P1', 'Do not retreat from a winning Sting.');
+state = step(state, finisher);
+state = step(state, { type: 'pass-defense', playerId: 'P1' });
+assert.equal(state.players.P1.hp, 0);
 
 // Private enemy Combat Card submissions remain invisible even after the two combat Cards reveal.
 state = setup(); state.activePlayerId = 'P1'; state.players.P1.position = { x: 4, y: 3 };

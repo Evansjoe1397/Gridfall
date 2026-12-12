@@ -5,7 +5,7 @@ export const GAME_MODEL_PATHS = [
   'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'lightbringer',
   'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized',
-  'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter',
+  'wreckna', 'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter',
 ].map(name => `models/${name}.glb`);
 
 export const GAME_TEXTURE_PATHS = [
@@ -25,7 +25,7 @@ export function artworkForCharacters(path: string, characters: readonly string[]
 }
 
 const characterModels: Record<string, string[]> = {
-  magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
+  wreckna: ['wreckna'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],
   'john-christ': ['john-christ', 'john-christ-spirit', 'john-christ-scepter'],
   merylin: ['merylin-pendragon', 'sting', 'excalibur', 'moonlight', 'lightbringer'],

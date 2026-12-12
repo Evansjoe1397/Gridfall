@@ -21,11 +21,13 @@ const worker = new Worker(`
 try {
   const orkk = process.argv.includes('--orkk');
   const shinobi = process.argv.includes('--shinobi');
-  const opponent = shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
+  const logan = process.argv.includes('--logan');
+  const opponent = logan ? 'magician' : shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
   const state = createHotseatTestState(true, 'shinobi', 2, opponent);
   state.phase = 'active'; state.activePlayerId = 'P2'; state.objects = []; state.elevations = {};
   state.players.P1.position = { x: 3, y: 3 }; state.players.P1.hp = 2; state.players.P1.hand = [];
-  state.players.P2.position = { x: shinobi || orkk ? 4 : 5, y: 3 }; state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
+  state.players.P2.position = { x: shinobi || orkk ? 4 : 5, y: 3 };
+  state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: logan ? 'arcane-bolt' : shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
   state.players.P2.merylinSummonActive = true; state.players.P2.freeMoveUsed = true;
   const result = await new Promise<any>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Production bot worker timed out')), 10000);
@@ -134,5 +136,27 @@ try {
       assert.ok(applyCommand(observation.state, pursuit.decision.command).ok);
     }
   }
-  console.log(`Production ${opponent} bot worker check passed: duel arena movement, legal tactical commands and Boomerang stall recovery.`);
+  if (logan) {
+    const lordaeron = createHotseatTestState(true, 'shinobi', 3, 'magician');
+    lordaeron.phase = 'active';
+    lordaeron.activePlayerId = 'P3';
+    lordaeron.objects = [];
+    lordaeron.elevations = {};
+    Object.assign(lordaeron.players.P1, { position: { x: 1, y: 2 }, hand: [] });
+    Object.assign(lordaeron.players.P2, { position: { x: 4, y: 9 }, hp: 2, hand: [] });
+    Object.assign(lordaeron.players.P3, { position: { x: 4, y: 10 }, freeMoveUsed: true,
+      hand: [{ instanceId: 'worker-logan-bolt', cardId: 'arcane-bolt' }] });
+    worker.removeAllListeners('message'); worker.removeAllListeners('error');
+    const reply = await new Promise<any>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Production Lordaeron bot worker timed out')), 10000);
+      worker.once('error', error => { clearTimeout(timeout); reject(error); });
+      worker.once('message', message => { clearTimeout(timeout); resolve(message); });
+      worker.postMessage({ revision: 93, observation: observeMerylinMatch(lordaeron, 'P3') });
+    });
+    assert.equal(reply.revision, 93);
+    assert.equal(reply.error, undefined);
+    assert.deepEqual(reply.decision.command, { type: 'attack', playerId: 'P3', cardInstanceId: 'worker-logan-bolt', targetId: 'P2', targetKind: 'player' });
+    assert.ok(applyCommand(lordaeron, reply.decision.command).ok);
+  }
+  console.log(`Production ${opponent} bot worker check passed: arena movement, legal tactical commands and Boomerang stall recovery.`);
 } finally { await worker.terminate(); }

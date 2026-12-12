@@ -1,15 +1,21 @@
-import { cardBaseValue, cardDefinition, isCardRevealedToOpponents, type CardInstance, type GameState, type PendingAttack, type PlayerId, type PlayerState } from '../shared/game.ts';
+import { cardBaseValue, cardDefinition, hasCancelablePerkUse, isCardRevealedToOpponents, type CardInstance, type GameState, type PendingAttack, type PlayerId, type PlayerState } from '../shared/game.ts';
 
 export type MerylinObservation = Readonly<{ state: GameState; playerId: PlayerId; hiddenAttack: boolean; canCancelForceTargeting?: boolean }>;
 
 /** The ONLY boundary allowed to read the live match. No histories or private selections cross it. */
 export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'): MerylinObservation {
-  const pendingDefense = source.pendingAttack as PendingAttack & { preCombatDefenseCommand?: { type: string; cardInstanceId?: string }; lightbringerDefenseCommand?: { type: string; cardInstanceId?: string } } | null;
+  const pendingDefense = source.pendingAttack as PendingAttack & {
+    preCombatDefenseCommand?: { type: string; cardInstanceId?: string };
+    lightbringerDefenseCommand?: { type: string; cardInstanceId?: string };
+    blinkDefenseCommand?: Extract<import('../shared/game.ts').GameCommand, { type: 'defend' }>;
+  } | null;
   const privateDefenseCommand = !source.combatReveal && !source.pendingAttack?.combatResolutionCommitted && source.pendingAttack?.defenderId !== playerId
-    ? pendingDefense?.lightbringerDefenseCommand ?? pendingDefense?.preCombatDefenseCommand : undefined;
+    ? pendingDefense?.blinkDefenseCommand ?? pendingDefense?.lightbringerDefenseCommand ?? pendingDefense?.preCombatDefenseCommand : undefined;
   const privateDefenseId = privateDefenseCommand?.type === 'defend' ? privateDefenseCommand.cardInstanceId : undefined;
+  const revealedDefense = source.combatReveal && (source.combatReveal.manaBarrage?.defenseCommand
+    ?? source.pendingAttack?.combatStackDefenseCommand);
   const hiddenAttack = Boolean(source.pendingAttack && source.pendingAttack.attackerId !== playerId
-    && ['defending', 'choosing-yamato-move', 'flurry-offer'].includes(source.phase as string)
+    && ['defending', 'choosing-yamato-move', 'flurry-offer', 'choosing-blink-discard', 'choosing-blink-teleport'].includes(source.phase)
     && !source.pendingAttack.combatResolutionCommitted && !source.combatReveal
     && !(source.pendingAttack as PendingAttack & { oracleAttackRevealed?: boolean }).oracleAttackRevealed);
   const omitted = new Set(['log', 'damageLog', 'movementUndo', 'perkUndo', 'undo', 'stateJson', 'deferredAfterCombatState',
@@ -23,7 +29,7 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
     if (typeof record.id === 'string' && record.hand && record.deck && record.position) {
       const player = value as PlayerState;
       const copy = Object.fromEntries(Object.entries(record).filter(([name]) => !['hand', 'deck', 'knownTopCardId', 'knownTopCardIds', 'visualMovement'].includes(name)).map(([name, entry]) => [name, clean(entry, name)]));
-      const defenseCommand = source.combatReveal && source.pendingAttack?.defenderId === player.id ? source.pendingAttack.combatStackDefenseCommand : undefined;
+      const defenseCommand = source.pendingAttack?.defenderId === player.id ? revealedDefense : undefined;
       copy.hand = player.id === playerId ? structuredClone(player.hand) : player.hand.map((card, index) =>
         defenseCommand?.type === 'defend' && defenseCommand.cardInstanceId === card.instanceId ? structuredClone(card)
           : isCardRevealedToOpponents(player, card, playerId) || cardDefinition(card).kind === 'status'
@@ -82,6 +88,10 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
       attackerBody: pending.attackerBody, defenderBody: pending.defenderBody,
       attackerReplicaId: pending.attackerReplicaId, defenderReplicaId: pending.defenderReplicaId, defenderTombId: pending.defenderTombId,
       ...(source.phase === 'flurry-offer' ? { flurryChoiceResolved: true } : {}),
+      ...(pending.defenderId === playerId && pendingDefense?.blinkDefenseCommand ? {
+        blinkMoveResolved: true,
+        blinkDefenseCommand: structuredClone(pendingDefense.blinkDefenseCommand),
+      } : {}),
       ...(state.players[playerId].hand.some((card) => card.cardId === 'oracle') ? {
         oracleInstanceId: state.players[playerId].hand.find((card) => card.cardId === 'oracle')!.instanceId,
         oracleValueAtCombatStart: cardBaseValue(state.players[playerId].hand.find((card) => card.cardId === 'oracle')!),
@@ -89,7 +99,5 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
     } as PendingAttack;
   }
   // The legal cancellation flag can cross the Worker boundary without its private undo snapshot.
-  const force = source.phase === 'choosing-force-pull-target' ? source.forcePull
-    : source.phase === 'choosing-force-throw-target' || source.phase === 'choosing-force-throw-direction' ? source.forceThrow : null;
-  return { state, playerId, hiddenAttack, ...(force?.casterId === playerId && force.undo ? { canCancelForceTargeting: true } : {}) };
+  return { state, playerId, hiddenAttack, ...(hasCancelablePerkUse(source, playerId) ? { canCancelForceTargeting: true } : {}) };
 }

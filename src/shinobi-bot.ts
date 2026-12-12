@@ -76,7 +76,8 @@ const planner = createNagrandPlanner({
     const attacks = player.hand.filter(card => cardDefinition(card).kind === 'attack');
     const guards = player.hand.filter(card => cardDefinition(card).kind === 'defend').length;
     const pinned = Math.min(3, pinnedCount(enemy));
-    const hasHelloThere = attacks.some(card => card.cardId === 'hello-there');
+    const finishers = attacks.filter(card => card.cardId === 'hello-there').length;
+    const redundantFinishers = pinned ? 0 : Math.max(0, finishers - 1);
     const hasPinDefense = player.hand.some(card => card.cardId === 'calmness' || card.cardId === 'double-jump');
     const readySaber = player.lightsaberBuff && !player.traitBlocked ? 4 + Math.min(3, player.lightsaberStacks) * 1.25 : 0;
     const echoCount = player.spellEcho.filter(Boolean).length;
@@ -91,7 +92,7 @@ const planner = createNagrandPlanner({
     const enemyHandValue = remainingEnemyCards * 2.4 + (remainingEnemyCards > 0 ? 3.6 : 0);
     return readySaber + (player.highgroundAdvantageBuff && attacks.length ? 2 : 0)
       + (player.swiftformLightsaberAtTurnEnd ? 2.5 : 0)
-      + pinned * (1.6 + (hasHelloThere ? 1.6 : 0) + (hasPinDefense ? 0.55 : 0))
+      + pinned * (1.6 + (finishers ? 1.6 : 0) + (hasPinDefense ? 0.55 : 0)) - redundantFinishers * 2
       + (guards > 0 ? 4 : 0) + (guards >= 2 ? 1.3 : 0) + (attacks.length ? 2 : 0)
       + Math.max(0, echoCount - 1) * 5 + player.spellEcho.reduce((value, card, index) => value + (card ? index * 2.6 : 0), 0)
       + (waitingPerk && echoCount < 3 && !player.spellEcho[0] && echoCount > 0 ? 4 : 0)

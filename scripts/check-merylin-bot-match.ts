@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, simulateGameCommand, STARTING_DECKS, type GameCommand, type GameState, type HotseatCharacterId } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, distance, simulateGameCommand, STARTING_DECKS, type GameCommand, type GameState, type HotseatCharacterId, type PlayerId } from '../shared/game.ts';
 import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 import { merylinCandidates } from '../src/merylin-bot.ts';
 import { chooseNagrandCommand, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 
-const cells = Array.from({ length: 64 }, (_, index) => ({ x: index % 8 + 1, y: Math.floor(index / 8) }));
 let humanTurn = -1; let humanMoves = 0;
 function humanCommand(state: GameState): GameCommand | null {
+  const cells = Array.from({ length: 8 * state.boardSize }, (_, index) => ({ x: index % 8 + 1, y: Math.floor(index / 8) }));
   if (humanTurn !== state.turn) { humanTurn = state.turn; humanMoves = 0; }
   const make = (type: string, fields: Record<string, unknown> = {}) => ({ type, playerId: 'P1', ...fields }) as GameCommand;
   if (state.combatReveal?.deferredAfterCombatState && !state.combatReveal.acknowledged.includes('P1')) return make('ack-combat');
@@ -15,12 +15,12 @@ function humanCommand(state: GameState): GameCommand | null {
   let candidates: GameCommand[] = [];
   if (['choosing-focus', 'choosing-focus-card'].includes(state.phase)) candidates = [...definition.attackFocus, ...definition.defendFocus].map((cardId) => make('choose-focus-card', { cardId }));
   else if (state.phase === 'active' || state.phase === 'dashing') {
-    const enemy = state.players.P2;
+    const enemies = Object.values(state.players).filter(enemy => enemy.id !== 'P1' && enemy.hp > 0);
     candidates = [make('free-move'),
       ...player.hand.map((card) => make('play-perk', { cardInstanceId: card.instanceId, destination: 'echo' })).filter((cmd) => cmd.type === 'play-perk' && player.hand.find((card) => card.instanceId === cmd.cardInstanceId)?.cardId === 'carian-stance'),
-      ...player.hand.map((card) => make('attack', { cardInstanceId: card.instanceId, targetId: 'P2' })),
+      ...player.hand.flatMap(card => enemies.map(enemy => make('attack', { cardInstanceId: card.instanceId, targetId: enemy.id }))),
       ...cells.filter((cell) => Math.max(Math.abs(cell.x - player.position.x), Math.abs(cell.y - player.position.y)) === 1)
-        .sort((a, b) => Math.max(Math.abs(a.x - enemy.position.x), Math.abs(a.y - enemy.position.y)) - Math.max(Math.abs(b.x - enemy.position.x), Math.abs(b.y - enemy.position.y)))
+        .sort((a, b) => Math.min(...enemies.map(enemy => distance(a, enemy.position))) - Math.min(...enemies.map(enemy => distance(b, enemy.position))))
         .map((to) => make('move', { to })), make('end-turn')];
   } else if (state.phase === 'dance-through') candidates = [make('end-dance')];
   else if (state.phase === 'flurry-offer') candidates = [make('flurry-decline')];
@@ -55,9 +55,11 @@ function humanCommand(state: GameState): GameCommand | null {
 
 const rosters: HotseatCharacterId[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks', 'kazka'];
 const originalRandom = Math.random;
-const opponent = process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
-const arena = process.argv.includes('--trench') ? 'trench' : process.argv.includes('--pipe') ? 'pipe' : 'nagrand';
-const seeds = arena === 'nagrand' ? [1657, 4217, 91] : [1657];
+const opponent = process.argv.includes('--logan') ? 'magician' : process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
+const arena = process.argv.includes('--lordaeron') ? 'lordaeron'
+  : process.argv.includes('--trench') ? 'trench' : process.argv.includes('--pipe') ? 'pipe' : 'nagrand';
+const seeds = arena === 'nagrand' && opponent !== 'magician' ? [1657, 4217, 91] : [1657];
+const botSeats: PlayerId[] = arena === 'lordaeron' ? ['P2', 'P3'] : ['P2'];
 try {
   for (const initialSeed of seeds) {
   for (const character of rosters) {
@@ -65,7 +67,8 @@ try {
     humanTurn = -1;
     Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x100000000; };
     let state = arena === 'pipe' ? createPipeTestState(false, character, opponent)
-      : arena === 'trench' ? createTrenchTestState(false, character, opponent) : createHotseatTestState(false, character, 2, opponent);
+      : arena === 'trench' ? createTrenchTestState(false, character, opponent)
+      : createHotseatTestState(false, character, arena === 'lordaeron' ? 3 : 2, opponent);
     (state as GameState & { simultaneousCombatStack: boolean }).simultaneousCombatStack = true;
     let moves = 0; let botAttacks = 0; let commands = 0;
     const phases = new Set<string>();
@@ -73,9 +76,10 @@ try {
     for (; commands < 900 && (state.phase !== 'finished' || state.combatReveal); commands++) {
       phases.add(state.phase);
       let cmd: GameCommand | null;
-      if (nagrandDecisionPending(state, 'P2')) {
-        const decision = chooseNagrandCommand(observeMerylinMatch(state));
-        assert.ok(decision, `${character}: bot stalled in ${state.phase}`);
+      const botSeat = botSeats.find(id => nagrandDecisionPending(state, id));
+      if (botSeat) {
+        const decision = chooseNagrandCommand(observeMerylinMatch(state, botSeat));
+        assert.ok(decision, `${character}: bot ${botSeat} stalled in ${state.phase}`);
         cmd = decision.command;
         if (cmd.type === 'attack') botAttacks++;
         if (cmd.type === 'move') moves++;

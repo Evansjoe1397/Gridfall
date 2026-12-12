@@ -42,8 +42,24 @@ const shielded = resolve(mana);
 assert.equal(shielded.players.P2.hp, mana.players.P2.hp - 1, 'Printed 2 DEF still applies after Mana Shield is cancelled');
 assert.equal(shielded.players.P2.manaPoints, 1, 'Cancelling Mana Shield preserves stored Mana');
 
+const calmness = setup('calmness');
+calmness.players.P1.pinnedStacks = 1;
+const calmnessResult = resolve(calmness);
+assert.equal(calmnessResult.players.P2.hp, calmness.players.P2.hp - 2, 'Blessed Might cancels Calmness during combat and its printed 1 DEF still applies.');
+assert.equal(hasBlessing(calmnessResult), true);
+
+const stackCalmness = setup('calmness') as GameState & { simultaneousCombatStack: boolean };
+stackCalmness.simultaneousCombatStack = true;
+stackCalmness.players.P1.pinnedStacks = 1;
+stackCalmness.players.P1.hand.push({ instanceId: 'boost', cardId: 'vicious-mockery-1' });
+const attackingCalmness = step(stackCalmness, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
+const defendingCalmness = step(attackingCalmness, { type: 'defend', playerId: 'P2', cardInstanceId: 'defend' });
+assert.equal(defendingCalmness.phase, 'choosing-combat-stack', 'The attack boost is available once Calmness is cancelled.');
+const boostedCalmness = settled(step(defendingCalmness, { type: 'combat-stack-choice', playerId: 'P1', cardInstanceId: 'boost' }));
+assert.equal(boostedCalmness.players.P2.hp, stackCalmness.players.P2.hp - 3);
+
 const graveyard = setup('graveyard', 'wreckna');
-graveyard.players.P2.hand.push({ instanceId: 'tomb', cardId: 'tomb-block' });
+graveyard.objects.push({ id: 'tomb', name: 'Tomb', kind: 'tomb', ownerId: 'P2', hp: 3, maxHp: 3, position: { x: 4, y: 2 } });
 const grave = resolve(graveyard);
 assert.equal(grave.log.some((line) => line.includes('Graveyard has Value 4')), true);
 assert.equal(hasBlessing(grave), true);
@@ -75,7 +91,8 @@ for (const card of ['block', 'da-blokk', 'spellblock', 'blessed-block', 'tomb-bl
   assert.equal(hasBlessing(result), false, `${card} cancels Blessed Might first`);
 }
 const blink = setup('blink', 'magician'); blink.players.P2.manaPoints = 1;
-const blinked = resolve(blink);
+const blinkChoice = resolve(blink);
+assert.equal(blinkChoice.phase, 'choosing-blink-teleport');
+const blinked = settled(step(blinkChoice, { type: 'blink-teleport', playerId: 'P2', to: { x: 4, y: 2 } }));
 assert.equal(blinked.players.P2.hp, blink.players.P2.hp, 'Prepared damage prevention is retained');
-assert.notEqual(blinked.phase, 'choosing-blink-teleport');
 console.log('Blessed Might timing checks passed.');
