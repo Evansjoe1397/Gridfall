@@ -1,4 +1,5 @@
 import { fractureCrate } from './crate-fracture.ts';
+import { disposeBrokenBoards, syncCrateDamage } from './crate-damage.ts';
 import { interactionPlayer } from './interaction-player.ts';
 import { BLESSING_HAND_LIMIT_DESCRIPTION } from '../shared/game.ts';
 import { availableNecronomiconTombSquares, type NecronomiconPlacementState } from '../shared/game.ts';
@@ -203,6 +204,8 @@ import {
   isForbiddenSlideAscent,
   isForbiddenSlideAscentForPlayer,
   isFixedWallObject,
+  canDrawSquareBonus,
+  isBonusDrawSquare,
   isSpectreShadowTrailCell,
   isCardRevealedToOpponents,
   kamelotChanges,
@@ -2909,10 +2912,10 @@ function renderTurnHints() {
       const upgradeHint = viewer.character === 'merylin' ? ' Kamelot Stance can upgrade the bonus to +3.' : '';
       positionTips.push(`You're standing on ${turnHintTerm('your base', `Your Defend Card gains +${base.value} DEF while you defend on this Base Square.${upgradeHint}`)} · +${base.value} DEF when defending.`);
     }
-    const drawSquare = visualArena().drawSquares.includes(label) && !kamelotChanges(gameState).some((change) => change.label === label);
-    if (drawSquare) {
-      const replacementHint = viewer.character === 'merylin' ? ' A Kamelot Base painted over it replaces this effect.' : '';
-      positionTips.push(`You're standing on a ${turnHintTerm('yellow Draw Square', `Start your turn on this Square to draw 1 extra Card. Entering the Square does not draw a Card immediately.${replacementHint}`)} · stay here to draw 1 extra Card next turn.`);
+    if (isBonusDrawSquare(gameState, viewer.position)) {
+      const drawHint = 'Start your turn here to draw 1 extra Card. If Kamelot Stance paints this Square, only the Merylin who owns the Base can draw it.';
+      const advice = canDrawSquareBonus(gameState, viewer) ? 'Stay here to draw 1 extra Card next turn.' : 'Only the Merylin who owns this Base draws here.';
+      positionTips.push(`You're standing on a ${turnHintTerm('yellow Draw Square', drawHint)} · ${advice}`);
     }
     if ((gameState.elevations[label] ?? 0) > 0 || viewer.spectreOnBoxId) {
       positionTips.push(`You're standing on ${turnHintTerm('High Ground', 'Your Attack Cards gain +1 Attack Value against targets on Low Ground, including protected Squares. This bonus does not apply against another High Ground target. Lightbringer doubles this bonus. High Ground alone does not give a general DEF bonus.')} · +1 ATT against Low Ground targets.`);
@@ -2981,7 +2984,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const evocationDraws = Math.max(0, player.evocationNextAttackDraws ?? 0);
     const evocationIcon = player.hp > 0 && (evocationRange > 0 || evocationDraws > 0) ? `<div class="status-icon" tabindex="0" aria-label="Evocation: +${evocationRange} Range, ${evocationDraws} queued draw${evocationDraws === 1 ? '' : 's'}">${gameIcon('spellbook')}${evocationDraws > 0 ? `<b>${evocationDraws}</b>` : ''}<span class="status-tooltip"><strong>Evocation</strong>${evocationRange > 0 ? `+${evocationRange} Attack Range until the end of this turn. ` : ''}${evocationDraws > 0 ? `Draw ${evocationDraws} Card${evocationDraws === 1 ? '' : 's'} after your next Attack. This draw remains pending across turns until used.` : ''}</span></div>` : '';
     const reserve = Math.max(0, player.manaShieldAbsorption ?? 0);
-    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: ${reserve} absorption remaining">${gameIcon('mana-shield-reserve')}<b>${reserve}</b><span class="status-tooltip"><strong>Mana Shield</strong>Absorbs up to ${reserve} more combat or Perk Damage. The first Perk hit breaks the shield after absorption. Using Shizzle or Dash removes the shield.</span></div>` : '';
+    const manaShieldReserveIcon = reserve > 0 && player.hp > 0 ? `<div class="status-icon mana-shield-reserve-status" tabindex="0" aria-label="Mana Shield: absorbs up to ${reserve} Damage from one combat or Perk hit">${gameIcon('mana-shield-reserve')}<b>${reserve}</b><span class="status-tooltip"><strong>Mana Shield</strong>Absorbs up to ${reserve} Damage from a single combat or Perk hit. The shield breaks after absorbing any Damage. Using Shizzle or Dash removes the shield.</span></div>` : '';
     const stacks = pinnedCount(player);
     const headacheInHand = player.hand.filter((card) => card.cardId === 'headache').length;
     const headacheInDiscard = player.discard.filter((card) => card.cardId === 'headache').length;
@@ -3035,7 +3038,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const barbarianAttackIcon = player.character === 'merylin' && (player.barbarianNextAttackBonus ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('attack')}<b>+${player.barbarianNextAttackBonus}</b><span class="status-tooltip"><strong>Barbarian Stance · Next Attack</strong>The next Attack Card gains +${player.barbarianNextAttackBonus} ATT. This does not expire, repeated uses keep only the higher bonus, and using any Attack consumes it regardless of the combat result.</span></div>` : '';
     const barbarianHeadacheIcon = player.character === 'merylin' && player.barbarianNextAttackHeadache ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('headache')}<span class="status-tooltip"><strong>Barbarian Stance · Next Attack</strong>Merylin's next Attack adds Headache to the target's Hand after combat. Attacking an Object consumes this effect without applying Headache.</span></div>` : '';
     const spellsingerPerkIcon = player.character === 'merylin' && (player.spellsingerExtraPerkUses ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('magic')}<b>+${player.spellsingerExtraPerkUses}</b><span class="status-tooltip"><strong>Extra Perk</strong>Spellsinger Stance allows ${player.spellsingerExtraPerkUses} additional Perk use${player.spellsingerExtraPerkUses === 1 ? '' : 's'} this turn. The allowance expires at turn end.</span></div>` : '';
-    const smartPushIcon = player.character === 'merylin' && player.spellsingerSmartPush ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('smart-push')}<b>1</b><span class="status-tooltip"><strong>Smart Push · next successful hit</strong>After your next Attack deals combat Damage to an enemy, push that target 1 Square into an adjacent destructible Object, destroying it and dealing 1 collision Damage. Otherwise, push from High Ground to an empty non-High Ground Square for 1 fall Damage. A fall during an Object collision also deals 1 fall Damage. If neither is possible, the target stays in place. Consumed on that hit. Columns, Flood Buttons and character-occupied Squares are ineligible.</span></div>` : '';
+    const smartPushIcon = player.character === 'merylin' && player.spellsingerSmartPush ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('smart-push')}<b>1</b><span class="status-tooltip"><strong>Smart Push · next successful hit</strong>After your next Attack deals combat Damage to an enemy, push the target into an adjacent destructible Object for 1 collision Damage. A healthy Box becomes damaged and stops the push. A damaged Box or other destructible Object breaks and the target enters its Square. Otherwise, push from High Ground to an empty non-High Ground Square for 1 fall Damage. A fall during an Object collision also deals 1 fall Damage. If neither is possible, the target stays in place. Consumed on that hit. Columns, Flood Buttons and character-occupied Squares are ineligible.</span></div>` : '';
     const spellsingerAttackIcon = (player.spellsingerExtraAttacks ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('attack')}<b>+${player.spellsingerExtraAttacks}</b><span class="status-tooltip"><strong>Extra Attack</strong>Dakkoth or Spellsinger Stance grants ${player.spellsingerExtraAttacks} Attack-only Action${player.spellsingerExtraAttacks === 1 ? '' : 's'}. This character may use ${player.spellsingerExtraAttacks === 1 ? 'it' : 'them'} after their normal Actions are exhausted. The allowance expires at turn end.</span></div>` : '';
     const hexBonusIcon = hexBonus > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${hexBonus}</b><span class="status-tooltip"><strong>Stolen Movement</strong>Wreckna has +${hexBonus} maximum MOV stolen by Drain Strength or Curse. Curse's gain expires at Wreckna's turn end; other matching gains expire with their target. Stolen MOV is immediately usable for Phylactery of Might.</span></div>` : '';
     const hexPenaltyIcon = hexPenalty > 0 ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('movement-blocked')}<b>-${hexPenalty}</b><span class="status-tooltip"><strong>Movement Stolen</strong>Drain Strength, Curse, or Brain Freeze reduced maximum MOV by ${hexPenalty}. The penalty expires at the end of this character's turn.</span></div>` : '';
@@ -5255,6 +5258,10 @@ let targetHighlightState: GameState | undefined;
 let targetHighlightSelection: unknown;
 let targetCursorCrosshair = false;
 const cellMeshes: THREE.Mesh[] = [];
+// Keep the owner color visible inside a Yellow Square's border. Reuse both
+// resources across board rebuilds as Kamelot paint changes or expires.
+const paintedDrawBorder = new THREE.RingGeometry(1.03, 1.13, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
+const paintedDrawMaterial = new THREE.MeshBasicMaterial({ color: 0xffd34d, toneMapped: false });
 // Reuse the routes computed for green highlights instead of pathfinding on every frame.
 type MovementPreview = { kind?: 'movement'; points: THREE.Vector3[]; cost: number; command: MovementPreviewCommand; forecast?: ReturnType<typeof forecastMovement> }
   | { kind: 'shield'; points: THREE.Vector3[]; recall: NonNullable<ReturnType<typeof armDaWizPreview>> }
@@ -7564,7 +7571,7 @@ function updateObjectMovement(time: number) {
       destructionRouteProgress.set(animationId, routeProgress);
       if (gameState.objectPushAnimations.some((event) => {
         const threshold = event.triggerRouteProgress ?? 1;
-        return event.destroy && event.triggerAnimationId === animationId && previousProgress < threshold && threshold <= routeProgress;
+        return (event.destroy || event.boxDamaged) && event.triggerAnimationId === animationId && previousProgress < threshold && threshold <= routeProgress;
       })) syncBoard();
     }
     if (animation.parachute) group.position.lerpVectors(animation.from, animation.to, 1 - Math.pow(1 - progress, 2));
@@ -7890,7 +7897,7 @@ function createCell(cell: Cell) {
   const placement = placementState();
   const claimant = placement && baseId ? (Object.entries(placement.claims).find(([, claimedBase]) => claimedBase === baseId)?.[0] as PlayerId | undefined) : undefined;
   const unclaimedPlacementBase = gameState.phase === 'choosing-base-placement' && Boolean(baseId) && placement?.availableBaseIds.includes(baseId!);
-  const drawSquare = !kamelotPainted && arena.drawSquares.includes(label);
+  const drawSquare = isBonusDrawSquare(gameState, cell);
   const protectedSquare = arena.highgroundProtected.includes(label);
   const slideSquare = arena.slideSquares?.includes(label) ?? false;
   const trenchSquare = arena.trenchSquares?.includes(label) ?? false;
@@ -7916,12 +7923,13 @@ function createCell(cell: Cell) {
   const polishTile = polishedNagrandTiles(arena.id);
   const tileHeight = highGround ? highGroundHeight : 0.16;
   const mesh = new THREE.Mesh(polishTile ? polishedTileGeometry(tileHeight, cell.x, cell.y) : new THREE.BoxGeometry(1.72, tileHeight, 1.72), material);
+  const pipeTerrain = highGround ? 'high' : trenchSquare ? 'trench' : 'low';
   const pipeTint = baseColor !== null ? 0.56
     : unclaimedPlacementBase || kamelotPainted ? 0.32
     : waterSquare && !drawSquare ? 0.58
     : drawSquare ? 0.72
     : 0;
-  if (arena.id === 'pipe') texturePipeTile(mesh, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy());
+  if (arena.id === 'pipe') texturePipeTile(mesh, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy(), pipeTerrain);
   if (arena.id === 'trench') {
     const preserveColor = !trenchSquare && (ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null);
     textureTrenchTile(mesh, label, renderer.capabilities.getMaxAnisotropy(), preserveColor);
@@ -7939,6 +7947,12 @@ function createCell(cell: Cell) {
   mesh.receiveShadow = true;
   mesh.castShadow = polishTile;
   mesh.userData.cell = cell;
+  if (drawSquare && kamelotPainted) {
+    const border = new THREE.Mesh(paintedDrawBorder, paintedDrawMaterial);
+    border.position.y = tileHeight / 2 + 0.006;
+    border.raycast = () => {};
+    mesh.add(border);
+  }
   if (lordaeronTombCell) {
     const highlight = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -7957,7 +7971,7 @@ function createCell(cell: Cell) {
     if (arena.id === 'pipe') {
       const surface = ramp.getObjectByName('SlideRampSurface');
       if (surface instanceof THREE.Mesh && surface.material instanceof THREE.MeshStandardMaterial) {
-        texturePipeTile(surface, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy());
+        texturePipeTile(surface, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy(), pipeTerrain);
       }
     }
     if (arena.id === 'trench') {
@@ -8051,7 +8065,11 @@ function createWoodenBox() {
   }
   const top = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.1, 1.2), darkWood);
   top.position.y = 1.17; top.castShadow = true; fallback.add(top);
-  void loadArenaCrateAsset().then((asset) => installArenaProp(root, fallback, asset, 'ArenaCrateImportedModel', new THREE.Vector3(1.38, 1.38, 1.38))).catch((error) => {
+  void loadArenaCrateAsset().then((asset) => {
+    installArenaProp(root, fallback, asset, 'ArenaCrateImportedModel', new THREE.Vector3(1.38, 1.38, 1.38));
+    syncCrateDamage(root, Boolean(root.getObjectByName('DamagedCrateBoards')));
+    root.traverse(child => { child.userData.objectId = root.userData.objectId; });
+  }).catch((error) => {
     reportDiagnosticError('Failed to load arena crate; keeping procedural fallback.', error);
   });
   return root;
@@ -12174,6 +12192,17 @@ function showHandCardPreview(source: HTMLElement, pointer: PointerEvent) {
 
 function removeArenaObjectVisual(group: THREE.Group) {
   if (group.userData.objectKind === 'lens') disposeLens(group);
+  if (group.userData.objectKind === 'wooden-box') {
+    group.userData.destroying = true;
+    const boards = group.getObjectByName('DamagedCrateBoards');
+    if (boards) disposeBrokenBoards(boards);
+    const fallback = group.getObjectByName('WoodenBoxProceduralFallback');
+    if (fallback instanceof THREE.Group) disposeTemporaryCharacterBody(fallback);
+    // The GLB geometry and texture atlas are shared, the highlight materials are per Box.
+    group.getObjectByName('ArenaCrateImportedModel')?.traverse(child => {
+      if (child instanceof THREE.Mesh) for (const material of [child.material].flat()) material.dispose();
+    });
+  }
   const fragments = group.getObjectByName('CrateFragments');
   if (fragments instanceof THREE.Group) disposeTemporaryCharacterBody(fragments);
   scene.remove(group);
@@ -12199,7 +12228,10 @@ function prepareObjectDestructionPieces(group: THREE.Group): ObjectDestructionPi
       const debris = new THREE.Group();
       debris.name = 'CrateFragments';
       group.add(debris);
-      for (const mesh of fractureCrate(group, model)) {
+      const boards = group.getObjectByName('DamagedCrateBoards');
+      const shards = fractureCrate(group, model);
+      if (boards) shards.push(...fractureCrate(group, boards));
+      for (const mesh of shards) {
         const origin = mesh.position.clone();
         const angle = Math.atan2(origin.z, origin.x) + THREE.MathUtils.randFloatSpread(.48);
         const speed = THREE.MathUtils.randFloat(.65, 1.45);
@@ -12528,6 +12560,8 @@ function syncBoard() {
   syncHotPotatoVisual();
   appleObjects.sync(scene, gameState.appleObjects ?? [], worldPosition);
   const currentObjectIds = new Set(gameState.objects.map((object) => object.id));
+  const pendingBoxHits = new Set(gameState.objectPushAnimations.filter(event =>
+    event.boxDamaged && !processedObjectPushAnimations.has(event.id)).map(event => event.objectId));
   const animatedRemovalIds = new Set(gameState.objectPushAnimations.filter((event) => event.removeOnComplete && (!processedObjectPushAnimations.has(event.id) || objectMovementAnimations.has(event.objectId))).map((event) => event.objectId));
   objectGroups.forEach((group, id) => {
     if (!currentObjectIds.has(id)) {
@@ -12542,11 +12576,12 @@ function syncBoard() {
       event.objectId === object.id && event.triggerAnimationId && pendingPocketLens.has(event.triggerAnimationId))) return;
     let group = objectGroups.get(object.id);
     const expectedPillarVariant = visualArena().id === 'nagrand' ? 'nagrand' : visualArena().id === 'pipe' ? 'pipe' : 'lordaeron';
-    if (group && object.kind === 'wall-pillar' && group.userData.pillarVariant !== expectedPillarVariant) {
-      // Arena definitions may reuse obstacle IDs. Never retain a Trench model
-      // when switching to another arena, including while its asset is loading.
+    // Undo can restore a Box while its fragments are still in flight.
+    const restoringBox = object.kind === 'wooden-box' && (group?.userData.destroying || objectMovementAnimations.get(object.id)?.destroy);
+    if (group && (restoringBox || (object.kind === 'wall-pillar' && group.userData.pillarVariant !== expectedPillarVariant))) {
       group.userData.destroying = true;
-      scene.remove(group);
+      removeArenaObjectVisual(group);
+      objectMovementAnimations.delete(object.id);
       objectGroups.delete(object.id);
       lastObjectVisualCells.delete(object.id);
       group = undefined;
@@ -12564,6 +12599,11 @@ function syncBoard() {
     if (object.kind === 'wall-pillar' && visualArena().id === 'pipe') group.rotation.y = object.position.x === 1 ? 0 : Math.PI;
     if (object.kind === 'lens') orientLens(group, object.lensFacing);
     group.userData.objectId = object.id;
+    if (object.kind === 'wooden-box') {
+      // On joining a match or restoring a replay, HP alone reconstructs the model.
+      // A fresh impact can be waiting for its throw or the combat reveal to finish.
+      if (!lastObjectVisualCells.has(object.id) || !pendingBoxHits.has(object.id)) syncCrateDamage(group, object.hp < object.maxHp);
+    }
     if (object.kind === 'tomb') syncWrecknaTombLichIcon(group, object.id);
     if (object.kind === 'orkk-shield') group.userData.ownerId = object.ownerId;
     if (object.kind === 'spectre-replica') {
@@ -12694,9 +12734,15 @@ function syncBoard() {
     // Redirect and other combat effects can destroy an Object before the combat
     // result is acknowledged. Leave the event unprocessed so the intact visual
     // remains on the Board and the break animation begins when the summary closes.
-    if (event.destroy && (gameState.combatReveal || combatAnimationImpactPending())) return;
-    if (event.destroy && event.triggerAnimationId &&
+    if ((event.destroy || event.boxDamaged) && combatImpactUiDeferred()) return;
+    if ((event.destroy || event.boxDamaged) && event.triggerAnimationId &&
       (destructionRouteProgress.get(event.triggerAnimationId) ?? 0) < (event.triggerRouteProgress ?? 1)) return;
+    if (event.boxDamaged) {
+      processedObjectPushAnimations.add(event.id);
+      const box = objectGroups.get(event.objectId);
+      if (box) syncCrateDamage(box, true);
+      return;
+    }
     if (event.instantSwap) {
       processedObjectPushAnimations.add(event.id);
       const group = objectGroups.get(event.objectId);
@@ -12824,7 +12870,7 @@ function syncBoard() {
       return isOrkkRecall ? point.add(recallRootOffset) : point;
     });
     const animationDelay = shieldThrow ? (orkkState?.shieldThrowReleaseMs ?? 1000) + 16 : isOrkkRecall ? 180 : boxAttackDelay;
-    if (gameState.objectPushAnimations.some((effect) => effect.destroy && effect.triggerAnimationId === event.id)) {
+    if (gameState.objectPushAnimations.some((effect) => (effect.destroy || effect.boxDamaged) && effect.triggerAnimationId === event.id)) {
       destructionRouteProgress.set(event.id, 0);
     }
     objectMovementAnimations.set(event.objectId, { animationId: event.id, from, to, startedAt: performance.now(), delay: animationDelay, duration, collided: event.collided, dx: event.dx, dy: event.dy, path: visualPath, collisionAt: event.collisionAt ? worldPosition(event.collisionAt) : undefined, collisionTargetKind: event.collisionTargetKind, collisionTargetId: event.collisionTargetId, impactDamage, preserveQuaternion: isOrkkRecall ? group.quaternion.clone() : undefined, targetQuaternion: recallTargetQuaternion, removeOnComplete: event.removeOnComplete, destroy: event.destroy, shadowDissolve: event.shadowDissolve, baseScale: group.scale.clone(), equipPlayerId: event.equipPlayerId, parachute: event.parachute, releaseSource: shieldThrow, idleQuaternion: idleWorldQuaternion, landingShakeDuration: shieldThrow && !event.collided ? 320 : 0, collisionBounceDuration: shieldThrow && event.collided ? 230 : 0 });
@@ -13430,6 +13476,7 @@ function highlightCells() {
     if (gameState.lensPerk) {
       const casterId = gameState.lensPerk.casterId;
       const valid = canLocalAct(casterId) && (gameState.phase === 'choosing-lens-square' ? lensSummonSquareEligible(gameState, casterId, cell) : lensPushSquareEligible(gameState, casterId, cell));
+      if (valid && gameState.phase === 'choosing-lens-push') movementPreviewRoutes.set(mesh, { kind: 'ability', command: { type: 'lens-push', playerId: casterId, to: cell } });
       const material = mesh.material as THREE.MeshStandardMaterial;
       material.emissive.set(valid ? 0xffd45a : 0x000000); material.emissiveIntensity = valid ? .8 : 0;
       return;
@@ -13577,6 +13624,8 @@ function highlightCells() {
       else if (arcaneTargetValid && !mindBlast) command = { type: 'arcane-missle-target', playerId: gameState.arcaneMissle!.casterId, targetKind: playerOnCell ? 'player' : 'replica', targetId: playerOnCell?.id ?? replicaOnCell!.id };
       else if (chainTargetValid) command = { type: 'chain-lightning-target', playerId: gameState.chainLightning!.casterId, targetKind: objectOnCell ? 'object' : 'player', targetId: objectOnCell?.id ?? playerOnCell!.id };
       else if (kykDirectionValid) command = { type: 'kyk-direction', playerId: force!.casterId, to: cell };
+      else if (forceDirectionValid) command = { type: 'force-throw-direction', playerId: force!.casterId, to: cell };
+      else if (magicDirectionValid) command = { type: 'magic-hand-direction', playerId: magic!.casterId, to: cell };
       else if (arkaneValid) command = { type: 'arkane-arow-target', playerId: arkane!.casterId, to: cell };
       else if (fireballTargetValid) command = { type: 'fireball-target', playerId: fireball!.casterId, targetKind: playerOnCell ? 'player' : 'replica', targetId: playerOnCell?.id ?? replicaOnCell!.id };
       else if (attackTargetValid && selected.kind === 'attack' && (selectedCard?.cardId === 'moonlight' || selectedCard?.cardId === 'shield-bash' || selectedCard?.cardId === 'knee-blast') && objectOnCell && !playerOnCell) command = { type: 'attack', playerId: activePlayer.id, cardInstanceId: selected.cardInstanceId, targetId: objectOnCell.id, targetKind: 'object' };

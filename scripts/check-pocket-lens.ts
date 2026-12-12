@@ -147,7 +147,12 @@ for (const stack of [false, true]) {
   state = setup(stack); Object.assign(state, { arenaId: 'pipe', pipeTurnIndex: 0, pipeFloodUntil: { 2: 4 } });
   state.players.P1.position = cell('C1'); state.players.P2.position = cell('B1'); state.players.P1.attackRange = 3;
   state.elevations = { D1: 1 }; state.objects.push(object('Flood Sliding Box', 'D1'));
-  state = acknowledge(fight(state)); assert.deepEqual(state.objects.find((entry) => entry.id === 'Flood Sliding Box')?.position, cell('H1'), 'Object inertia continues along flooded Pipe Slide water.');
+  state = acknowledge(fight(state));
+  const flight = state.objectPushAnimations.find(event => event.objectId === 'Flood Sliding Box' && event.path)!;
+  assert.deepEqual(flight.to, cell('H1'), 'Object inertia continues along flooded Pipe Slide water.');
+  assert.ok(!state.objects.some(entry => entry.id === 'Flood Sliding Box'));
+  assert.ok(state.objectPushAnimations.some(event => event.objectId === flight.objectId && event.destroy && event.waitForAnimationId === flight.id),
+    'The Box breaks at the edge after its first impact with Fyrebanks.');
 }
 let state = setup(); state.players.P2.position = cell('H8'); state.objects.push(object('Target Box', 'E4'));
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'Target Box' });

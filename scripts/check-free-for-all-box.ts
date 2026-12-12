@@ -10,7 +10,7 @@ const checkStartingBoxes = (state: GameState) => {
   assert.deepEqual(squares.slice(0, 3), LORDAERON_ARENA.boxes, 'The original Boxes keep their Squares.');
   assert.ok(LORDAERON_ARENA.highground.includes(squares[3]), 'The extra Box starts on High Ground.');
   assert.equal(new Set(squares).size, boxes.length, 'Boxes occupy distinct Squares.');
-  assert.ok(boxes.every((box) => box.hp === 3 && box.maxHp === 3 && box.respawnEligible), 'The new Box follows ordinary Box rules.');
+  assert.ok(boxes.every((box) => box.hp === 2 && box.maxHp === 2 && box.respawnEligible), 'The new Box follows ordinary Box rules.');
   assert.ok(!state.objects.some((object) => object.kind !== 'wooden-box' && label(object.position) === squares[3]), 'The High Ground Box does not overlap another Object.');
   assert.ok(!Object.values(state.players).some((player) => label(player.position) === squares[3]), 'The High Ground Box does not overlap a starting character.');
   for (const square of squares.slice(4)) {

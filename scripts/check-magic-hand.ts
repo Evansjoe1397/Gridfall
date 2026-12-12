@@ -69,7 +69,7 @@ collision.objects.push({ id: 'obstacle', name: 'Box', kind: 'wooden-box', hp: 3,
 const collided = step(collision, { type: 'magic-hand-direction', playerId: 'P1', to: { x: 6, y: 2 } });
 assert.deepEqual(collided.objects.find((object) => object.id === 'target')?.position, { x: 4, y: 2 });
 assert.deepEqual(collided.objects.find((object) => object.id === 'obstacle')?.position, { x: 6, y: 2 }, 'Only the selected remaining distance transfers through collisions.');
-assert.ok(collided.objects.every((object) => object.hp === 3));
+assert.ok(collided.objects.every((object) => object.hp === 1), 'Both Boxes take one impact when they collide.');
 
 for (const distance of [1, 2, 3]) for (const diagonal of [false, true]) {
   const enemy = setup(3);
@@ -98,7 +98,7 @@ const characterTargeted = step(characterHitsObject, { type: 'magic-hand-target',
 const objectCollision = step(characterTargeted, { type: 'magic-hand-direction', playerId: 'P1', to: { x: 7, y: 2 } });
 assert.deepEqual(objectCollision.players.P2.position, { x: 5, y: 2 });
 assert.deepEqual(objectCollision.objects[0].position, { x: 7, y: 2 }, 'Only the one unused step transfers from a character to an Object.');
-assert.equal(objectCollision.objects[0].hp, 3);
+assert.equal(objectCollision.objects[0].hp, 1);
 
 const chained = select(setup(3));
 chained.objects.push(
@@ -106,6 +106,7 @@ chained.objects.push(
   { id: 'second', name: 'Second Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: { x: 7, y: 2 } },
 );
 const chainedCollision = step(chained, { type: 'magic-hand-direction', playerId: 'P1', to: { x: 8, y: 2 } });
-assert.deepEqual(chainedCollision.objects.map((object) => object.position), [{ x: 4, y: 2 }, { x: 6, y: 2 }, { x: 8, y: 2 }], 'Each collision passes along only its remaining travel distance.');
-assert.ok(chainedCollision.objects.every((object) => object.hp === 3));
+assert.deepEqual(chainedCollision.objects.map((object) => object.position), [{ x: 4, y: 2 }, { x: 8, y: 2 }], 'Momentum transfers to the last Box when the middle Box breaks.');
+assert.ok(chainedCollision.objects.every((object) => object.hp === 1));
+assert.deepEqual(chainedCollision.objectPushAnimations.filter(event => event.destroy).map(event => event.objectId), ['first']);
 console.log('Magic Hand destination checks passed.');

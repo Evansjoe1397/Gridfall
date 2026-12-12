@@ -2,7 +2,7 @@
 
 Select **Hotseat → 1 versus 1 → Nagrand, The Trench, or The Pipe → your Character → Merylin · Tactical Bot**. You control Player 1 and the bot controls Merylin as Player 2. This entry always uses Standard mode, regardless of the Perk Mode switch. Manual Hotseat opponents remain available.
 
-The tactical bots value ending their turn on a Yellow Square for the next-turn draw. Before ending or using Guard, they take an affordable route to Yellow when it offers a useful draw and the route is safe. The planner uses actual slide landings, movement costs, High Ground and cover. On The Pipe it can use a Flood Button to slow an opponent in a basin.
+The tactical bots value ending their turn on a Yellow Square for the next-turn draw. While Kamelot Stance paints a Yellow Square, only the Merylin who owns that Base can draw the extra Card. When the paint expires, anyone can draw there again. Before ending or using Guard, bots take an affordable route to Yellow when it offers a useful draw and the route is safe. The planner uses actual slide landings, movement costs, High Ground and cover. On The Pipe it can use a Flood Button to slow an opponent in a basin.
 
 The bot issues the same commands as a human. It chooses opening Focus, Phase rewards and their destinations, Perks and Spell Echo, movement, attacks, defense, Combat Cards, finishing moves and mandatory discards. Character-specific choices include Summon preparation, Yamato movement, Lightbringer swapping, Frostmourne's HP cost, Kamelot removal and Spellsinger's Discard recovery. Common opponent-forced choices and Quest Reward Cards are included.
 

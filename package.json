@@ -50,6 +50,7 @@
     "check:slide-traversal": "tsx scripts/check-slide-traversal.ts",
     "check:replicas": "tsx scripts/check-replica-targeting.ts",
     "check:objects": "tsx scripts/check-object-combat.ts",
+    "check:box-collisions": "tsx scripts/check-box-collisions.ts",
     "check:blessed-might": "tsx scripts/check-blessed-might.ts",
     "check:combat-order": "tsx scripts/check-combat-order.ts",
     "check:magic-hand": "tsx scripts/check-magic-hand.ts",

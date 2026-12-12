@@ -3507,7 +3507,7 @@ assert.equal(kykDirectionAllowed({ x: 2, y: 1 }, { x: 3, y: 2 }, { x: 3, y: 3 })
 const kykOne = createGameInitialState();
 kykOne.players.P1.position = { x: 1, y: 1 };
 kykOne.players.P2.position = { x: 4, y: 1 };
-kykOne.objects = [{ id: 'kyk-box', name: 'Wooden Box', hp: 3, maxHp: 3, position: { x: 2, y: 1 } }];
+kykOne.objects = [{ id: 'kyk-box', name: 'Wooden Box', kind: 'wooden-box', hp: 2, maxHp: 2, position: { x: 2, y: 1 } }];
 const kykCard = kykOne.players.P1.hand.find((card) => card.cardId === 'kyk')!;
 const beginKyk = applyCommand(kykOne, { type: 'play-perk', playerId: 'P1', cardInstanceId: kykCard.instanceId, destination: 'direct' });
 assert.equal(beginKyk.ok, true);
@@ -3520,6 +3520,7 @@ if (beginKyk.ok) {
     if (resolveKyk.ok) {
       assert.equal(resolveKyk.state.players.P2.hp, 19);
       assert.deepEqual(resolveKyk.state.objects.find((object) => object.id === 'kyk-box')?.position, { x: 3, y: 1 });
+      assert.equal(resolveKyk.state.objects[0].hp, 1, 'Kyk damages the pushed Box on impact.');
     }
   }
 }
@@ -3529,7 +3530,7 @@ kykThree.players.P1.position = { x: 1, y: 1 };
 kykThree.players.P2.position = { x: 4, y: 1 };
 kykThree.players.P1.hand = [];
 kykThree.players.P1.spellEcho[2] = { instanceId: 'kyk-three', cardId: 'kyk' };
-kykThree.objects = [{ id: 'kyk-three-box', name: 'Wooden Box', hp: 3, maxHp: 3, position: { x: 2, y: 1 } }];
+kykThree.objects = [{ id: 'kyk-three-box', name: 'Wooden Box', kind: 'wooden-box', hp: 2, maxHp: 2, position: { x: 2, y: 1 } }];
 const beginKykThree = applyCommand(kykThree, { type: 'use-echo-perk', playerId: 'P1', position: 3 });
 assert.equal(beginKykThree.ok, true);
 if (beginKykThree.ok) {
@@ -4807,9 +4808,9 @@ if (forceObjectPlayerTarget.ok) {
   const forceObjectPlayerCollision = applyCommand(forceObjectPlayerTarget.state, { type: 'force-throw-direction', playerId: 'P1', to: { x: 4, y: 1 } });
   assert.equal(forceObjectPlayerCollision.ok, true);
   if (forceObjectPlayerCollision.ok) {
-    assert.equal(forceObjectPlayerCollision.state.objects.some((object) => object.id === 'force-player-projectile'), false, 'Force Throw instantly destroys an Object that collides with another Player.');
-    assert.equal(forceObjectPlayerCollision.state.players.P1.matchStats?.objectsDestroyed, 1, 'The Force Throw collision destruction counts for the caster\'s Object statistics.');
-    assert.equal(forceObjectPlayerCollision.state.objectPushAnimations.some((event) => event.objectId === 'force-player-projectile' && event.removeOnComplete), true, 'The destroyed thrown Object receives a removal animation.');
+    assert.equal(forceObjectPlayerCollision.state.objects.find((object) => object.id === 'force-player-projectile')?.hp, 1, 'The thrown Box survives its first collision with a Player.');
+    assert.equal(forceObjectPlayerCollision.state.players.P1.matchStats?.objectsDestroyed, 0, 'No destruction credit on the first impact.');
+    assert.equal(forceObjectPlayerCollision.state.objectPushAnimations.some((event) => event.objectId === 'force-player-projectile' && event.removeOnComplete), false);
   }
 }
 const forcePullState = createInitialState();
@@ -5662,6 +5663,7 @@ if (attackedObject.ok) {
     assert.equal((respawnRound.state as any).questPhases.objectRespawns.length, 1, 'Additional due Boxes remain queued for a later turn.');
     assert.equal((respawnRound.state as any).questPhases.objectRespawns[0].dueRound >= respawnRound.state.turn + 2 && (respawnRound.state as any).questPhases.objectRespawns[0].dueRound <= respawnRound.state.turn + 5, true, 'Only after the first Object respawns does the next queued Object receive its randomized 2-5 Round timer.');
     assert.equal(respawnRound.state.objectPushAnimations.some((event) => event.objectId === replacement?.id && event.parachute), true, 'Replacement Boxes spawn with a parachute descent event.');
+    assert.equal(replacement?.hp, 2, 'A respawned Box has both collision stages.');
   }
 }
 
@@ -5780,8 +5782,8 @@ if (firstObjectEffect.ok) {
   const secondObjectEffect = applyCommand(firstObjectEffect.state, { type: 'force-pull-target', playerId: 'P1', targetKind: 'object', targetId: 'twice-box' });
   assert.equal(secondObjectEffect.ok, true);
   if (secondObjectEffect.ok) {
-    assert.equal(secondObjectEffect.state.objects.some((object) => object.id === 'twice-box'), false, 'A second indirect Object effect destroys that Object even when The Elephant is not active.');
-    assert.equal((secondObjectEffect.state as any).questPhases.objectRespawns.length, 1, 'Indirect destruction outside The Elephant still schedules a replacement Box.');
+    assert.equal(secondObjectEffect.state.objects[0].hp, secondObjectEffect.state.objects[0].maxHp, 'Repeated pulls without a collision leave the Box intact.');
+    assert.equal((secondObjectEffect.state as any).questPhases.objectRespawns.length, 0);
   }
 }
 
@@ -7138,8 +7140,8 @@ trenchBlockedObjectState.players.P1.movementRemaining = 1;
 const trenchBlockedObjectSlide = applyGameCommand(trenchBlockedObjectState, { type: 'move', playerId: 'P1', to: { x: 3, y: 3 } });
 assert.equal(trenchBlockedObjectSlide.ok, true);
 if (trenchBlockedObjectSlide.ok) {
-  assert.equal(trenchBlockedObjectSlide.state.objects.some((object) => object.id === 'slide-box-blocked'), false, 'A Slide destroys an Object that cannot be pushed.');
-  assert.equal(trenchBlockedObjectSlide.state.objectPushAnimations.some((event) => event.objectId === 'slide-box-blocked' && event.destroy), true, 'Destroyed Objects emit the general destruction animation event.');
+  assert.equal(trenchBlockedObjectSlide.state.objects.find((object) => object.id === 'slide-box-blocked')?.hp, 1, 'A blocked Box survives its first Slide collision.');
+  assert.deepEqual(trenchBlockedObjectSlide.state.players.P1.position, { x: 3, y: 3 }, 'The slider stops before the surviving Box.');
 }
 
 const trenchEnemyState = createTrenchTestState(true, 'magician', 'dummy');
