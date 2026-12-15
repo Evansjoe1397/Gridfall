@@ -154,7 +154,7 @@
 @media (max-width: 500px) {
   .fighter-name-line { column-gap: 6px; }
   .fighter-damage { gap: 2px; white-space: normal; }
-  .fighter-damage span { font-size: 7px; }
+  .fighter-damage span { font-size: 9px; }
   .hud .fighter { padding-inline: 5px; gap: 3px 4px; }
 }
 @media (prefers-reduced-motion: reduce) {

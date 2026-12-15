@@ -2843,13 +2843,12 @@ function renderFighter(id: PlayerId, slot: number) {
   const manaMode = player.manaMode === 'consume' ? '<small>CONSUME</small>' : '';
   const mana = player.character === 'magician' ? `<div class="mana-storage" title="Classic Wizardry Mana: ${player.manaPoints}/3">${[1, 2, 3].map((point) => `<i class="${point <= player.manaPoints ? 'filled' : ''}"></i>`).join('')}${manaMode}</div>` : '';
   const pyro = player.character === 'fyrebanks' ? `<div class="mana-storage pyro-storage" title="Pyro Charges: ${player.pyroCharges ?? 0}/3" aria-label="Pyro Charges: ${player.pyroCharges ?? 0} of 3">${[1, 2, 3].map((charge) => `<i class="${charge <= (player.pyroCharges ?? 0) ? 'filled' : ''}"></i>`).join('')}<small>PYRO CHARGES</small></div>` : '';
-  const title = player.character === 'magician' ? ' · THE MAGICIAN' : player.character === 'fyrebanks' ? ' · FIRE MAGE' : '';
   const abilityIcon = playerAbilityIcon(player);
   const statusIcons = playerStatusIcons(player);
   const totalDamage = player.matchStats?.totalDamage ?? 0;
   const removedCount = Object.values(gameState.players).some((candidate) => candidate.character === 'kazka')
     ? `<small class="fighter-removed-count" title="Negative Status Cards in Removed Deck · ${Math.max(0, (player.removedDeck?.length ?? 0) - (player.weaverRemovedAtLastChoice ?? 0))} since the last Choice Event">REMOVE ${player.removedDeck?.length ?? 0}</small>` : '';
-  element.innerHTML = `<div class="fighter-identity"><span>PLAYER 0${id.slice(1)}${title}</span>
+  element.innerHTML = `<div class="fighter-identity">
     <div class="fighter-name-line"><strong>${escapeHtml(player.name)}</strong><div class="hp-copy"><b>${player.hp}</b> / ${player.maxHp} HP</div></div>
     ${removedCount}</div>
     <div class="fighter-damage" aria-label="${escapeHtml(player.name)} total damage dealt: ${totalDamage}"><span>TOTAL DAMAGE</span><b>${totalDamage}</b></div>
