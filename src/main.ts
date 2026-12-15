@@ -64,7 +64,6 @@ import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
 import { pyrodashDirectionAt } from '../shared/game.ts';
-import { buildCombatSummaryCsv, combatSummaryFilename, type CombatSummaryExport } from './combat-summary-csv.ts';
 import { elapsedSummaryDuration, formatSummaryDuration } from './summary-duration.ts';
 import { gameIcon, type GameIconName } from './game-icons.ts';
 import { HOTKEY_BOT_RESTRICTION, HOTKEY_LOADING_RESTRICTION, HOTKEY_SECTIONS } from './hotkeys.ts';
@@ -2376,9 +2375,8 @@ function renderMatchResults() {
   const replaySaved = Boolean(replay && replayLibrary.isSaved(replay.id));
   const replayControls = replay ? `<button type="button" id="playMatchReplay" ${replayRequestBusy ? 'disabled' : ''}>Play Replay</button>
     <button type="button" id="saveMatchReplay" ${replayRequestBusy || replaySaved ? 'disabled' : ''}>${replaySaved ? 'Replay Saved' : 'Save Replay'}</button>` : '';
-  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}<button type="button" id="downloadCombatSummary">Download CSV summary</button>${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
+  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
   modal.classList.remove('hidden');
-  byId('downloadCombatSummary').addEventListener('click', downloadCombatSummary);
   modal.querySelector('#playMatchReplay')?.addEventListener('click', () => void useCompletedReplay(false));
   modal.querySelector('#saveMatchReplay')?.addEventListener('click', () => void useCompletedReplay(true));
   const restartButton = modal.querySelector<HTMLButtonElement>('#restartHotseatMatch');
@@ -2434,55 +2432,6 @@ async function useCompletedReplay(save: boolean) {
   } finally {
     replayRequestBusy = false;
     updateMatchReplayButtons();
-  }
-}
-
-async function downloadCombatSummary() {
-  if (gameState.phase !== 'finished') return;
-  const button = byId('downloadCombatSummary') as HTMLButtonElement;
-  button.disabled = true;
-  button.textContent = 'Preparing CSV summary…';
-  const summary: CombatSummaryExport = {
-    winner: gameState.winner ? gameState.players[gameState.winner].name : null,
-    turnsPlayed: gameState.turn,
-    rows: (Object.keys(gameState.players) as PlayerId[]).map((playerId) => {
-      const player = gameState.players[playerId];
-      const stats = player.matchStats ?? { squaresMoved: 0, attackDamage: 0, perkDamage: 0, defensiveRetaliationDamage: 0, totalDamage: 0, hitPointsHealed: 0, combatDamageBlocked: 0, objectsDestroyed: 0 };
-      return {
-        player: playerId,
-        character: player.name,
-        result: playerId === gameState.winner ? 'Winner' : player.hp <= 0 ? 'Defeated' : 'Finished',
-        finalHp: player.hp,
-        maxHp: player.maxHp,
-        squaresMoved: stats.squaresMoved,
-        attackDamage: stats.attackDamage,
-        perkDamage: stats.perkDamage,
-        retaliationDamage: stats.defensiveRetaliationDamage ?? 0,
-        totalDamage: stats.attackDamage + stats.perkDamage + (stats.defensiveRetaliationDamage ?? 0),
-        objectsDestroyed: stats.objectsDestroyed ?? 0,
-        hpHealed: stats.hitPointsHealed,
-        combatDamageBlocked: stats.combatDamageBlocked,
-      };
-    }),
-  };
-  try {
-    const csv = buildCombatSummaryCsv(summary);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = combatSummaryFilename();
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    button.textContent = 'CSV summary downloaded';
-  } catch (error) {
-    reportDiagnosticError('Could not export the combat summary.', error);
-    button.textContent = 'CSV export failed — retry';
-  } finally {
-    button.disabled = false;
-    setTimeout(() => { if (button.isConnected) button.textContent = 'Download CSV summary'; }, 2_500);
   }
 }
 
@@ -5911,7 +5860,7 @@ renderer.setAnimationLoop((time) => {
       updateSpectreShadowFootMist(group, !defeated && shadow?.casterId === id && movementAnimations.has(id), deltaSeconds);
     }
     const movement = movementAnimations.get(id);
-    if (defeated && !movement?.slideTimeline) {
+    if (defeated && !movement?.slideTimeline && !movement?.pyrodash) {
       movementAnimations.delete(id);
       if (group.userData.character === 'magician') updateWizardAnimation(group, false, deltaSeconds);
       if (group.userData.character === 'orkk') updateOrkkAnimation(group, id, false, deltaSeconds);
@@ -7015,7 +6964,6 @@ function releaseCompletedEffectDamageVisuals() {
 
 function updateSpellProjectiles(time: number) {
   if (burningTransitionsPending) syncSpellProjectiles();
-  let completedAttackEffectThisFrame = false;
   let lightningDestructionReady = false;
   for (let index = fireboltAnimations.length - 1; index >= 0; index--) {
     const { animationId, visual, followTargetId } = fireboltAnimations[index];
@@ -7033,7 +6981,6 @@ function updateSpellProjectiles(time: number) {
     if (complete) {
       visual.stop();
       completedAttackEffectAnimations.add(animationId);
-      completedAttackEffectThisFrame = true;
       fireboltAnimations.splice(index, 1);
     }
   }
@@ -7086,7 +7033,6 @@ function updateSpellProjectiles(time: number) {
       });
       spellProjectileAnimations.splice(index, 1);
       completedAttackEffectAnimations.add(animation.animationId);
-      completedAttackEffectThisFrame = true;
     }
   }
   for (let index = moonwaveAnimations.length - 1; index >= 0; index--) {
@@ -7122,7 +7068,6 @@ function updateSpellProjectiles(time: number) {
       disposeMoonlightWave(animation.mesh);
       moonwaveAnimations.splice(index, 1);
       completedAttackEffectAnimations.add(animation.animationId);
-      completedAttackEffectThisFrame = true;
     }
   }
   for (let index = repentFireAnimations.length - 1; index >= 0; index--) {
@@ -7131,7 +7076,6 @@ function updateSpellProjectiles(time: number) {
       fire.dispose();
       repentFireAnimations.splice(index, 1);
       completedAttackEffectAnimations.add(animationId);
-      completedAttackEffectThisFrame = true;
     }
   }
   for (let index = holyFireAnimations.length - 1; index >= 0; index--) {
@@ -7160,10 +7104,9 @@ function updateSpellProjectiles(time: number) {
       });
       holyFireAnimations.splice(index, 1);
       completedAttackEffectAnimations.add(animation.animationId);
-      completedAttackEffectThisFrame = true;
     }
   }
-  if (lightningDestructionReady || (completedAttackEffectThisFrame && gameState.objectPushAnimations.some((event) => event.arcaneBarrier))) syncBoard();
+  if (lightningDestructionReady) syncBoard();
   // Run every frame: late packets can arrive long after the completion frame.
   releaseCompletedEffectDamageVisuals();
 }
@@ -7174,6 +7117,7 @@ function characterMovementElapsed(animation: CharacterMovementAnimation, time: n
 }
 
 function updateCharacterMovement(time: number) {
+  let releaseArcaneBarrier = false;
   dashWindTrails.update(time);
   portalTeleports.forEach((portal, id) => {
     if (movementAnimations.get(id) !== portal.movement || dummyGroups.get(id) !== portal.character) {
@@ -7308,6 +7252,10 @@ function updateCharacterMovement(time: number) {
     if (progress >= 1) {
       group.position.copy(animation.to);
       body.rotation.z = 0;
+      if (animation.pyrodash && gameState.objectPushAnimations.some(event =>
+        !processedObjectPushAnimations.has(event.id) && event.arcaneBarrier?.afterPyrodash?.animationId === animation.animationId)) {
+        releaseArcaneBarrier = true;
+      }
       if (!sliding && (fyrebanksWalk || ((animation.danceThrough || animation.flip) && group.userData.obiWanAnimation))) animation.completed = true;
       else {
         movementAnimations.delete(playerId);
@@ -7315,6 +7263,7 @@ function updateCharacterMovement(time: number) {
       }
     }
   });
+  if (releaseArcaneBarrier) syncBoard();
 }
 
 function isCharacterSliding(animation: CharacterMovementAnimation | undefined, time = performance.now()) {
@@ -8754,7 +8703,6 @@ function startJohnBlessingAnimation(state: JohnAnimationState, presentation: Ble
 function releaseBlessingPresentation(presentation: BlessingPresentation) {
   if (presentation.released) return;
   presentation.released = true;
-  completedAttackEffectAnimations.add(presentation.id);
   spawnEffectMessage(presentation.playerId, cardDefinition({ instanceId: presentation.cardInstanceId, cardId: presentation.cardId }).name, 'blessing');
   if (presentation.cardId === 'blessing-swiftness') {
     spawnStatEffectVisual(presentation.playerId, 1, 'MOV');
@@ -8767,7 +8715,6 @@ function releaseBlessingPresentation(presentation: BlessingPresentation) {
   if (group && player) updateStoicShellAura(group, displayedStoicShell(presentation.playerId, player.stoicShell));
   if (isReplayViewer) updateCharacterHealthBars(true);
   else renderUI();
-  if (gameState.objectPushAnimations.some((event) => event.arcaneBarrier?.waitForAttackEffectIds?.includes(presentation.id))) syncBoard();
 }
 
 function finishBlessingPresentation(presentation: BlessingPresentation, state?: JohnAnimationState) {
@@ -12312,18 +12259,23 @@ function playPendingThorns(): boolean {
 }
 
 function arcaneBarrierWaiting(event: GameState['objectPushAnimations'][number]): boolean {
-  return Boolean(event.arcaneBarrier && (
-    gameState.combatReveal
-    || combatAnimationImpactPending()
-    || event.arcaneBarrier.waitForAttackEffectIds?.some((id) => !completedAttackEffectAnimations.has(id))
-  ));
+  const barrier = event.arcaneBarrier;
+  if (!barrier) return false;
+  if (combatImpactUiDeferred()) return true;
+  const dash = barrier.afterPyrodash;
+  const id = barrier.targetPlayerId;
+  if (!dash || !id) return false;
+  const movement = movementAnimations.get(id);
+  return Boolean(movement?.animationId === dash.animationId && !movement?.completed)
+    || lastVisualCells.get(id) === cellLabel(dash.from) && dummyGroups.get(id)?.userData.lastPyrodashAnimationId !== dash.animationId;
 }
 
 function syncBoard() {
   targetHighlightsDirty = true;
   syncPocketLensCasts();
   syncBlessingPresentationEvents();
-  const waitingBarrier = gameState.objectPushAnimations.find((event) => event.arcaneBarrier && arcaneBarrierWaiting(event));
+  const waitingBarriers = gameState.objectPushAnimations.filter((event) =>
+    event.arcaneBarrier && !processedObjectPushAnimations.has(event.id) && arcaneBarrierWaiting(event));
   const arenaId = visualArena().id;
   if (lightingArenaId !== arenaId) {
     lightingArenaId = arenaId;
@@ -12353,7 +12305,10 @@ function syncBoard() {
     // deleted every character and left the board unplayable.
     group.visible = !entombed;
     if (!group) return;
-    const cell = gameState.players[id].position;
+    const waitingBarrier = waitingBarriers.find(event => event.arcaneBarrier?.targetPlayerId === id);
+    const precedingDash = waitingBarrier?.arcaneBarrier?.afterPyrodash;
+    const showPrecedingDash = precedingDash && !combatImpactUiDeferred();
+    const cell = showPrecedingDash && waitingBarrier ? waitingBarrier.from : gameState.players[id].position;
     const target = worldPosition(cell);
     const defeated = gameState.players[id].hp <= 0;
     const hasRiggedDeathPose = (character === 'wreckna' && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
@@ -12369,7 +12324,7 @@ function syncBoard() {
     if (gameState.players[id].spectreOnBoxId) target.y += 1.4;
     const targetKey = cellLabel(cell);
     const previousKey = lastVisualCells.get(id);
-    const recordedMovement = gameState.players[id].visualMovement;
+    const recordedMovement = showPrecedingDash ? precedingDash : gameState.players[id].visualMovement;
     const slideAnimationId = recordedMovement?.slideSections?.length ? recordedMovement.animationId : undefined;
     const newSlide = recordedMovement && slideAnimationId && slideAnimationId !== group.userData.lastSlideAnimationId
       && cellLabel(recordedMovement.from) === previousKey;
@@ -12378,16 +12333,14 @@ function syncBoard() {
       && recordedMovement?.sourceCardId === 'knee-blast'
       && combatImpactUiDeferred();
     const deferMovementUntilBarrier = previousKey !== undefined
-      && previousKey !== targetKey
-      && waitingBarrier?.arcaneBarrier?.targetPlayerId === id
-      && !waitingBarrier.collided;
+      && Boolean(waitingBarrier && !showPrecedingDash && (precedingDash || previousKey !== targetKey && !waitingBarrier.collided));
     const fastLightbringerSwap = previousKey !== undefined
       && previousKey !== targetKey
       && gameState.players[id].visualMovement?.kind === 'lightbringer-swap';
     if (deferMovementUntilCombatImpact || deferMovementUntilBarrier) {
       // Knee Blast changes the authoritative Square during combat resolution,
       // but its visible push must begin on Da Orkk's authored hit frame.
-      // Arcane Barrier likewise waits for the attack's after-combat visuals.
+      // Arcane Barrier uses the same impact timing for its pulse and push.
     } else if (character === 'wreckna' && !entombed && !wasVisible) {
       group.position.copy(target);
       movementAnimations.delete(id);
@@ -12426,7 +12379,7 @@ function syncBoard() {
         if (slideAnimationId) group.userData.lastSlideAnimationId = slideAnimationId;
         const pocketLensRecoil = recordedPathMatches && recordedMovement.sourceCardId === 'pocket-lens'
           && Boolean(recordedMovement.triggerAnimationId);
-        const forced = gameState.players[id].visualMovementCause === 'enemy-ability' || pocketLensRecoil;
+        const forced = !showPrecedingDash && (gameState.players[id].visualMovementCause === 'enemy-ability' || pocketLensRecoil);
         // Capture the gait from the recorded move: Dash may already have ended the turn.
         const fastRun = !forced && Boolean(recordedPathMatches && recordedMovement?.fastRun);
         const replicatePull = recordedMovement?.kind === 'replicate-pull';
@@ -12510,7 +12463,7 @@ function syncBoard() {
             portalTeleports.set(id, { movement: movementAnimations.get(id)!, visual: new PortalTeleport(group, from, target.clone(), scene), character: group });
           }
         }
-        delete gameState.players[id].visualMovementCause;
+        if (!showPrecedingDash) delete gameState.players[id].visualMovementCause;
       }
     } else if (!movementAnimations.has(id) && Math.abs(group.position.y - target.y) > 0.001) {
       movementAnimations.set(id, { from: group.position.clone(), to: target.clone(), startedAt: performance.now(), duration: 280, verticalOnly: true });
@@ -12624,14 +12577,13 @@ function syncBoard() {
     const previousKey = lastObjectVisualCells.get(object.id);
     const deferObjectUntilBarrier = previousKey !== undefined
       && previousKey !== targetKey
-      && waitingBarrier?.arcaneBarrier?.targetObjectId === object.id
-      && !waitingBarrier.collided;
+      && waitingBarriers.some(event => event.arcaneBarrier?.targetObjectId === object.id && !event.collided);
     if (!previousKey) {
       if (object.kind === 'orkk-shield') settleOrkkShieldAtRest(group, object.ownerId, target);
       else group.position.copy(target);
     }
     else if (deferObjectUntilBarrier) {
-      // Keep an attacking replica in the AoE until the attack visual finishes.
+      // Keep the attacking replica in place until the combat hit.
     }
     else if (previousKey !== targetKey) {
       const from = group.position.clone(); from.y = target.y;
@@ -12661,13 +12613,13 @@ function syncBoard() {
     const shieldBashRecall = event.id.includes('-shield-bash-') && Boolean(event.removeOnComplete && event.equipPlayerId);
     if (shieldBashRecall && gameState.combatReveal) return;
     if (event.arcaneBarrier) {
-      // Attack effects resolve first. Release the ward alongside the push.
+      // Release the ward alongside the push at combat impact.
       if (arcaneBarrierWaiting(event)) return;
       processedObjectPushAnimations.add(event.id);
       spawnArcaneBarrier(scene, worldPosition(event.arcaneBarrier.defenderPosition), worldPosition(event.from), worldPosition(event.to), event.collided);
       return;
     }
-    if (waitingBarrier?.arcaneBarrier?.targetObjectId === event.objectId && event.id.includes('-arcane-barrier-')) return;
+    if (event.id.includes('-arcane-barrier-') && waitingBarriers.some(barrier => barrier.arcaneBarrier?.targetObjectId === event.objectId)) return;
     if (event.callout) {
       processedObjectPushAnimations.add(event.id);
       spawnCharacterCalloutBubble(event.callout.playerId, event.callout.text);

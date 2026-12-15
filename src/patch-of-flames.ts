@@ -36,15 +36,18 @@ export class PatchOfFlamesVisuals {
         if (part < .5) {
           center = modelViewMatrix * vec4(origin + vec3(position.x * 1.75, .012, -position.y * 1.75) * mix(.35, 1., growth), 1.);
         } else {
-          float angle = seed + part * 1.0472;
+          float angle = seed + part * 1.0472 + .19 * sin(phase * 2.7);
           float ring = step(1.5, part);
-          origin.xz += ring * vec2(cos(angle), sin(angle)) * (.52 + .07 * sin(phase));
+          origin.xz += ring * vec2(cos(angle), sin(angle)) * (.47 + .09 * sin(phase));
           center = modelViewMatrix * vec4(origin + vec3(0., .035, 0.), 1.);
-          float height = .79 - .20 * ring + .10 * sin(time * 3.4 + phase);
+          float variation = sin(phase * 4.3);
+          float flicker = sin(time * (5. + variation) + phase) + .5 * sin(time * 9.7 - phase);
+          float height = .94 - .20 * ring + .11 * variation + .09 * flicker;
           // Reuse the center and two opposite tongues for the smoke.
           float plume = (part == 1. || part == 2. || part == 5.) ? max(0., smokeAge) : 0.;
           height *= mix(.18, 1., heat) + .25 * ignition;
-          center.xy += vec2(position.x * (.69 + plume * .95), uv.y * (height + plume * 1.38));
+          float width = mix(.69, .79 - .08 * variation, heat);
+          center.xy += vec2(position.x * (width + plume * .95), uv.y * (height + plume * 1.38));
           center.xy += plume * vec2(.24 * sin(phase + plume * 3.), .56 + .12 * sin(phase));
         }
         gl_Position = projectionMatrix * center;
@@ -58,30 +61,50 @@ export class PatchOfFlamesVisuals {
       varying float heat;
       varying float ignition;
       varying float smokeAge;
+      float hashCell(vec2 cell) {
+        vec3 h = fract(cell.xyx * vec3(.1031, .1030, .0973));
+        h += dot(h, h.yzx + 33.33);
+        return fract((h.x + h.y) * h.z);
+      }
+      float noiseAt(vec2 point) {
+        vec2 cell = floor(point);
+        vec2 f = fract(point);
+        f = f * f * (3. - 2. * f);
+        return mix(
+          mix(hashCell(cell), hashCell(cell + vec2(1., 0.)), f.x),
+          mix(hashCell(cell + vec2(0., 1.)), hashCell(cell + vec2(1.)), f.x), f.y);
+      }
       void main() {
         vec2 p = vUv * 2. - 1.;
         vec3 color;
         float alpha;
         if (part < .5) {
           float radius = dot(p, p);
-          float seams = sin(p.x * 17. + phase + 2.4 * sin(p.y * 8.))
-                      + sin(p.y * 14. - p.x * 6. - phase);
-          float coals = smoothstep(.85, 1.65, seams + .22 * sin(time * 2. + p.x * 5.));
-          color = mix(vec3(.64, .055, .004), vec3(1., .32, .025), coals);
-          alpha = (1. - smoothstep(.15, .95, radius)) * (.36 + .58 * coals);
+          vec2 bed = p * 5. + phase;
+          float glow = noiseAt(bed * .52 + .35 * vec2(sin(time * 2.), cos(time * 2.7)));
+          float coals = smoothstep(.52, .94, noiseAt(bed * 2.) + .42 * (glow - .5));
+          color = mix(vec3(.58, .032, .002), vec3(1., .34, .018), coals);
+          alpha = (1. - smoothstep(.16, 1., radius)) * (.32 + .3 * glow + .35 * coals);
         } else {
           float y = vUv.y;
-          float wave = sin(phase + y * 8. - time * 4.);
-          float bend = y * (.37 * wave + .19 * sin(phase - y * 13. + time * 5.3));
-          float width = (.20 + .56 * smoothstep(0., .19, y)) * (1. - y);
-          float edge = width - abs(p.x - bend);
-          float body = smoothstep(-.07, .08, edge);
-          float core = smoothstep(.02, .38, edge - y * .21);
-          color = mix(vec3(1., .085, .006), vec3(1., .72, .16), core);
-          alpha = body * smoothstep(0., .09, y) * (1. - smoothstep(.78, .97, y));
+          // Carry irregular pockets of heat upwards, breaking up the tips more than the roots.
+          float wave = sin(phase + y * 6. - time * 4.7);
+          float x = p.x - y * (.28 * wave + .15 * sin(phase + time * 2.3));
+          vec2 flow = vec2(x * 2.2, y * 2.7 - time * 2.1) + phase;
+          float turbulence = noiseAt(flow) - .5;
+          float detail = noiseAt(flow * 2.15 + vec2(turbulence, -time * .65)) - .5;
+          float fuel = .78 - length(vec2(x * 1.12, y - .06))
+                     + (.32 + .65 * y) * turbulence + .23 * detail;
+          float body = smoothstep(-.09, .24, fuel);
+          float core = smoothstep(.21, .71, fuel - .24 * y);
+          color = mix(vec3(1., .055, .002), vec3(1., .35, .012), smoothstep(.02, .39, fuel));
+          color = mix(color, vec3(1., .87, .36), core);
+          alpha = (.82 * body + .16 * smoothstep(-.32, .18, fuel))
+                * smoothstep(0., .12, y) * (1. - smoothstep(.65, .98, y))
+                * (1. - smoothstep(.77, 1., abs(p.x)));
           // A cinder lifts away from each tongue and fades before looping.
           float lift = fract(time * .57 + phase);
-          vec2 offset = (vUv - vec2(.5 + .18 * wave, .44 + .51 * lift)) * vec2(28., 24.);
+          vec2 offset = (vUv - vec2(.5 + .22 * sin(phase + lift * 4.), .48 + .47 * lift)) * vec2(36., 21.);
           float spark = (1. - smoothstep(.25, 1., dot(offset, offset))) * lift * (1. - lift) * 3.;
           alpha = max(alpha, spark);
           color += vec3(0., .48, .09) * spark;

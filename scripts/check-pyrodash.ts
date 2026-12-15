@@ -45,6 +45,35 @@ function route(from: string, toward: string, fp = 3, state = setup()): GameState
   return step(state, { type: 'pyrodash-direction', playerId: 'P1', dx: direction.x, dy: direction.y });
 }
 const labels = (state: GameState) => state.players.P1.visualMovement?.path.map((at) => String.fromCharCode(64 + at.x) + (at.y + 1));
+for (const stack of [false, true]) {
+  const encounter = setup(stack);
+  encounter.players.P1.position = cell('F1');
+  encounter.players.P1.hand.pop();
+  encounter.players.P2.position = cell('D1');
+  encounter.elevations.D1 = 1;
+  const revealed = fight(encounter, 'arcane-barrier');
+  assert.equal(revealed.objectPushAnimations.some(event => event.arcaneBarrier), false);
+  const resolved = acknowledge(revealed);
+  const pulse = resolved.objectPushAnimations.find(event => event.arcaneBarrier);
+  assert.deepEqual(pulse?.from, cell('E1'), 'Arcane Barrier checks adjacency after Pyrodash lands.');
+  assert.deepEqual(pulse?.arcaneBarrier?.afterPyrodash?.path, [cell('E1')]);
+  assert.deepEqual(resolved.players.P1.position, cell('F1'), 'The Barrier pushes Fyrebanks back to the starting Square.');
+  assert.deepEqual(resolved.players.P1.visualMovement?.path, [cell('F1')]);
+  assert.equal(resolved.pendingArcaneBarrier, undefined);
+
+  const diagonal = setup(stack);
+  diagonal.players.P1.hand.pop();
+  diagonal.players.P2.position = cell('D3');
+  diagonal.elevations.D3 = 1;
+  const choosing = acknowledge(fight(diagonal, 'arcane-barrier'));
+  assert.equal(choosing.phase, 'choosing-pyrodash-direction');
+  assert.equal(choosing.objectPushAnimations.some(event => event.arcaneBarrier), false);
+  const landing = step(choosing, { type: 'pyrodash-direction', playerId: 'P1', dx: 1, dy: 1 });
+  assert.deepEqual(landing.objectPushAnimations.find(event => event.arcaneBarrier)?.from, cell('C3'));
+  assert.deepEqual(landing.players.P1.position, cell('B3'));
+  assert.equal(landing.pendingArcaneBarrier, undefined);
+}
+
 assert.equal(cardDefinition({ instanceId: '', cardId: 'pyrodash' }).value, 1);
 assert.equal(cardDefinition({ instanceId: '', cardId: 'pyrodash' }).effectText, 'After combat: Dash towards the target in a straight line for FP+X Squares, where X is the Burning Cards you Discard. Discarding Burning Cards does not deal Damage during Pyrodash. Reflect from Objects, higher ground and board edges. Passing through an enemy is free: apply Burning, or deal 1 Damage if already Burning.');
 for (const fp of [0, 1, 2, 3]) {

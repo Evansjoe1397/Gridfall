@@ -101,6 +101,8 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   /** Value in this character's economy, never knowledge of an enemy's hidden Cards. */
   function cardWorth(card: CardInstance): number {
     if (negative.has(card.cardId)) return -2.5;
+    // A one-use teleport is worth holding for a new attack lane or escape.
+    if (card.cardId === 'portal') return 8;
     const definition = cardDefinition(card);
     const priorities: Partial<Record<CardTypeId, number>> = {
       'carian-stance': 5, 'windwalker-stance': 4.5, 'kamelot-stance': 4, 'spellsinger-stance': 5,
@@ -812,7 +814,12 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     // Value outgoing damage more while Logan can afford to sustain pressure.
     rivalHitPointWeight = profile.character === 'magician' && state.activePlayerId === playerId && player.hp > 6
       && player.hand.some(card => cardDefinition(card).kind === 'defend') ? 12 : 8;
-    pressingTurn = Boolean(profile.pressReadyHand && ['active', 'dashing', 'choosing-dash-discard'].includes(state.phase) && readyHand(state, playerId));
+    // Keep the same posture for a spent turn and its Portal landing forecast.
+    // An attack lane is speculative once the last Attack Action is gone.
+    const spentPortalTurn = player.actionsRemaining === 0 && !player.spellsingerExtraAttacks
+      && player.hand.some(card => card.cardId === 'portal');
+    pressingTurn = Boolean(profile.pressReadyHand && !spentPortalTurn
+      && ['active', 'dashing', 'choosing-dash-discard'].includes(state.phase) && readyHand(state, playerId));
     let evaluated = 0;
     const choices = candidates(state, playerId).flatMap((cmd) => {
       evaluated++;

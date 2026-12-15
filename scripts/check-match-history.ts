@@ -10,7 +10,6 @@ import { HistoryOutbox } from '../server/history-outbox.ts';
 import { finishedMatchRecord } from '../server/match-record.ts';
 import { createMultiplayerState, createBestOfThreeState, applyCommand, type GameState } from '../shared/game.ts';
 import { aggregateHistory, MatchRecordSchema, type StoredMatchRecord } from '../shared/match-history.ts';
-import { buildCombatSummaryCsv } from '../src/combat-summary-csv.ts';
 import { parseCsv, readHistoryFile, recordsFromRows } from '../src/history-import.ts';
 
 const context = { sessionId: 'session-a', hostId: 'host-a', commit: 'a'.repeat(40), dirty: true, arena: 'nagrand', mode: 'duel' as const };
@@ -46,10 +45,16 @@ assert.equal(finishedMatchRecord(tournament, context), null, 'Starting the next 
 tournament.series!.hotseat = true; tournament.phase = 'finished';
 assert.equal(finishedMatchRecord(tournament, context), null, 'Hotseat must not be saved');
 
-const csv = buildCombatSummaryCsv({ winner: 'Shinobi', turnsPlayed: 5, rows: [
-  { player: 'P1', character: 'Shinobi', result: 'Winner', finalHp: 5, maxHp: 10, squaresMoved: 12, attackDamage: 8, perkDamage: 2, retaliationDamage: 1, totalDamage: 11, objectsDestroyed: 1, hpHealed: 2, combatDamageBlocked: 4 },
-  { player: 'P2', character: 'Long Hat Logan', result: 'Defeated', finalHp: 0, maxHp: 10, squaresMoved: 9, attackDamage: 3, perkDamage: 1, retaliationDamage: 0, totalDamage: 4, objectsDestroyed: 0, hpHealed: 0, combatDamageBlocked: 3 },
-] });
+const csv = [
+  '\uFEFF"Gridfall Combat Summary"',
+  '"Winner","Shinobi"',
+  '"Turns Played","5"',
+  '',
+  '"Player","Character","Result","Final HP","Max HP","Squares Moved","Attack Damage","Perk Damage","Retaliation Damage","Total Damage","Objects Destroyed","HP Healed","Combat Damage Blocked"',
+  '"P1","Shinobi","Winner","5","10","12","8","2","1","11","1","2","4"',
+  '"P2","Long Hat Logan","Defeated","0","10","9","3","1","0","4","0","0","3"',
+  '',
+].join('\r\n');
 const imported = (await recordsFromRows(parseCsv(csv), 'old.csv'))[0];
 assert.equal(imported.endedAt, null); assert.equal(imported.startedAt, null); assert.equal(imported.commit, null);
 assert.equal(imported.mode, null); assert.equal(imported.participants[1].character, 'magician');

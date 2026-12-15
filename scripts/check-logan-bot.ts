@@ -93,6 +93,27 @@ assert.equal(forcedStatusCount(afterGuard.players.P2, 'pinned'), 3, 'Pipe 523–
 assert.ok(afterGuard.players.P2.hand.some(entry => entry.cardId === 'arcane-bolt'));
 assert.equal(afterGuard.players.P2.removedDeck?.[0]?.instanceId, 'pinned');
 
+// Pipe replay, client events 939–951. Logan has already spent his Action and MOV.
+const portalTurn = createPipeTestState(false, 'fyrebanks', 'magician');
+Object.assign(portalTurn, { phase: 'active', activePlayerId: 'P2', turn: 6 });
+Object.assign(portalTurn.players.P1, { hp: 11, position: { x: 8, y: 0 },
+  hand: [card('counterflame'), card('headache')], deck: [], discard: [card('pyrodash'), card('arch-beam')] });
+Object.assign(portalTurn.players.P2, { hp: 9, position: { x: 5, y: 0 }, freeMoveUsed: true, perkUsed: true,
+  actionsRemaining: 0, movementRemaining: 0, manaPoints: 0, manaMode: 'consume',
+  hand: [card('portal'), card('magic-hand'), card('arcane-barrier'), card('snowball-effect'), card('grimoire-cleanse')],
+  deck: [card('mana-blast'), card('mana-shield'), card('shizzle')], spellEcho: [card('preparation'), null, null] });
+const portalGuard = step(portalTurn, choose(portalTurn, 'guard'));
+const savedPortal = step(portalGuard, choose(portalGuard, 'discard-card'));
+assert.ok(savedPortal.players.P2.hand.some(entry => entry.cardId === 'portal'), 'Keep the one-use teleport through Guard.');
+
+const portalAttack = setup('portal', 'arcane-bolt');
+Object.assign(portalAttack.players.P1, { hp: 1, position: { x: 7, y: 3 } });
+Object.assign(portalAttack.players.P2, { actionsRemaining: 1, movementRemaining: 0, perkUsed: true });
+const portalTarget = step(portalAttack, choose(portalAttack, 'play-free-action'));
+const firingSquare = step(portalTarget, choose(portalTarget, 'portal-teleport'));
+const closingBolt = choose(firingSquare, 'attack');
+assert.ok(closingBolt.type === 'attack' && closingBolt.targetId === 'P1', 'Spend Portal when it opens an immediate winning attack.');
+
 const mixedPins = pinnedTurn(2, 1);
 mixedPins.players.P2.hand.push(card('arcane-bolt'), card('mana-shield'), card('mana-blast'));
 mixedPins.players.P2.discard = [{ ...card('pinned'), instanceId: 'recycled' }];

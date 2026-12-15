@@ -166,7 +166,6 @@
     "check:merylin-bot-ui": "tsx scripts/check-merylin-bot-ui.ts",
     "check:merylin-bot-worker": "tsx scripts/check-merylin-bot-worker.ts",
     "check:best-of-three": "tsx scripts/check-best-of-three.ts",
-    "check:combat-summary-export": "tsx scripts/check-combat-summary-export.ts",
     "check:exhaust": "tsx scripts/check-exhaust.ts",
     "check:shadow-barter": "tsx scripts/check-shadow-barter.ts",
     "check:wreckna-tomb-icon": "tsx scripts/check-wreckna-tomb-icon.ts",

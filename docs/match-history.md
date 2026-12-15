@@ -26,7 +26,7 @@ New columns that could be useful later include attack/defense card counts, indiv
 
 ## Legacy import
 
-Open the game through localhost, then Statistics → Import accepts current Gridfall CSV exports and XLSX files with the same exported rows on individual worksheets. ExcelJS loads on demand only for XLSX. Select files, preview, then import. The game server reads `GRIDFALL_STATS_IMPORT_KEY` from `.env` and forwards the request; the browser never receives the key.
+Open the game through localhost, then Statistics → Import accepts previously exported Gridfall CSV files and XLSX files with the same rows on individual worksheets. ExcelJS loads on demand only for XLSX. Select files, preview, then import. The game server reads `GRIDFALL_STATS_IMPORT_KEY` from `.env` and forwards the request; the browser never receives the key.
 
 Imported records have `source=import`, file/sheet provenance, and **null start/end dates, duration, commit, arena, and series information**. Known character names map to stable IDs. Three participants imply FFA; two-player legacy mode remains unknown because a CSV cannot distinguish a duel from a series battle. Present metrics and rounds are preserved; absent fields are not fabricated. Additional numeric CSV columns remain available in match details as `legacy.*` metrics.
 

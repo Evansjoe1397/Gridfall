@@ -25,8 +25,10 @@ function render(state: GameState): string {
   };
   runInNewContext(`${javascript}\nrenderMatchResults();`, {
     gameState: state, matchEndPresentation: { phase: 'ready' }, mode: 'hotseat', localSeat: 'P1',
-    byId: (id: string) => id === 'matchResultsModal' ? modal : { addEventListener() {} },
-    ensureMatchEndPresentation() {}, resetMatchEndPresentation() {}, downloadCombatSummary() {}, dispatch() {},
+    byId: () => modal,
+    ensureMatchEndPresentation() {}, resetMatchEndPresentation() {}, dispatch() {},
+    restartHotseat: null, currentReplaySummary: () => ({ id: 'replay' }),
+    replayLibrary: { isSaved: () => false }, replayRequestBusy: false,
     playerUiColor: () => '#fff', escapeHtml: (value: string) => value,
     elapsedSummaryDuration, formatSummaryDuration,
   });
@@ -43,6 +45,9 @@ const html = render(single);
 assert.ok(html.includes('wins'));
 assert.ok(html.includes('Match duration: <strong>1m 5s</strong>'));
 assert.ok(html.includes('Review battlefield'));
+assert.ok(html.includes('Play Replay'));
+assert.ok(html.includes('Save Replay'));
+assert.doesNotMatch(html, /downloadCombatSummary|Download CSV summary/i);
 assert.ok(!html.includes('data-series-ready'));
 single.winner = null;
 assert.ok(render(single).includes('Match results'));

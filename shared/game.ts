@@ -449,7 +449,7 @@ export type PendingAttack = { shinobiProtection?: { prevented: boolean; rewarded
 type PendingAttackWithCalmness = PendingAttack & { calmnessNegatesDamage?: boolean };
 export type PhylacteryType = 'might' | 'wisdom' | 'ritual';
 export type BoardObject = { id: string; name: string; hp: number; maxHp: number; position: Cell; lensFacing?: Cell; kind?: 'wooden-box' | 'lens' | 'orkk-shield' | 'wall-pillar' | 'spirit-guardian' | 'spectre-replica' | 'tomb' | 'pipe-button'; ownerId?: PlayerId; guardianLevel?: number; heavy?: boolean; phylacteryType?: PhylacteryType; phylacteryOwnerId?: PlayerId; spectreOnBoxId?: string | null; respawnEligible?: boolean; pipePressCount?: number };
-export type ObjectPushAnimation = { sweetPotato?: { playerId: PlayerId; choice: 'heal' | 'cleanse' }; swiftness?: { spirit: boolean; targetId: PlayerId; annulledMovement: number }; thorns?: { spirit: boolean; source: Cell }; id: string; objectId: string; from: Cell; to: Cell; dx: number; dy: number; collided: boolean; path?: Cell[]; afterBarrierAnimationId?: string; arcaneBarrier?: { defenderPosition: Cell; targetPlayerId?: PlayerId; targetObjectId?: string; waitForAttackEffectIds: string[] }; collisionAt?: Cell; collisionTargetKind?: 'player' | 'object'; collisionTargetId?: string; removeOnComplete?: boolean; destroy?: boolean; boxDamaged?: boolean; shadowDissolve?: boolean; attackAnimationPlayerId?: PlayerId; attackCardId?: CardTypeId; attackLensWaypoints?: Cell[]; attackerWasInSpiritForm?: boolean; waitForAnimationId?: string; triggerAnimationId?: string; triggerRouteProgress?: number; equipPlayerId?: PlayerId; teleport?: boolean; instantSwap?: boolean; fastSwap?: boolean; parachute?: boolean; damage?: { playerId: PlayerId; amount: number; collision: boolean; fatal?: boolean; effect?: boolean; presentationTiming?: 'flurry' | 'mana-barrage-combat' | 'mana-barrage-bonus'; triggerAnimationId?: string; triggerRouteProgress?: number }; healing?: { playerId: PlayerId; amount: number }; statEffect?: { playerId: PlayerId; amount: number; stat: 'MOV' | 'ATT' | 'DEF' }; callout?: { playerId: PlayerId; text: 'Slide' | 'Fall' }; objectCallout?: { text: string } };
+export type ObjectPushAnimation = { sweetPotato?: { playerId: PlayerId; choice: 'heal' | 'cleanse' }; swiftness?: { spirit: boolean; targetId: PlayerId; annulledMovement: number }; thorns?: { spirit: boolean; source: Cell }; id: string; objectId: string; from: Cell; to: Cell; dx: number; dy: number; collided: boolean; path?: Cell[]; afterBarrierAnimationId?: string; arcaneBarrier?: { defenderPosition: Cell; targetPlayerId?: PlayerId; targetObjectId?: string; afterPyrodash?: PlayerState['visualMovement'] }; collisionAt?: Cell; collisionTargetKind?: 'player' | 'object'; collisionTargetId?: string; removeOnComplete?: boolean; destroy?: boolean; boxDamaged?: boolean; shadowDissolve?: boolean; attackAnimationPlayerId?: PlayerId; attackCardId?: CardTypeId; attackLensWaypoints?: Cell[]; attackerWasInSpiritForm?: boolean; waitForAnimationId?: string; triggerAnimationId?: string; triggerRouteProgress?: number; equipPlayerId?: PlayerId; teleport?: boolean; instantSwap?: boolean; fastSwap?: boolean; parachute?: boolean; damage?: { playerId: PlayerId; amount: number; collision: boolean; fatal?: boolean; effect?: boolean; presentationTiming?: 'flurry' | 'mana-barrage-combat' | 'mana-barrage-bonus'; triggerAnimationId?: string; triggerRouteProgress?: number }; healing?: { playerId: PlayerId; amount: number }; statEffect?: { playerId: PlayerId; amount: number; stat: 'MOV' | 'ATT' | 'DEF' }; callout?: { playerId: PlayerId; text: 'Slide' | 'Fall' }; objectCallout?: { text: string } };
 export type BlessingAnimationSource = 'attack' | 'block' | 'perk';
 export type BlessingAnimation = { id: string; playerId: PlayerId; cardId: CardTypeId; cardInstanceId: string; source: BlessingAnimationSource; playAttackFirst: boolean; revealStoicShell: boolean };
 export type SpellProjectile = { flameWardLevel?: number; afterProjectileId?: string; id: string; casterId: PlayerId; targetId: string; from: Cell; to: Cell; path: Cell[]; count: number; damage: number; style?: 'fireball' | 'firebolt' | 'absorb-flames' | 'pyro-discharge' | 'flame-ward' | 'flame-ward-cast' | 'evocation-cast' | 'ray-of-fire' | 'pocket-lens' | 'missile' | 'lightning' | 'boomerang' | 'holy-fire' | 'repent-fire' | 'cleanse-immolate' | 'burning-ignite' | 'burning-extinguish' | 'moonwave' | 'mind-blast' };
@@ -457,7 +457,7 @@ export type GamePhase = 'choosing-necronomicon-extra-tomb' | 'choosing-ray-of-fi
 export type CombatReveal = { counterspell?: { empowered: boolean }; attackCardId: CardTypeId; defendCardId: CardTypeId | null; attackBase: number; attackTotal: number; defendBase: number; defendTotal: number; attackModifiers?: CombatModifier[]; defendModifiers?: CombatModifier[]; combatWinnerId?: PlayerId; combatDamage?: number; afterCombatAttackDamage?: number; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; soulStrikeResult?: SoulStrikeResult; expiresAt: number; acknowledged: PlayerId[]; deferredAfterCombatState?: string; exhaust?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; attached: PlayerId[]; defenderMockery: number }; viciousMockery?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; applied: PlayerId[]; appliedValues: Partial<Record<PlayerId, number>> }; manaBarrage?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingLight?: { defenseCommand: Extract<GameCommand, { type: 'defend' }>; playerId: PlayerId }; blessingMight?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingFaith?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; mythrilHelmet?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId } };
 export type DamageLogEntry = { eventType: 'damage' | 'healing'; turn: number; targetId: PlayerId; sourceId: PlayerId; sourceKind: 'attack' | 'perk' | 'defense' | 'other'; amount: number; hpAfter: number; collision: boolean };
 export type PerkTargetingUndo = { deck: CardInstance[]; hand: CardInstance[]; discard: CardInstance[]; spellEcho: [CardInstance | null, CardInstance | null, CardInstance | null]; actionsRemaining: number; perkUsed: boolean; manaPoints: number; dakkothRangeBonus?: number; spellsingerExtraPerkUses?: number };
-export type GameState = SquareModificationState & { fyrebanksShovedDelayMs?: number; fyrebanksControlledBurningDash?: boolean } & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack } } & { appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; lensSelection?: LensAttackSelection; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean; route?: Cell[] } | null; dashCancellation: { previousMovementRemaining: number; discardedCard: CardInstance | null } | null; danceThrough: { combat?: PendingAttack; breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
+export type GameState = SquareModificationState & { fyrebanksShovedDelayMs?: number; fyrebanksControlledBurningDash?: boolean } & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack } } & { appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; lensSelection?: LensAttackSelection; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; pendingArcaneBarrier?: { combat: PendingAttack; afterPyrodash?: PlayerState['visualMovement'] }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean; route?: Cell[] } | null; dashCancellation: { previousMovementRemaining: number; discardedCard: CardInstance | null } | null; danceThrough: { combat?: PendingAttack; breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
 
 // Keep ready for saved-state compatibility; Base DEF depends only on ownership and position.
 export type KamelotChange = { label: string; ownerId: PlayerId; value: 1 | 2 | 3; ready: boolean };
@@ -3534,12 +3534,78 @@ function runPyrodash(state: GameState, dx: number, dy: number): void {
     recordQuestMovement(state, player.id, path.length, false, player.position);
     markCharacterMoved(player, 'own-card');
     player.visualMovement = { from: origin, path, sourceCardId: 'pyrodash', animationId, slideEffectsIgnored: true, durationMs: (220 + path.length * 180) * 2 };
+    if (state.pendingArcaneBarrier) state.pendingArcaneBarrier.afterPyrodash = player.visualMovement;
     for (const { event, step } of damageProgress) {
       event.damage!.triggerAnimationId = animationId;
       event.damage!.triggerRouteProgress = step / path.length;
     }
   }
   state.log.unshift(route.loop ? `Pyrodash detected a reflection loop before moving: at most 2 enemy passes, then return to the Attack's starting Square.` : `Pyrodash travelled ${path.length} Square${path.length === 1 ? '' : 's'} with a distance budget of ${pyrodashDistance(dash.fp, dash.burningDiscarded)} Squares (FP+X); enemy and Lens Squares were free.`);
+}
+
+function resolveArcaneBarrier(state: GameState, pending: PendingAttack, afterPyrodash?: PlayerState['visualMovement']): void {
+  const attacker = state.players[pending.attackerId];
+  const defender = state.players[pending.defenderId];
+  const attackerReplica = attackingSpectreReplica(state, pending);
+  const attackerPosition = attackerReplica?.position ?? attacker.position;
+  const defenderPosition = pending.defenderPosition ?? defender.position;
+  if (distance(defenderPosition, attackerPosition) !== 1) {
+    state.log.unshift(`Arcane Barrier could not affect ${attacker.name} because the attacker was not adjacent to ${defender.name}.`);
+  } else {
+    const dx = Math.sign(attackerPosition.x - defenderPosition.x);
+    const dy = Math.sign(attackerPosition.y - defenderPosition.y);
+    const destination = { x: attackerPosition.x + dx, y: attackerPosition.y + dy };
+    const blocked = destination.x < 1 || destination.x > boardWidth(state) || destination.y < 0 || destination.y >= boardHeight(state)
+      || Object.values(state.players).some((entry) => (Boolean(attackerReplica) || entry.id !== attacker.id) && entry.position.x === destination.x && entry.position.y === destination.y)
+      || state.objects.some((entry) => entry.id !== attackerReplica?.id && entry.position.x === destination.x && entry.position.y === destination.y);
+    const barrierAnimationId = `${state.turn}-arcane-barrier-pulse-${++instanceSequence}`;
+    state.objectPushAnimations.push({
+      id: barrierAnimationId, objectId: '',
+      from: { ...attackerPosition }, to: blocked ? { ...attackerPosition } : { ...destination },
+      dx, dy, collided: blocked, arcaneBarrier: { defenderPosition: { ...defenderPosition }, targetPlayerId: attackerReplica ? undefined : attacker.id, targetObjectId: attackerReplica?.id, afterPyrodash },
+    });
+    if (blocked) {
+      const damageEventStart = state.objectPushAnimations.length;
+      const obstruction = state.objects.find((entry) => entry.id !== attackerReplica?.id && cellLabel(entry.position) === cellLabel(destination));
+      if (obstruction) collideWithBox(state, obstruction, defender.id);
+      dealCombatCardEffectDamage(state, attacker, 1, defender.id, 'defense');
+      for (const event of state.objectPushAnimations.slice(damageEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
+      state.log.unshift(`Arcane Barrier could not push ${attacker.name} and dealt 1 Damage instead.`);
+    } else if (attackerReplica) {
+      const origin = { ...attackerReplica.position };
+      moveBoardObject(state, attackerReplica, destination);
+      pending.attackerPosition = { ...destination };
+      state.objectPushAnimations.push({ id: `${state.turn}-arcane-barrier-${attackerReplica.id}-${++instanceSequence}`, objectId: attackerReplica.id, from: origin, to: destination, dx, dy, collided: false, path: [destination] });
+      applyElevationDropDamage(state, { kind: 'object', id: attackerReplica.id, position: origin }, origin, destination, defender.id, 'other');
+      state.log.unshift(`Arcane Barrier pushed ${attacker.name}'s attacking replica 1 Square away from ${defender.name}.`);
+    } else {
+      const origin = { ...attacker.position };
+      const movementEventStart = state.objectPushAnimations.length;
+      recordQuestMovement(state, attacker.id, 1, false, destination);
+      moveCharacterTo(state, attacker, destination);
+      attacker.visualMovement = { from: origin, path: [{ ...destination }] };
+      applySlideSquare(state, attacker, origin, { sourceId: defender.id, sourceKind: 'defense' });
+      pending.attackerPosition = { ...attacker.position };
+      markCharacterMoved(attacker, 'enemy-ability');
+      applyElevationDropDamage(state, { kind: 'player', id: attacker.id, position: origin }, origin, destination, defender.id, 'other');
+      for (const event of state.objectPushAnimations.slice(movementEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
+      state.log.unshift(`Arcane Barrier pushed ${attacker.name} 1 Square away from ${defender.name}.`);
+    }
+  }
+}
+
+function resolvePendingArcaneBarrier(state: GameState): void {
+  const reaction = state.pendingArcaneBarrier;
+  if (!reaction || state.combatReveal || state.pyrodash) return;
+  if (state.phase !== 'active' && state.phase !== 'finished') return;
+  delete state.pendingArcaneBarrier;
+  const { combat, afterPyrodash } = reaction;
+  const attacker = state.players[combat.attackerId];
+  if (state.phase === 'finished' || attacker.hp <= 0 || state.players[combat.defenderId].hp <= 0) return;
+  const previous = state.pendingAttack;
+  state.pendingAttack = combat;
+  resolveArcaneBarrier(state, combat, afterPyrodash);
+  state.pendingAttack = previous;
 }
 
 function beginQueuedPyrodash(state: GameState): void {
@@ -7976,7 +8042,6 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       }
     } else state.log.unshift('The defending card prevented Hello There from applying Headache during this combat.');
   }
-  const afterCombatAttackBlessingStart = state.blessingAnimations.length;
   if (!attackPostCombatEffectsCancelled && pending.cardId === 'blessed-light') {
     if (!blessingShieldBlocksCombatStatus(state, defender, 'exhaust')) {
       if (addForcedStatusCard(state, defender, 'exhaust', 'deck', pending.attackerId, 'attack', false) && defender.deck.length > 1) defender.deck = shuffle(defender.deck);
@@ -7990,7 +8055,6 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     addBlessingCardToJohn(state, john, 'blessing-might', 'attack', !pending.attackerWasInSpiritForm);
     state.log.unshift(`Blessed Might created Blessing: Might for ${john.name} after combat.`);
   }
-  const afterCombatAttackEffectStart = state.spellProjectiles.length;
   if (!attackPostCombatEffectsCancelled && pending.cardId === 'dragon-claws') absorbFlames(state, pending.attackerId, pending.fyrePoints ?? 0);
   if (!attackPostCombatEffectsCancelled && !attackCardDebuffsPrevented && pending.cardId === 'arch-beam' && defender.hp > 0) {
     if (!blessingShieldBlocksCombatStatus(state, defender, 'burning') && addForcedStatusCard(state, defender, 'burning', 'hand', pending.attackerId, 'attack', true)) {
@@ -8359,53 +8423,9 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     } else state.log.unshift('Mana Baryer found no Shield on the Board to recall.');
   }
   if (defenseCardId === 'arcane-barrier' && !defensePostCombatEffectsCancelled) {
-    const attacker = state.players[pending.attackerId];
-    const attackerReplica = attackingSpectreReplica(state, pending);
-    const attackerPosition = attackerReplica?.position ?? attacker.position;
-    const defenderPosition = pending.defenderPosition ?? defender.position;
-    if (distance(defenderPosition, attackerPosition) !== 1) {
-      state.log.unshift(`Arcane Barrier could not affect ${attacker.name} because the attacker was not adjacent to ${defender.name}.`);
-    } else {
-      const dx = Math.sign(attackerPosition.x - defenderPosition.x);
-      const dy = Math.sign(attackerPosition.y - defenderPosition.y);
-      const destination = { x: attackerPosition.x + dx, y: attackerPosition.y + dy };
-      const blocked = destination.x < 1 || destination.x > boardWidth(state) || destination.y < 0 || destination.y >= boardHeight(state)
-        || Object.values(state.players).some((entry) => (Boolean(attackerReplica) || entry.id !== attacker.id) && entry.position.x === destination.x && entry.position.y === destination.y)
-        || state.objects.some((entry) => entry.id !== attackerReplica?.id && entry.position.x === destination.x && entry.position.y === destination.y);
-      const barrierAnimationId = `${state.turn}-arcane-barrier-pulse-${++instanceSequence}`;
-      state.objectPushAnimations.push({
-        id: barrierAnimationId, objectId: '',
-        from: { ...attackerPosition }, to: blocked ? { ...attackerPosition } : { ...destination },
-        dx, dy, collided: blocked, arcaneBarrier: { defenderPosition: { ...defenderPosition }, targetPlayerId: attackerReplica ? undefined : attacker.id, targetObjectId: attackerReplica?.id, waitForAttackEffectIds: [...state.spellProjectiles.slice(afterCombatAttackEffectStart).map((effect) => effect.id), ...state.blessingAnimations.slice(afterCombatAttackBlessingStart).filter((effect) => effect.playerId === attacker.id && effect.source === 'attack').map((effect) => effect.id)] },
-      });
-      if (blocked) {
-        const damageEventStart = state.objectPushAnimations.length;
-        const obstruction = state.objects.find((entry) => entry.id !== attackerReplica?.id && cellLabel(entry.position) === cellLabel(destination));
-        if (obstruction) collideWithBox(state, obstruction, defender.id);
-        dealCombatCardEffectDamage(state, attacker, 1, defender.id, 'defense');
-        for (const event of state.objectPushAnimations.slice(damageEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
-        state.log.unshift(`Arcane Barrier could not push ${attacker.name} and dealt 1 Damage instead.`);
-      } else if (attackerReplica) {
-        const origin = { ...attackerReplica.position };
-        moveBoardObject(state, attackerReplica, destination);
-        pending.attackerPosition = { ...destination };
-        state.objectPushAnimations.push({ id: `${state.turn}-arcane-barrier-${attackerReplica.id}-${++instanceSequence}`, objectId: attackerReplica.id, from: origin, to: destination, dx, dy, collided: false, path: [destination] });
-        applyElevationDropDamage(state, { kind: 'object', id: attackerReplica.id, position: origin }, origin, destination, defender.id, 'other');
-        state.log.unshift(`Arcane Barrier pushed ${attacker.name}'s attacking replica 1 Square away from ${defender.name}.`);
-      } else {
-        const origin = { ...attacker.position };
-        recordQuestMovement(state, attacker.id, 1, false, destination);
-        moveCharacterTo(state, attacker, destination);
-        attacker.visualMovement = { from: origin, path: [{ ...destination }] };
-        const slideEventStart = state.objectPushAnimations.length;
-        applySlideSquare(state, attacker, origin, { sourceId: defender.id, sourceKind: 'defense' });
-        for (const event of state.objectPushAnimations.slice(slideEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
-        pending.attackerPosition = { ...attacker.position };
-        markCharacterMoved(attacker, 'enemy-ability');
-        applyElevationDropDamage(state, { kind: 'player', id: attacker.id, position: origin }, origin, destination, defender.id, 'other');
-        state.log.unshift(`Arcane Barrier pushed ${attacker.name} 1 Square away from ${defender.name}.`);
-      }
-    }
+    if (pending.cardId === 'pyrodash' && !attackPostCombatEffectsCancelled) {
+      state.pendingArcaneBarrier = { combat: structuredClone(pending) };
+    } else resolveArcaneBarrier(state, pending);
   }
   let counterspellPresentation: CombatReveal['counterspell'];
   if (defenseCardId === 'counterspell' && !defensePostCombatEffectsCancelled) {
@@ -12331,6 +12351,7 @@ function ok(state: GameState): CommandResult {
     (state.pendingAttack as ImmortalityPendingAttack).immortalityInitialPhylacteryIds ??= initialImmortalityPhylacteryIds(state, state.pendingAttack);
   }
   beginQueuedPyrodash(state);
+  resolvePendingArcaneBarrier(state);
   resolvePendingCounterflame(state);
   resolvePendingLensBurning(state);
   extinguishFlameSquares(state);

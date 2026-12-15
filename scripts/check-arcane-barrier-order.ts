@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, type CardTypeId, type GameState, type HotseatCharacterId } from '../shared/game.ts';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import { applyCommand, cellLabel, createHotseatTestState, type CardTypeId, type GameState, type HotseatCharacterId } from '../shared/game.ts';
 
 function play(attackCard: CardTypeId, attacker: HotseatCharacterId, blocked = false): GameState {
   const state = createHotseatTestState(true, attacker, 2, 'magician');
@@ -28,18 +31,57 @@ function play(attackCard: CardTypeId, attacker: HotseatCharacterId, blocked = fa
   return second.state;
 }
 
-for (const [card, attacker, expectedStyles] of [
-  ['repent', 'john-christ', ['repent-fire', 'cleanse-immolate']],
-  ['cleanse', 'john-christ', ['cleanse-immolate']],
-  ['moonlight', 'merylin', ['moonwave']],
-  ['blessed-light', 'john-christ', ['blessing']],
-  ['attack-2', 'shinobi', []],
+const names = new Set(['combatAnimationImpactPending', 'combatImpactUiDeferred', 'arcaneBarrierWaiting']);
+const source = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+const timingCode = source.statements
+  .filter(statement => ts.isFunctionDeclaration(statement) && names.has(statement.name?.text ?? ''))
+  .map(statement => statement.getText(source)).join('\n');
+const timing = {
+  gameState: { combatReveal: true },
+  pendingFlurryAttack: null,
+  merylinCombatImpactPending: false,
+  obiWanCombatImpactPending: false,
+  orkkCombatImpactPending: false,
+  johnCombatImpactPending: false,
+  fyrebanksCombatImpactPending: false,
+  loganCombatImpactPending: false,
+  genericCombatImpactAt: 0,
+  performance: { now: () => 1 },
+  completedAttackEffectAnimations: new Set<string>(),
+  lastVisualCells: new Map([['P1', 'F1']]),
+  dummyGroups: new Map([['P1', { userData: { lastPyrodashAnimationId: '' } }]]),
+  movementAnimations: new Map<string, { animationId: string; completed?: boolean }>(),
+  cellLabel,
+};
+const arcaneBarrierWaiting: (event: GameState['objectPushAnimations'][number]) => boolean =
+  runInNewContext(ts.transpile(timingCode) + '\narcaneBarrierWaiting;', timing);
+
+for (const [card, attacker, impactFlag, expectedStyles] of [
+  ['arch-beam', 'fyrebanks', 'fyrebanksCombatImpactPending', ['burning-ignite']],
+  ['repent', 'john-christ', 'johnCombatImpactPending', ['repent-fire', 'cleanse-immolate']],
+  ['cleanse', 'john-christ', 'johnCombatImpactPending', ['cleanse-immolate']],
+  ['moonlight', 'merylin', 'merylinCombatImpactPending', ['moonwave']],
+  ['blessed-light', 'john-christ', 'johnCombatImpactPending', ['blessing']],
+  ['attack-2', 'shinobi', 'obiWanCombatImpactPending', []],
 ] as const) {
   const state = play(card, attacker);
-  const barrier = state.objectPushAnimations.find((event) => event.arcaneBarrier)?.arcaneBarrier;
-  assert(barrier, `${card} creates a barrier presentation event`);
-  assert.equal(barrier.targetPlayerId, 'P1');
-  assert.deepEqual(barrier.waitForAttackEffectIds.map((id) => state.spellProjectiles.find((effect) => effect.id === id)?.style ?? (state.blessingAnimations.some((effect) => effect.id === id) ? 'blessing' : undefined)), expectedStyles, `${card}'s attack animations precede Arcane Barrier`);
+  const pulse = state.objectPushAnimations.find((event) => event.arcaneBarrier);
+  assert(pulse?.arcaneBarrier, `${card} creates a barrier presentation event`);
+  assert.equal(pulse.arcaneBarrier.targetPlayerId, 'P1');
+  const effects = [
+    ...state.spellProjectiles.map(effect => ({ id: effect.id, style: effect.style })),
+    ...state.blessingAnimations.map(effect => ({ id: effect.id, style: 'blessing' })),
+  ];
+  assert.deepEqual(effects.map(effect => effect.style), expectedStyles);
+  // Old replay frames can carry dependencies on effects that outlive combat impact.
+  const recordedPulse = { ...pulse, arcaneBarrier: { ...pulse.arcaneBarrier, waitForAttackEffectIds: effects.map(effect => effect.id) } };
+  timing.gameState.combatReveal = true;
+  assert.equal(arcaneBarrierWaiting(recordedPulse), true, `${card} holds the barrier through the reveal`);
+  timing.gameState.combatReveal = false;
+  timing[impactFlag] = true;
+  assert.equal(arcaneBarrierWaiting(recordedPulse), true, `${card} holds the barrier until impact`);
+  timing[impactFlag] = false;
+  assert.equal(arcaneBarrierWaiting(recordedPulse), false, `${card} releases the barrier at impact with effects still pending`);
   assert.deepEqual(state.players.P1.position, { x: 1, y: 2 }, `${card} still resolves the push in the game state`);
 }
 
@@ -48,4 +90,19 @@ const blockedBarrier = blocked.objectPushAnimations.find((event) => event.arcane
 assert(blockedBarrier?.collided, 'The board edge blocks the push');
 assert(blocked.objectPushAnimations.some((event) => event.damage && event.afterBarrierAnimationId === blockedBarrier.id), 'Blocked-push damage waits for the barrier visual');
 
-console.log('Arcane Barrier attack-effect ordering checks passed.');
+const dashPulse = {
+  ...blockedBarrier,
+  arcaneBarrier: {
+    ...blockedBarrier.arcaneBarrier!,
+    afterPyrodash: { from: { x: 6, y: 0 }, path: [{ x: 5, y: 0 }], animationId: 'dash-1', sourceCardId: 'pyrodash' as const },
+  },
+};
+assert.equal(arcaneBarrierWaiting(dashPulse), true, 'Wait for Pyrodash to start.');
+timing.lastVisualCells.set('P1', 'E1');
+timing.dummyGroups.get('P1')!.userData.lastPyrodashAnimationId = 'dash-1';
+timing.movementAnimations.set('P1', { animationId: 'dash-1' });
+assert.equal(arcaneBarrierWaiting(dashPulse), true, 'Wait for Pyrodash to land.');
+timing.movementAnimations.set('P1', { animationId: 'dash-1', completed: true });
+assert.equal(arcaneBarrierWaiting(dashPulse), false, 'Release Arcane Barrier when the Pyrodash animation completes.');
+
+console.log('Arcane Barrier combat impact timing checks passed.');
