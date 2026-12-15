@@ -1,4 +1,4 @@
-import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isFixedWallObject, isNegativeStatusCard, pinnedCount,
+import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isFixedWallObject, isNegativeStatusCard, lightsaberStackCount, lightsaberTurnEndStacks, pinnedCount,
   type CardTypeId, type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 
@@ -43,8 +43,6 @@ function shinobiChoices(state: GameState, id: PlayerId): GameCommand[] | undefin
         ...player.hand.filter(card => !card.revealedToOpponent)
           .map<GameCommand>(card => ({ type: 'mind-tricks-discard', playerId: id, cardInstanceId: card.instanceId })),
       ];
-    case 'flurry-offer':
-      return [{ type: 'flurry-decline', playerId: id }, { type: 'flurry-pay', playerId: id, cardInstanceId: '' }];
     default: return undefined;
   }
 }
@@ -58,6 +56,8 @@ const priorities: Partial<Record<CardTypeId, number>> = {
 const planner = createNagrandPlanner({
   character: 'shinobi', name: 'Obi Wan Shinobi',
   focus: [...STARTING_DECKS.shinobi.attackFocus, ...STARTING_DECKS.shinobi.defendFocus],
+  // Answer repeated Pinned, Burning and Grave Chill effects.
+  focusAgainst: { shinobi: 'not-a-shinobi', fyrebanks: 'not-a-shinobi', wreckna: 'not-a-shinobi' },
   priorities,
   candidates: shinobiChoices,
   forecastPhases: [...forceTargetPhases, 'choosing-mind-tricks-discard', 'flurry-offer'],
@@ -79,7 +79,17 @@ const planner = createNagrandPlanner({
     const finishers = attacks.filter(card => card.cardId === 'hello-there').length;
     const redundantFinishers = pinned ? 0 : Math.max(0, finishers - 1);
     const hasPinDefense = player.hand.some(card => card.cardId === 'calmness' || card.cardId === 'double-jump');
-    const readySaber = player.lightsaberBuff && !player.traitBlocked ? 4 + Math.min(3, player.lightsaberStacks) * 1.25 : 0;
+    const saberStacks = lightsaberStackCount(player);
+    const ownTurn = state.activePlayerId === id;
+    const enemyTurnStacks = ownTurn ? lightsaberTurnEndStacks(player).afterSwiftform : saberStacks;
+    // Two stacks share one bonus. Value the bonus against the current reply
+    // and whether it survives to the next turn, including a queued forced move.
+    const carriesThroughEnemyTurn = enemyTurnStacks > 0 && (ownTurn || !player.traitBlocked);
+    const keepsSaberNextTurn = enemyTurnStacks > Number(!ownTurn && player.movedThisTurn) && (ownTurn || !player.traitBlocked);
+    const usableNow = ownTurn && saberStacks > 0 && !player.traitBlocked
+      && (player.movementRemaining > 0 || player.actionsRemaining > 0 && attacks.length > 0);
+    const readySaber = (usableNow ? 1.2 : 0) + (carriesThroughEnemyTurn ? guards ? 2.6 : 1.8 : 0)
+      + (keepsSaberNextTurn ? 3.5 : 0);
     const echoCount = player.spellEcho.filter(Boolean).length;
     const waitingPerk = player.hand.some(card => cardDefinition(card).kind === 'perk');
     const unrevealedValue = player.hand.reduce((value, card) => value + (card.revealedToOpponent && !isNegativeStatusCard(card)
@@ -91,7 +101,6 @@ const planner = createNagrandPlanner({
     const remainingEnemyCards = Math.min(usefulEnemyCards, Math.max(0, enemy.hand.length - mindDiscards - flurryDiscard));
     const enemyHandValue = remainingEnemyCards * 2.4 + (remainingEnemyCards > 0 ? 3.6 : 0);
     return readySaber + (player.highgroundAdvantageBuff && attacks.length ? 2 : 0)
-      + (player.swiftformLightsaberAtTurnEnd ? 2.5 : 0)
       + pinned * (1.6 + (finishers ? 1.6 : 0) + (hasPinDefense ? 0.55 : 0)) - redundantFinishers * 2
       + (guards > 0 ? 4 : 0) + (guards >= 2 ? 1.3 : 0) + (attacks.length ? 2 : 0)
       + Math.max(0, echoCount - 1) * 5 + player.spellEcho.reduce((value, card, index) => value + (card ? index * 2.6 : 0), 0)
@@ -102,8 +111,11 @@ const planner = createNagrandPlanner({
     const player = before.players[id];
     if (command.type === 'attack' && command.targetKind === 'object'
       && before.objects.some(object => object.id === command.targetId && object.kind === 'wooden-box')) {
-      const card = player.hand.find(card => card.instanceId === command.cardInstanceId);
-      return card?.cardId === 'light-the-saber' && !player.lightsaberBuff && after.players[id].lightsaberBuff ? -0.8 : -3.5;
+      const next = after.players[id];
+      const restoredSaber = player.movedThisTurn && lightsaberTurnEndStacks(player).afterSwiftform === 0
+        && lightsaberTurnEndStacks(next).afterSwiftform > 0;
+      const litSaber = lightsaberStackCount(player) === 0 && lightsaberStackCount(next) > 0;
+      return restoredSaber || litSaber ? -0.8 : -3.5;
     }
     if (command.type === 'mind-tricks-discard') {
       const card = player.hand.find(card => card.instanceId === command.cardInstanceId);

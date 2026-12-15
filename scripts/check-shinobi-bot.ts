@@ -89,7 +89,9 @@ for (const fromEcho of [false, true]) {
 const flat = structuredClone(ledge);
 flat.elevations = {};
 const flatDecision = chooseNagrandCommand(observeMerylinMatch(flat, 'P1'));
-assert.equal(flatDecision?.command.type, 'guard', 'Without the drop, Guard is still preferable to a nonlethal Pull.');
+assert.ok(flatDecision?.command.type === 'guard' || flatDecision?.command.type === 'use-echo-perk'
+  && flat.players.P1.spellEcho[flatDecision.command.position - 1]?.cardId === 'mind-tricks',
+  'Without the drop, Guard or Mind Tricks is preferable to a nonlethal Pull.');
 
 let noTarget = duel('force-throw');
 noTarget.objects = [{ id: 'distant', name: 'Box', kind: 'wooden-box', hp: 1, maxHp: 1, position: { x: 8, y: 7 } }];
@@ -130,6 +132,64 @@ pinnedEnemy = step(pinnedEnemy, hello);
 pinnedEnemy = step(pinnedEnemy, { type: 'pass-defense', playerId: 'P1' });
 pinnedEnemy = settleCombat(pinnedEnemy);
 assert.equal(pinnedEnemy.winner, 'P2');
+
+let opener = duel('attack-3', 'light-the-saber');
+Object.assign(opener.players.P1, { position: { x: 3, y: 3 }, hp: 6, hand: [card('headache')] });
+const lightFirst = choose(opener, 'attack');
+assert.ok(lightFirst.type === 'attack' && lightFirst.cardInstanceId === 'light-the-saber', 'Light the Saber first turns the second hit into a finish.');
+opener = step(opener, lightFirst);
+opener = settleCombat(step(opener, { type: 'pass-defense', playerId: 'P1' }));
+assert.equal(opener.players.P2.lightsaberStacks, 1);
+opener = step(opener, choose(opener, 'attack'));
+assert.equal(opener.pendingAttack?.attackValue, 4);
+assert.equal(settleCombat(step(opener, { type: 'pass-defense', playerId: 'P1' })).winner, 'P2');
+
+for (const stacks of [0, 1, 2]) {
+  let spacing = duel('block', 'cut-them-legs');
+  Object.assign(spacing.players.P1, { position: { x: 7, y: 3 }, hand: [card('attack-3')] });
+  Object.assign(spacing.players.P2, { position: { x: 3, y: 3 }, lightsaberBuff: stacks > 0, lightsaberStacks: stacks,
+    actionsRemaining: 1, movementRemaining: 1 });
+  if (stacks === 2) {
+    spacing = step(spacing, choose(spacing, 'move'));
+  }
+  spacing = step(spacing, choose(spacing, 'end-turn'));
+  assert.equal(spacing.players.P2.lightsaberStacks, stacks === 1 ? 2 : 1,
+    'Hold position to gain or keep Lightsaber, or advance using the spare stack.');
+
+  const box = duel('light-the-saber', 'block');
+  box.players.P1.position = { x: 7, y: 3 };
+  Object.assign(box.players.P2, { position: { x: 3, y: 3 }, actionsRemaining: 1, movedThisTurn: true,
+    lightsaberBuff: stacks > 0, lightsaberStacks: stacks });
+  box.objects = [{ id: 'crate', name: 'Wooden Box', kind: 'wooden-box', hp: 2, maxHp: 2, position: { x: 4, y: 3 } }];
+  if (stacks === 1) {
+    const hit = choose(box, 'attack');
+    assert.ok(hit.type === 'attack' && hit.targetKind === 'object');
+    const renewed = step(box, hit);
+    assert.equal(renewed.players.P2.lightsaberStacks, 2);
+    assert.equal(step(renewed, { type: 'end-turn', playerId: 'P2' }).players.P2.lightsaberStacks, 1);
+  } else choose(box, 'end-turn');
+}
+
+let lastStack = duel('cut-them-legs', 'block');
+Object.assign(lastStack.players.P1, { position: { x: 5, y: 3 }, hp: 3 });
+Object.assign(lastStack.players.P2, { position: { x: 3, y: 3 }, actionsRemaining: 1, movementRemaining: 1,
+  lightsaberBuff: true, lightsaberStacks: 1 });
+lastStack = step(lastStack, choose(lastStack, 'move'));
+lastStack = step(lastStack, choose(lastStack, 'attack'));
+assert.equal(settleCombat(step(lastStack, { type: 'pass-defense', playerId: 'P1' })).winner, 'P2',
+  'Spend the final stack when movement opens a winning attack.');
+
+let swift = duel('cut-them-legs', 'block');
+Object.assign(swift.players.P1, { position: { x: 6, y: 3 }, hp: 8 });
+Object.assign(swift.players.P2, { position: { x: 3, y: 3 }, movementRemaining: 1,
+  lightsaberBuff: true, lightsaberStacks: 1, spellEcho: [null, null, card('swiftform')] });
+swift = step(swift, choose(swift, 'use-echo-perk'));
+swift = step(swift, choose(swift, 'move'));
+swift = step(swift, choose(swift, 'attack'));
+swift = settleCombat(step(swift, { type: 'pass-defense', playerId: 'P1' }));
+assert.equal(swift.players.P1.hp, 4);
+assert.equal(step(swift, { type: 'end-turn', playerId: 'P2' }).players.P2.lightsaberStacks, 1,
+  'Level 3 Swiftform opens the attack and preserves Lightsaber after movement.');
 
 let dancing = duel('dance-through', 'hello-there');
 dancing.players.P1.position = { x: 3, y: 3 };

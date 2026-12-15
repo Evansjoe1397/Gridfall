@@ -83,13 +83,13 @@ for (const kind of ['wooden-box', 'tomb', 'orkk-shield', 'spirit-guardian'] as c
   const enemyHand = structuredClone(initial.players.P2.hand);
   const result = attack(initial);
   assert.equal(result.players.P1.lightsaberBuff, true, kind);
-  assert.equal(result.players.P1.lightsaberMovementProtection, true, kind);
+  assert.equal(result.players.P1.lightsaberStacks, 1, kind);
   assert.equal(result.players.P2.pinnedStacks, 0, 'Object ownership does not transfer the -MOV effect');
   assert.deepEqual(result.players.P2.hand, enemyHand);
 }
 const cursed = setup('light-the-saber');
 cursed.players.P1.traitBlocked = true;
-assert.equal(attack(cursed).players.P1.lightsaberAppliedWhileTraitBlocked, true);
+assert.equal(attack(cursed).players.P1.lightsaberStacks, 1, "Light the Saber grants its stack while Curse suppresses the bonuses.");
 
 for (const lightsaberBuff of [false, true]) {
   const obiWanBox = setup('attack-2');
@@ -218,6 +218,34 @@ assert.equal(frost.players.P1.merylinSummonActive, true);
 assert.equal(frost.players.P1.deck.at(-1)?.instanceId, 'attack');
 assert.equal(frost.phase, 'active');
 assert.ok(frost.objectPushAnimations.some(event=>event.id===queuedFrostSwing.id),'The queued swing survives the decision and can start after the popup closes');
+
+frost = command(frost, { type: 'free-move', playerId: 'P1' });
+assert.ok(frost.players.P1.hand.some(card => card.instanceId === 'attack'), 'Free Move redraws the sacrificed Frostmourne.');
+frost.players.P2.position = { x: 3, y: 2 };
+frost = command(frost, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'player', targetId: 'P2' });
+frost = command(frost, { type: 'pass-defense', playerId: 'P2' });
+frost = command(frost, { type: 'ack-combat', playerId: 'P1' });
+frost = command(frost, { type: 'ack-combat', playerId: 'P2' });
+assert.equal(frost.phase, 'active', 'A second Frostmourne attack skips the sacrifice offer.');
+assert.equal(frost.players.P2.deck.at(-1)?.cardId, 'exhaust', 'Frostmourne still adds Exhaust after the second attack.');
+assert.equal(frost.players.P1.hp, frostHp - 1);
+assert.equal(frost.players.P1.actionsRemaining, 1);
+assert.equal(frost.players.P1.merylinSummonActive, false);
+assert.ok(frost.players.P1.discard.some(card => card.instanceId === 'attack'));
+frost = command(frost, { type: 'end-turn', playerId: 'P1' });
+frost = command(frost, { type: 'end-turn', playerId: 'P2' });
+assert.equal(frost.players.P1.frostmourneSacrificedThisTurn, undefined, 'The next turn renews the sacrifice.');
+
+let declinedFrost = setup('frostmourne', 'merylin');
+declinedFrost.players.P1.hand.push({ instanceId: 'second-frost', cardId: 'frostmourne' });
+declinedFrost.objects.push({ ...declinedFrost.objects[0], id: 'second-target', position: { x: 2, y: 3 } });
+declinedFrost = attack(declinedFrost);
+declinedFrost = command(declinedFrost, { type: 'frostmourne-decision', playerId: 'P1', use: false });
+declinedFrost.players.P1.merylinSummonActive = true;
+declinedFrost = command(declinedFrost, { type: 'attack', playerId: 'P1', cardInstanceId: 'second-frost', targetKind: 'object', targetId: 'second-target' });
+assert.equal(declinedFrost.phase, 'choosing-frostmourne', 'Declining an offer leaves the sacrifice available to a second copy.');
+declinedFrost = command(declinedFrost, { type: 'frostmourne-decision', playerId: 'P1', use: true });
+assert.equal(declinedFrost.players.P1.deck.at(-1)?.instanceId, 'second-frost');
 
 const echo = setup('echo-strike', 'spectre');
 echo.players.P2.position = { x: 6, y: 5 };

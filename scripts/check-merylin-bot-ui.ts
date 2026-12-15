@@ -23,7 +23,7 @@ class FakeWorker {
   postMessage(value: unknown) { sent.push(value); }
   terminate() {}
 }
-const opponent = process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
+const opponent = process.argv.includes('--john') ? 'john-christ' : process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
 const state = createHotseatTestState(true, 'shinobi', 2, opponent);
 state.activePlayerId = 'P2'; state.phase = 'active';
 state.players.P1.hand = [{ instanceId: 'private-human-card', cardId: 'hello-there' }];
@@ -95,6 +95,7 @@ runInNewContext(ts.transpile(extract('startHotseat') + `
 assert.deepEqual(starts.slice(0, -1).map(({ state }) => arenaForState(state).id), ['nagrand', 'trench', 'pipe'].flatMap(arena => DUEL_BOT_CHARACTERS.map(() => arena)));
 assert.ok(starts.slice(0, -1).every(({ state, bot }) => bot && !state.perkMode && state.players.P2.name.endsWith(' · Bot')));
 assert.ok(DUEL_BOT_CHARACTERS.includes('magician'));
+assert.ok(DUEL_BOT_CHARACTERS.includes('john-christ'));
 const lordaeron = starts.at(-1)!;
 assert.equal(arenaForState(lordaeron.state).id, 'lordaeron');
 assert.ok(lordaeron.bot && !lordaeron.state.perkMode);

@@ -4,7 +4,7 @@ import { CARDS, type CardTypeId, type HotseatCharacterId } from '../shared/game.
 // and non-card effects. John's positive Blessings have their own archive tab.
 export const CHARACTER_STATUS_CARD_IDS: Record<HotseatCharacterId, readonly CardTypeId[]> = {
   shinobi: ['pinned', 'headache', 'exhaust'], // Movement effects, Hello There / Mind Tricks, Force Disarm.
-  orkk: ['headache', 'exhaust'], // Knee Blast / CountaSpell, Teef Strike / Consume Rage.
+  orkk: ['headache', 'exhaust'], // Knee Blast / Bak Door, Teef Strike / Consume Rage.
   magician: ['headache'], // Counterspell.
   'john-christ': ['headache', 'exhaust', 'burning', 'panic'], // Enforce / Mind Blast, Blessed Light, Cleanse, Fear the Justice.
   spectre: ['headache', 'panic'], // Consume Replica / Devour, Replicate.

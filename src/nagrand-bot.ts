@@ -2,6 +2,7 @@ import { chooseMerylinCommand, merylinDecisionPending } from './merylin-bot.ts';
 import { chooseOrkkCommand, orkkDecisionPending } from './orkk-bot.ts';
 import { chooseShinobiCommand, shinobiDecisionPending } from './shinobi-bot.ts';
 import { chooseLoganCommand, loganDecisionPending } from './logan-bot.ts';
+import { chooseJohnChristCommand, johnChristDecisionPending } from './john-christ-bot.ts';
 import type { GameState, PlayerId } from '../shared/game.ts';
 import type { MerylinObservation } from './merylin-bot-observation.ts';
 export type { NagrandDecision } from './nagrand-bot-core.ts';
@@ -11,6 +12,7 @@ const duelBots = {
   merylin: { choose: chooseMerylinCommand, pending: merylinDecisionPending },
   shinobi: { choose: chooseShinobiCommand, pending: shinobiDecisionPending },
   magician: { choose: chooseLoganCommand, pending: loganDecisionPending },
+  'john-christ': { choose: chooseJohnChristCommand, pending: johnChristDecisionPending },
 };
 export const DUEL_BOT_CHARACTERS = Object.keys(duelBots) as (keyof typeof duelBots)[];
 

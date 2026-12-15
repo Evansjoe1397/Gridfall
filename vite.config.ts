@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { gameAssetsPlugin } from './build/game-assets-plugin.ts';
+import { botChallengeMiddleware } from './server/bot-challenge-store.ts';
 import { botGameHistoryMiddleware } from './server/bot-game-history.ts';
 
 function diagnosticBuildIdentity() {
@@ -16,9 +17,12 @@ function diagnosticBuildIdentity() {
 
 export default defineConfig({
   plugins: [gameAssetsPlugin(), { name: 'local-bot-game-history', configResolved(config) {
-    config.server.fs.deny.push('**/.gridfall-bot-games/**');
+    config.server.fs.deny.push('**/.gridfall-bot-games/**', '**/.gridfall-bot-challenges/**');
   }, configureServer(server) {
     server.middlewares.use(botGameHistoryMiddleware());
+    server.middlewares.use(botChallengeMiddleware());
+  }, configurePreviewServer(server) {
+    server.middlewares.use(botChallengeMiddleware());
   } }],
   define: { __GRIDFALL_BUILD__: JSON.stringify(diagnosticBuildIdentity()) },
   server: {

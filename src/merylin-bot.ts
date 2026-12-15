@@ -1,10 +1,13 @@
-import { cardDefinition, isBurningCard } from '../shared/game.ts';
+import { cardDefinition, isBurningCard, isCardRevealedToOpponents } from '../shared/game.ts';
 import { createNagrandPlanner } from './nagrand-bot-core.ts';
 export type { NagrandDecision as MerylinDecision } from './nagrand-bot-core.ts';
 
 const planner = createNagrandPlanner({
   character: 'merylin', name: 'Merylin',
   focus: ['lightbringer', 'frostmourne', 'yamato', 'oracle'],
+  // Yamato can sidestep a close-range Rage attack and prepare Summon.
+  focusAgainst: { orkk: 'yamato' },
+  forecastPhases: ['choosing-kamelot-removal', 'choosing-spellsinger-discard'],
   forecastFinishingMoves: true,
   forecastAttackingMoves: true,
   forecastDashMovement: true,
@@ -26,7 +29,11 @@ const planner = createNagrandPlanner({
     // Keep a defense available through Guard, the Hand limit and forced discards.
     const keepsDefense = player.hand.some(card => cardDefinition(card).kind === 'defend');
     const reserve = keepsDefense ? player.hp <= 6 ? 4.5 : 3 : 0;
-    return -burning * 12 + developed + advanced + openInsertion + advancement + reserve;
+    const revealedCards = Object.values(state.players).reduce((total, enemy) => total
+      + (enemy.id !== id && enemy.hp > 0 ? enemy.hand.filter(card => isCardRevealedToOpponents(enemy, card, id)
+        && ['attack', 'defend', 'perk'].includes(cardDefinition(card).kind)).length : 0), 0);
+    const oracleExposed = player.hand.some(card => card.cardId === 'oracle' && card.revealedToOpponent);
+    return Math.min(3, revealedCards) * 0.9 - Number(oracleExposed) * 0.4 - burning * 12 + developed + advanced + openInsertion + advancement + reserve;
   },
 });
 export const chooseMerylinCommand = planner.choose;

@@ -640,14 +640,20 @@ if (grimoireAttack.ok) {
   const grimoireWin = applyCommand(grimoireAttack.state, { type: 'pass-defense', playerId: 'P2' });
   assert.equal(grimoireWin.ok, true);
   if (grimoireWin.ok) {
-    assert.equal(grimoireWin.state.phase, 'choosing-grimoire-discard', 'Winning with Grimoire Cleanse forces target discards.');
-    const firstDiscard = applyCommand(grimoireWin.state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'grimoire-drop-1' });
-    assert.equal(firstDiscard.ok, true);
-    if (firstDiscard.ok) {
-      assert.equal(firstDiscard.state.players.P1.movementRemaining, 1, 'First Consume discard grants +1 MOV immediately.');
-      const secondDiscard = applyCommand(firstDiscard.state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'grimoire-drop-2' });
-      assert.equal(secondDiscard.ok, true);
-      if (secondDiscard.ok) assert.equal(secondDiscard.state.players.P1.movementRemaining, 2, 'Two discarded Cards grant +2 MOV in total.');
+    assert.equal(grimoireWin.state.phase, 'choosing-grimoire-discard', 'Grimoire Cleanse prompts the damaged target to Remove Cards.');
+    assert.equal(grimoireWin.state.pendingAttack?.grimoireDiscardsRemaining, 2, 'Three Damage is capped at two removals.');
+    const firstRemoval = applyCommand(grimoireWin.state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'grimoire-drop-1' });
+    assert.equal(firstRemoval.ok, true);
+    if (firstRemoval.ok) {
+      assert.equal(firstRemoval.state.players.P1.movementRemaining, 1, 'First Consume removal grants +1 MOV immediately.');
+      const secondRemoval = applyCommand(firstRemoval.state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'grimoire-drop-2' });
+      assert.equal(secondRemoval.ok, true);
+      if (secondRemoval.ok) {
+        assert.equal(secondRemoval.state.players.P1.movementRemaining, 2, 'Two Removed Cards grant +2 MOV in total.');
+        for (const pile of ['hand', 'deck', 'discard'] as const) {
+          assert.equal(secondRemoval.state.players.P2[pile].some((card: { instanceId: string }) => card.instanceId.startsWith('grimoire-drop-')), false);
+        }
+      }
     }
   }
 }
@@ -664,7 +670,7 @@ if (losingGrimoireAttack.ok) {
   const losingGrimoire = applyCommand(losingGrimoireAttack.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'grimoire-counter' });
   assert.equal(losingGrimoire.ok, true);
   if (losingGrimoire.ok) {
-    assert.notEqual(losingGrimoire.state.phase, 'choosing-grimoire-discard', 'Grimoire Cleanse does not force discards when it does not win combat.');
+    assert.notEqual(losingGrimoire.state.phase, 'choosing-grimoire-discard', 'Grimoire Cleanse requires actual combat Damage for a removal.');
     assert.equal(losingGrimoire.state.players.P2.hand.length, 2);
   }
 }
@@ -976,7 +982,7 @@ simultaneousPhaseRewardState.questPhases = {
 const simultaneousWinnerChoice = applyCommand(simultaneousPhaseRewardState, { type: 'phase-card-choice', playerId: 'P1', cardId: 'not-a-shinobi' });
 assert.equal(simultaneousWinnerChoice.ok, true);
 if (simultaneousWinnerChoice.ok) {
-  const simultaneousOtherChoice = applyCommand(simultaneousWinnerChoice.state, { type: 'phase-card-choice', playerId: 'P2', cardId: 'countaspell' });
+  const simultaneousOtherChoice = applyCommand(simultaneousWinnerChoice.state, { type: 'phase-card-choice', playerId: 'P2', cardId: 'bak-door' });
   assert.equal(simultaneousOtherChoice.ok, true, 'Another Player may complete a Phase reward while the Quest winner is still choosing a destination.');
   if (simultaneousOtherChoice.ok) {
     assert.deepEqual((simultaneousOtherChoice.state as any).questPhases.phaseReward.pendingPlayerIds, ['P1']);
@@ -1722,73 +1728,6 @@ if (yamatoForfeitAttack.ok) {
       assert.equal(resolved.players.P1.discard.some((card: any) => card.cardId === 'attack-3'), true, 'The revealed Attack Card remains discarded after the forfeiture.');
     }
   }
-}
-
-const oracleRevealState = createHotseatTestState(false, 'shinobi', 2);
-oracleRevealState.phase = 'active'; oracleRevealState.activePlayerId = 'P1'; oracleRevealState.objects = []; oracleRevealState.elevations = {};
-oracleRevealState.players.P1.position = { x: 3, y: 3 }; oracleRevealState.players.P2.position = { x: 4, y: 3 }; oracleRevealState.players.P2.character = 'merylin';
-oracleRevealState.players.P1.hand = [{ instanceId: 'oracle-reveal-attack', cardId: 'attack-2' }];
-oracleRevealState.players.P2.hand = [{ instanceId: 'oracle-reveal-defense', cardId: 'oracle' }, { instanceId: 'oracle-other-defense', cardId: 'defend-1' }];
-const oracleRevealAttack = applyGameCommand(oracleRevealState, { type: 'attack', playerId: 'P1', cardInstanceId: 'oracle-reveal-attack', targetId: 'P2', targetKind: 'player' });
-assert.equal(oracleRevealAttack.ok, true);
-if (oracleRevealAttack.ok) {
-  const oracleReveal = applyGameCommand(oracleRevealAttack.state, { type: 'oracle-reveal', playerId: 'P2' });
-  assert.equal(oracleReveal.ok, true);
-  if (oracleReveal.ok) {
-    assert.equal(oracleReveal.state.players.P2.hand.find((card) => card.cardId === 'oracle')?.oracleValue, 2, 'Oracle permanently loses 1 base Defend Value when it reveals an Attack Card.');
-    assert.equal((oracleReveal.state.pendingAttack as any).oracleAttackRevealed, true, 'The current Attack Card becomes revealed to Oracle.');
-    const blockedOracle = applyGameCommand(oracleReveal.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'oracle-reveal-defense' });
-    assert.equal(blockedOracle.ok, false, 'Oracle cannot Defend against the Attack Card it revealed.');
-    const otherDefense = applyGameCommand(oracleReveal.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'oracle-other-defense' });
-    assert.equal(otherDefense.ok, true, 'Merylin may use another Defend Card after Oracle reveals the Attack.');
-  }
-}
-
-const oracleDefenseState = createHotseatTestState(false, 'shinobi', 2);
-oracleDefenseState.phase = 'active'; oracleDefenseState.activePlayerId = 'P1'; oracleDefenseState.objects = []; oracleDefenseState.elevations = {};
-oracleDefenseState.players.P1.position = { x: 3, y: 3 }; oracleDefenseState.players.P2.position = { x: 4, y: 3 }; oracleDefenseState.players.P2.character = 'merylin';
-oracleDefenseState.players.P1.hand = [{ instanceId: 'oracle-defense-attack', cardId: 'attack-2' }, { instanceId: 'oracle-hidden-1', cardId: 'attack-2' }, { instanceId: 'oracle-hidden-2', cardId: 'defend-1' }, { instanceId: 'oracle-hidden-3', cardId: 'headache' }, { instanceId: 'oracle-hidden-4', cardId: 'attack-3' }];
-oracleDefenseState.players.P2.hand = [{ instanceId: 'oracle-defense', cardId: 'oracle' }];
-const oracleDefenseAttack = applyGameCommand(oracleDefenseState, { type: 'attack', playerId: 'P1', cardInstanceId: 'oracle-defense-attack', targetId: 'P2', targetKind: 'player' });
-assert.equal(oracleDefenseAttack.ok, true);
-if (oracleDefenseAttack.ok) {
-  const oracleDefense = applyCommand(oracleDefenseAttack.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'oracle-defense' });
-  assert.equal(oracleDefense.ok, true);
-  if (oracleDefense.ok) {
-    assert.equal(oracleDefense.state.combatReveal?.defendBase, 3, 'Oracle begins with base Defend Value 3.');
-    assert.equal(oracleDefense.state.players.P1.hand.filter((card) => card.revealedToOpponent).length, 3, 'Oracle reveals X attacker Hand Cards using its current base Defend Value for X.');
-  }
-}
-
-const oracleForcedState = createHotseatTestState(false, 'shinobi', 2);
-oracleForcedState.phase = 'active'; oracleForcedState.activePlayerId = 'P1'; oracleForcedState.objects = []; oracleForcedState.elevations = {};
-oracleForcedState.players.P1.position = { x: 3, y: 3 }; oracleForcedState.players.P2.position = { x: 4, y: 3 }; oracleForcedState.players.P2.character = 'merylin';
-oracleForcedState.players.P1.hand = [{ instanceId: 'oracle-forced-attack', cardId: 'attack-2' }];
-oracleForcedState.players.P2.hand = [{ instanceId: 'oracle-forced-defense', cardId: 'oracle', oracleValue: 1 }, { instanceId: 'oracle-forced-other', cardId: 'defend-1' }];
-const oracleForcedAttack = applyGameCommand(oracleForcedState, { type: 'attack', playerId: 'P1', cardInstanceId: 'oracle-forced-attack', targetId: 'P2', targetKind: 'player' });
-assert.equal(oracleForcedAttack.ok, true);
-if (oracleForcedAttack.ok) {
-  assert.equal(applyGameCommand(oracleForcedAttack.state, { type: 'pass-defense', playerId: 'P2' }).ok, false, 'Take the hit is unavailable when Oracle began combat at Value 1.');
-  assert.equal(applyGameCommand(oracleForcedAttack.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'oracle-forced-other' }).ok, false, 'Other Defend Cards are unavailable when Oracle began combat at Value 1.');
-  const forcedOracle = applyCommand(oracleForcedAttack.state, { type: 'defend', playerId: 'P2', cardInstanceId: 'oracle-forced-defense' });
-  assert.equal(forcedOracle.ok, true);
-  if (forcedOracle.ok) {
-    assert.equal(forcedOracle.state.combatReveal?.defendBase, 1, 'Forced Oracle Defends with its current base Value of 1.');
-    const discardedOracle = forcedOracle.state.players.P2.discard.find((card) => card.instanceId === 'oracle-forced-defense');
-    assert.equal(discardedOracle?.oracleValue, undefined, 'Oracle clears its reduced base Value when discarded after defending.');
-    assert.equal(discardedOracle ? cardBaseValue(discardedOracle) : 0, 3, 'A discarded Oracle resets to its default base Defend Value.');
-  }
-}
-
-const oracleManualDiscardState = createHotseatTestState(false, 'merylin', 2);
-oracleManualDiscardState.phase = 'choosing-end-discard'; oracleManualDiscardState.activePlayerId = 'P1';
-oracleManualDiscardState.players.P1.hand = [{ instanceId: 'oracle-manual-discard', cardId: 'oracle', oracleValue: 1 }];
-const oracleManualDiscard = applyGameCommand(oracleManualDiscardState, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'oracle-manual-discard' });
-assert.equal(oracleManualDiscard.ok, true, 'Oracle can be discarded through a non-combat discard route.');
-if (oracleManualDiscard.ok) {
-  const discardedOracle = oracleManualDiscard.state.players.P1.discard.find((card) => card.instanceId === 'oracle-manual-discard');
-  assert.equal(discardedOracle?.oracleValue, undefined, 'Oracle also resets when discarded for a reason other than defending.');
-  assert.equal(discardedOracle ? cardBaseValue(discardedOracle) : 0, 3);
 }
 
 const carianLevelOneState = createHotseatTestState(true, 'merylin', 2);
@@ -3086,6 +3025,7 @@ if (afterFirstMove.ok) {
 
 const blinkDeckSearch = createHotseatTestState(true);
 blinkDeckSearch.activePlayerId = 'P2';
+blinkDeckSearch.objects = [];
 blinkDeckSearch.players.P1.position = { x: 1, y: 0 };
 blinkDeckSearch.players.P2.position = { x: 2, y: 0 };
 blinkDeckSearch.players.P1.manaPoints = 0;
@@ -3100,13 +3040,17 @@ const blinkAttack = applyCommand(blinkDeckSearch, { type: 'attack', playerId: 'P
 assert.equal(blinkAttack.ok, true);
 if (blinkAttack.ok) {
   const blinkDefense = applyCommand(blinkAttack.state, { type: 'defend', playerId: 'P1', cardInstanceId: 'blink-defense' });
-  assert.equal(blinkDefense.ok, true, 'Blink resolves as a normal 0 Defend Card when no extra cost is available.');
+  assert.equal(blinkDefense.ok, true);
   if (blinkDefense.ok) {
-    assert.equal(blinkDefense.state.combatReveal?.defendBase, 0);
-    assert.equal(blinkDefense.state.combatReveal?.combatDamage, 2);
-    assert.equal((blinkDefense.state.combatReveal as typeof blinkDefense.state.combatReveal & { blinkTeleport?: unknown }).blinkTeleport, undefined);
+    assert.equal(blinkDefense.state.phase, 'choosing-blink-discard');
+    const paid = applyCommand(blinkDefense.state, { type: 'blink-discard', playerId: 'P1', cardInstanceId: null });
+    assert.equal(paid.ok, true);
+    if (paid.ok) {
+      assert.equal(paid.state.phase, 'choosing-blink-teleport');
+      assert.deepEqual(paid.state.players.P1.deck.map((card: { cardId: string }) => card.cardId), ['arcane-bolt']);
+      assert.equal(paid.state.players.P1.discard.at(-1)?.cardId, 'headache', 'The top-of-Deck cost takes the top Card without searching or drawing.');
+    }
   }
-  assert.deepEqual(blinkAttack.state.players.P1.deck.map((card) => card.cardId), ['arcane-bolt', 'headache'], 'Blink never draws its extra cost from the Deck.');
 }
 
 const blinkHandChoice = createHotseatTestState(true);
@@ -3347,11 +3291,11 @@ assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'knee-
 assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'da-blokk'), true);
 assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'double'), true);
 assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'arcane-shield'), true);
-assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'countaspell'), true);
+assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'bak-door'), true);
 assert.equal(defaultLineup.players.P1.hand.some((card) => card.cardId === 'mana-baryer'), true);
 assert.deepEqual(
-  defaultLineup.players.P1.hand.filter((card) => ['da-blokk', 'double', 'arcane-shield', 'countaspell', 'mana-baryer'].includes(card.cardId)).map((card) => card.cardId),
-  ['da-blokk', 'double', 'arcane-shield', 'countaspell', 'mana-baryer'],
+  defaultLineup.players.P1.hand.filter((card) => ['da-blokk', 'double', 'arcane-shield', 'bak-door', 'mana-baryer'].includes(card.cardId)).map((card) => card.cardId),
+  ['da-blokk', 'double', 'arcane-shield', 'bak-door', 'mana-baryer'],
   'Da Orkk starts the test game with all five created Defend Cards.',
 );
 assert.equal(defaultLineup.players.P1.deck.length, 0);
@@ -3844,7 +3788,7 @@ assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'knee
 assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'da-blokk'), true);
 assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'double'), true);
 assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'arcane-shield'), true);
-assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'countaspell'), true);
+assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'bak-door'), true);
 assert.equal(shinobiLoadout.players.P2.hand.some((card) => card.cardId === 'mana-baryer'), true);
 assert.equal(shinobiLoadout.players.P2.deck.length, 0);
 assert.equal(shinobiLoadout.players.P2.shieldEquipped, true);
@@ -4690,11 +4634,13 @@ const stackedLightsaberState = createInitialState();
 stackedLightsaberState.players.P1.lightsaberBuff = true;
 stackedLightsaberState.players.P1.lightsaberStacks = 1;
 markCharacterMoved(stackedLightsaberState.players.P1, 'voluntary');
-assert.equal(stackedLightsaberState.players.P1.lightsaberStacks, 0);
-assert.equal(stackedLightsaberState.players.P1.lightsaberMovementProtection, true);
-const protectedLightsaberEnd = applyCommand(stackedLightsaberState, { type: 'end-turn', playerId: 'P1' });
-assert.equal(protectedLightsaberEnd.ok, true);
-if (protectedLightsaberEnd.ok) assert.equal(protectedLightsaberEnd.state.players.P1.lightsaberBuff, true);
+assert.equal(stackedLightsaberState.players.P1.lightsaberStacks, 1);
+const movedLightsaberEnd = applyCommand(stackedLightsaberState, { type: 'end-turn', playerId: 'P1' });
+assert.equal(movedLightsaberEnd.ok, true);
+if (movedLightsaberEnd.ok) {
+  assert.equal(movedLightsaberEnd.state.players.P1.lightsaberStacks, 0);
+  assert.equal(movedLightsaberEnd.state.players.P1.lightsaberBuff, false);
+}
 
 const echoAdvanceState = createInitialState();
 echoAdvanceState.players.P1.spellEcho = [

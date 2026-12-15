@@ -1,0 +1,123 @@
+.mortal-kombat-modal {
+  width: min(50rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #54786c;
+  background: #0c1c18;
+  color: #e9f1e9;
+  box-shadow: 0 24px 90px #000c;
+}
+.mortal-kombat-modal::backdrop { background: #020806dd; }
+.mortal-kombat-panel {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(15rem, 1.15fr);
+  align-items: center;
+  gap: 2rem;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: linear-gradient(135deg, #172d25, #0b1714 68%);
+}
+.ladder-copy h2 {
+  margin: .2rem 0 1.5rem;
+  font: 800 clamp(2rem, 5vw, 3.4rem)/1 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+.ladder-copy h3 { margin: .3rem 0 .2rem; font: 700 1.55rem/1.1 'Barlow Condensed', sans-serif; }
+.ladder-copy p { margin: 0 0 .65rem; color: #acc6bb; }
+.ladder-copy .ladder-progress { margin-bottom: .28rem; color: #e9cc8e; font-size: .84rem; }
+.ladder-copy .ladder-champion { max-width: 23ch; margin: .9rem 0; color: #e6d1a6; line-height: 1.45; }
+.ladder-champion strong { display: block; color: #f2ce87; }
+.ladder-actions { display: flex; gap: .55rem; margin-top: 1.25rem; }
+.ladder-actions button {
+  padding: .55rem 1rem;
+  border: 1px solid #527b6d;
+  background: #17362c;
+  color: #f0fbf4;
+  cursor: pointer;
+}
+.ladder-actions [data-ladder-fight] { border-color: #bd9956; background: #e4bd74; color: #21170a; font-weight: 750; }
+.ladder-actions button:hover:not(:disabled), .ladder-actions button:focus-visible { outline: 2px solid #ffdf9a; outline-offset: 2px; }
+.ladder-actions button:disabled { opacity: .6; cursor: wait; }
+.ladder-copy .ladder-loading { min-height: 1.3em; margin: .6rem 0 0; font-size: .85rem; }
+
+.ladder-track {
+  --rung-height: clamp(3.05rem, 9vh, 4.7rem);
+  --player-width: calc(var(--rung-height) - .45rem);
+  position: relative;
+  padding-left: calc(var(--player-width) + .75rem);
+}
+.ladder-track::before {
+  position: absolute;
+  inset: .4rem auto .4rem calc(var(--player-width) / 2);
+  width: 1px;
+  background: #6b827180;
+  content: '';
+}
+.ladder-track ol { display: grid; grid-auto-rows: var(--rung-height); margin: 0; padding: 0; list-style: none; }
+.ladder-rung {
+  grid-row: var(--rung);
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+  margin: .2rem 0;
+  padding: .2rem .55rem .2rem .2rem;
+  border: 1px solid #406457;
+  background: #122720;
+  color: #dcece3;
+}
+.ladder-rung img, .ladder-player img {
+  display: block;
+  width: var(--player-width);
+  height: 100%;
+  flex-shrink: 0;
+  object-fit: cover;
+  object-position: center 24%;
+}
+.ladder-rung strong { font: 700 clamp(.93rem, 2.6vw, 1.25rem)/1.1 'Barlow Condensed', sans-serif; }
+.ladder-rung small:not(:empty) { display: block; margin-top: .18rem; color: #abcabc; font-size: .74rem; }
+.ladder-rung[aria-current] { border-color: #edc477; background: #343023; }
+.ladder-rung.final:not(.defeated) small { color: #e5bf79; }
+.ladder-rung.defeated img { filter: grayscale(.9) brightness(.68); }
+.ladder-rung.defeated strong { color: #97b0a4; }
+.ladder-player {
+  position: absolute;
+  top: calc((var(--rung) - 1) * var(--rung-height) + .2rem);
+  left: 0;
+  z-index: 1;
+  width: var(--player-width);
+  height: calc(var(--rung-height) - .4rem);
+  overflow: clip;
+  border: 1px solid #99efd6;
+  background: #17362c;
+  box-shadow: 0 0 14px #58e0ad55;
+}
+.ladder-player span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: .12rem;
+  background: #0a231cee;
+  color: #a9f7df;
+  font-size: .66rem;
+  font-weight: 750;
+  text-align: center;
+  text-transform: uppercase;
+}
+.ladder-player.climbing { animation: mortal-kombat-climb 680ms cubic-bezier(.19,.75,.3,1) both; }
+@keyframes mortal-kombat-climb {
+  from { transform: translateY(var(--rung-height)); }
+  to { transform: translateY(0); }
+}
+.status-icon.final-champion-status { border-color: #e7ba69; background: #462f16; box-shadow: 0 0 12px #e7ba6950; }
+.status-icon.final-champion-status > b { background: #edc77c; color: #251803; }
+
+@media (max-width: 36rem) {
+  .mortal-kombat-panel { grid-template-columns: 1fr; gap: .85rem; }
+  .ladder-copy h2 { margin-bottom: .65rem; }
+  .ladder-actions { margin-top: .7rem; }
+  .ladder-copy .ladder-loading { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ladder-player.climbing { animation: none; }
+}

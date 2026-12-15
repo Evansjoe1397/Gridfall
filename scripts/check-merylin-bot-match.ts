@@ -55,10 +55,10 @@ function humanCommand(state: GameState): GameCommand | null {
 
 const rosters: HotseatCharacterId[] = ['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks', 'kazka'];
 const originalRandom = Math.random;
-const opponent = process.argv.includes('--logan') ? 'magician' : process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
+const opponent = process.argv.includes('--john') ? 'john-christ' : process.argv.includes('--logan') ? 'magician' : process.argv.includes('--shinobi') ? 'shinobi' : process.argv.includes('--orkk') ? 'orkk' : 'merylin';
 const arena = process.argv.includes('--lordaeron') ? 'lordaeron'
   : process.argv.includes('--trench') ? 'trench' : process.argv.includes('--pipe') ? 'pipe' : 'nagrand';
-const seeds = arena === 'nagrand' && opponent !== 'magician' ? [1657, 4217, 91] : [1657];
+const seeds = arena === 'nagrand' && opponent !== 'magician' && opponent !== 'john-christ' ? [1657, 4217, 91] : [1657];
 const botSeats: PlayerId[] = arena === 'lordaeron' ? ['P2', 'P3'] : ['P2'];
 try {
   for (const initialSeed of seeds) {

@@ -1,7 +1,7 @@
 import {
   STARTING_DECKS, arcaneMisslePath, cardDefinition, chainLightningCanTarget, distance, effectiveAttackRange, hasLineOfSight,
   forcedStatusCount, isBurningCard, isFixedWallObject, isNegativeStatusCard, magicHandDestinationValid, pinnedCount,
-  type CardTypeId, type GameCommand, type GameState, type PlayerId,
+  type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 
@@ -14,20 +14,14 @@ function loganChoices(state: GameState, id: PlayerId): GameCommand[] | undefined
       // Keep Mana when the revealed defense makes both outcomes equivalent.
       return [false, true].map(use => ({ type: 'mana-barrage-decision', playerId: id, use }));
     case 'choosing-preparation-discard':
-    case 'choosing-snowball-discard':
-    case 'choosing-blink-discard': {
-      const type = state.phase === 'choosing-preparation-discard' ? 'discard-card'
-        : state.phase === 'choosing-snowball-discard' ? 'snowball-discard' : 'blink-discard';
+    case 'choosing-snowball-discard': {
+      const type = state.phase === 'choosing-preparation-discard' ? 'discard-card' : 'snowball-discard';
       return player.hand.filter(card => !cardDefinition(card).cannotBeDiscarded)
         .map(card => ({ type, playerId: id, cardInstanceId: card.instanceId }));
     }
     case 'choosing-preparation-teleport':
       return state.objects.filter(object => !isFixedWallObject(object) && hasLineOfSight(state, player.position, object.position))
         .map(object => ({ type: 'preparation-teleport', playerId: id, objectId: object.id }));
-    case 'choosing-blink-teleport':
-      return botArenaCells(state).filter(to => !state.objects.some(object => distance(to, object.position) === 0)
-        && !Object.values(state.players).some(other => other.hp > 0 && distance(to, other.position) === 0)
-        && hasLineOfSight(state, player.position, to)).map(to => ({ type: 'blink-teleport', playerId: id, to }));
     case 'choosing-shizzle-destination':
       return botArenaCells(state).filter(to => {
         const dx = Math.abs(to.x - player.position.x), dy = Math.abs(to.y - player.position.y);
@@ -96,6 +90,8 @@ function pinnedBurden(state: GameState, id: PlayerId) {
 const planner = createNagrandPlanner({
   character: 'magician', name: 'Long Hat Logan',
   focus: [...STARTING_DECKS.magician.attackFocus, ...STARTING_DECKS.magician.defendFocus],
+  // Mana Barrage can damage shielded Orkk even when his DEF stops the hit.
+  focusAgainst: { orkk: 'mana-barrage' },
   candidates: loganChoices,
   priorities,
   forecastPhases: ['choosing-mana-barrage', 'choosing-preparation-teleport', 'choosing-preparation-discard',
@@ -125,13 +121,23 @@ const planner = createNagrandPlanner({
     const consuming = acting && player.manaMode === 'consume' && (attacks || waitingPerk || echoCount) ? 2 : 0;
     const exposedHands = Object.values(state.players).filter(enemy => enemy.id !== id && enemy.hp > 0)
       .reduce((total, enemy) => total + enemy.hand.filter(card => !isNegativeStatusCard(card)).length, 0);
-    return mana + consuming + combo + (player.manaShieldAbsorption ?? 0) * 3.5
+    return mana + consuming + combo
       + (defenses > 0 ? 4 : 0) + (defenses > 1 ? 1.2 : 0) + (attacks > 0 ? 2 : 0)
       + Math.max(0, echoCount - 1) * 4 + player.spellEcho.reduce((total, card, index) => total + (card ? index * 2.5 : 0), 0)
       + (waitingPerk && echoCount > 0 && !player.spellEcho[0] ? 4 : 0)
       + (acting && player.perkUsed && player.manaMode === 'consume' ? player.actionsRemaining * 0.8 : 0)
       - exposedHands * 1.7 - player.hand.filter(isBurningCard).length * 12 - pinnedBurden(state, id)
       - (state.activePlayerId !== id ? Math.min(6, player.movementRemaining) * 0.12 : 0);
+  },
+  commandValue(before, after, command, id) {
+    if (command.type !== 'attack' || command.targetKind !== 'object') return 0;
+    const player = before.players[id];
+    if (player.manaMode !== 'generate' || after.players[id].manaPoints > player.manaPoints) return 0;
+    if ((before as GameStateWithQuestPhases).questPhases?.currentQuest?.id === 'the-elephant') return 0;
+    const box = before.objects.some(object => object.id === command.targetId && object.kind === 'wooden-box');
+    const snowball = player.hand.find(card => card.instanceId === command.cardInstanceId)?.cardId === 'snowball-effect';
+    // A returning Snowball can make spending an Action look free after Mana is full.
+    return box && snowball ? -3 : 0;
   },
   position(state, id) {
     const player = state.players[id];

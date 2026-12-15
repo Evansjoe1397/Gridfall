@@ -1,7 +1,7 @@
 import { fractureCrate } from './crate-fracture.ts';
 import { disposeBrokenBoards, syncCrateDamage } from './crate-damage.ts';
 import { interactionPlayer } from './interaction-player.ts';
-import { BLESSING_HAND_LIMIT_DESCRIPTION } from '../shared/game.ts';
+import { BLESSING_HAND_LIMIT_DESCRIPTION, canRevealWithOracle, requiredOracleDefenses } from '../shared/game.ts';
 import { availableNecronomiconTombSquares, type NecronomiconPlacementState } from '../shared/game.ts';
 import { burningResistance, hasUsedFyrestarterDash, isBurningCard, isFyrebanksPiloting, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
@@ -43,6 +43,14 @@ import './style.css';
 import './hud-portraits.css';
 import { renderHudPortrait } from './hud-portraits.ts';
 import { mountStatisticsPanel } from './statistics-panel.ts';
+import { arenaLabel } from './statistics-view.ts';
+import { BotChallenge, type BotChallengeRecord, type ChallengeDuel } from '../shared/bot-challenge.ts';
+import { createChallengeDuel, newChallengeId, retryBotChallengeSaves, saveBotChallenge } from './bot-challenge-client.ts';
+import { showChallengeSetup } from './bot-challenge-setup.ts';
+import { createMortalKombatDuel, MortalKombatRun, type MortalKombatDuel } from '../shared/mortal-kombat.ts';
+import { FINAL_CHAMPION_DESCRIPTION, FINAL_CHAMPION_STATUS, finalChampionCombatBonus } from '../shared/game.ts';
+import { mortalKombatLadderMarkup } from './mortal-kombat-ladder.ts';
+import './mortal-kombat-ladder.css';
 import { isReplayViewer, mountReplayLibrary, OnlineReplayDownload } from './replay-library.ts';
 import { replayCameraPose, type ReplayCameraPose } from './replay-camera.ts';
 import { layoutReplayLabels } from './replay-label-layout.ts';
@@ -59,7 +67,7 @@ import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMO
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
-import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION } from '../shared/game.ts';
+import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
@@ -167,9 +175,13 @@ import {
   type MovementPreviewCommand,
   baseSquareAt,
   armDaWizPreview,
+  bakDoorDestinations,
   arcaneMisslePath,
   chainLightningCanTarget,
   mindBlastCanTarget,
+  blinkDestinationValid,
+  blinkHandCostEligible,
+  blinkTeleportRange,
   arkaneArowPath,
   cardBaseValue,
   cardDefinition,
@@ -351,6 +363,7 @@ app.innerHTML = `
     <div class="choice-modal hidden" id="endTurnReminder" role="dialog" aria-modal="true" aria-labelledby="endTurnReminderTitle"></div>
     <div class="choice-modal combat-reveal-modal hidden" id="combatRevealModal"></div>
     <div class="match-results-modal hidden" id="matchResultsModal" role="dialog" aria-modal="true" aria-labelledby="matchResultsTitle"></div>
+    <dialog class="mortal-kombat-modal" id="mortalKombatLadder" aria-labelledby="mortalKombatTitle"></dialog>
     <div class="hints-modal hidden" id="hintsModal" role="dialog" aria-modal="true" aria-labelledby="hintsTitle"><section class="hints-window"><button class="hints-language" id="hintsLanguage" type="button">RU</button><nav class="hints-tabs" aria-label="Help sections"><button class="active" id="hintsTab" type="button">Hints</button><button id="characterTab" type="button">Character</button></nav><button class="hints-close" id="hintsClose" type="button" aria-label="Close hints">×</button><div class="hints-content" id="hintsContent"></div></section></div>
     <div class="discard-modal hidden" id="discardModal" role="dialog" aria-modal="true" aria-labelledby="discardTitle"><section class="discard-window"><button class="hints-close" id="discardClose" type="button" aria-label="Close Discard Deck">×</button><div id="discardContent"></div></section></div>
     <div class="card-hover-preview hidden" id="cardHoverPreview"></div>
@@ -369,6 +382,11 @@ let playback: { cursor: ReplayCursor; nextAt: number; deadline: number;
   gap: number; quietSince?: number; boardPose: ReplayCameraPose; shot: boolean; finished: boolean } | undefined;
 let mode: 'hotseat' | 'online' = 'hotseat';
 let restartHotseat: (() => Promise<void>) | null = null;
+type BotChallengeSession = { run: BotChallenge; duel: ChallengeDuel | null; starting: boolean;
+  saveState: 'idle' | 'saving' | 'saved' | 'queued' | 'failed' };
+let botChallengeSession: BotChallengeSession | null = null;
+type MortalKombatSession = { run: MortalKombatRun; duel: MortalKombatDuel | null; starting: boolean };
+let mortalKombatSession: MortalKombatSession | null = null;
 let hotseatBotSeats: PlayerId[] = [];
 let merylinBotWorker: Worker | null = null;
 let merylinBotTimer: ReturnType<typeof setTimeout> | undefined;
@@ -648,7 +666,8 @@ document.querySelector('#closeCharacterBrowser')!.addEventListener('click', () =
   document.querySelector('.mode-grid')?.classList.remove('hidden');
   lobby.scrollIntoView({ block: 'start' });
 });
-mountStatisticsPanel(document.querySelector<HTMLElement>('#openStatistics')!);
+mountStatisticsPanel(document.querySelector<HTMLElement>('#openStatistics')!, DUEL_BOT_CHARACTERS);
+if (!isReplayViewer) void retryBotChallengeSaves();
 const replayLibrary = mountReplayLibrary(document.querySelector<HTMLButtonElement>('#openSavedReplays')!, updateMatchReplayButtons);
 document.querySelector('#openStatistics')!.addEventListener('click', () => { cameraKeys.clear(); });
 document.querySelector('#freeMoveButton')!.addEventListener('click', () => dispatch({ type: 'free-move', playerId: actingPlayer() }));
@@ -729,7 +748,7 @@ handPreviewRegion.addEventListener('pointerout', (event) => {
 });
 // Keep src/hotkeys.ts in sync when changing these shortcuts.
 window.addEventListener('keydown', (event) => {
-  if (isReplayViewer || replayLibrary.dialogOpen || document.querySelector<HTMLDialogElement>('#statisticsDialog')?.open) return;
+  if (isReplayViewer || replayLibrary.dialogOpen || document.querySelector('#statisticsDialog[open], #mortalKombatLadder[open]')) return;
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
   // The diagnostics handler below owns these combinations; do not also Dash.
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === 'KeyR' || event.code === 'KeyD')) return;
@@ -968,14 +987,13 @@ const oracleCardPulses = new Map<string, { startsAt: number; order: number }>();
 let oracleRevealPulseAt = -Infinity;
 
 function syncOraclePresentation(previous: GameState, current: GameState) {
-  const before = previous.pendingAttack as (NonNullable<GameState['pendingAttack']> & { oracleRevealedThisCombat?: boolean }) | null;
-  const after = current.pendingAttack as typeof before;
-  if (after?.oracleRevealedThisCombat && (!before?.oracleRevealedThisCombat || before.cardInstanceId !== after.cardInstanceId)) {
+  const before = previous.pendingAttack;
+  const after = current.pendingAttack;
+  if (after?.oracleAttackRevealed && (!before?.oracleAttackRevealed || before.cardInstanceId !== after.cardInstanceId)) {
     const character = dummyGroups.get(after.defenderId);
     oracleRevealPulseAt = performance.now();
     if (character) oracleRevealVisuals.push(new OracleVisual(scene, character, oracleRevealPulseAt));
-    const oracle = current.players[after.defenderId].hand.find(card => card.cardId === 'oracle');
-    if (oracle) oracleCardPulses.set(oracle.instanceId, { startsAt: oracleRevealPulseAt, order: 0 });
+    if (after.oracleInstanceId) oracleCardPulses.set(after.oracleInstanceId, { startsAt: oracleRevealPulseAt, order: 0 });
   }
   if (previous.combatReveal?.defendCardId !== 'oracle' && current.combatReveal?.defendCardId !== 'oracle' && !pendingOracle && !oracleBlockVisual) return;
   let order = 0;
@@ -1154,7 +1172,13 @@ function showFormatSelect(flow: 'hotseat' | 'online') {
   const panel = byId('onlineWaiting');
   panel.classList.remove('hidden');
   document.querySelector('.mode-grid')?.classList.add('hidden');
-  panel.innerHTML = `<p class="eyebrow">${flow === 'hotseat' ? 'Hotseat' : 'Multiplayer'}</p><h2>Choose Game Format</h2><div class="character-choices"><button data-format="duel"><strong>1 versus 1</strong><small>One match · 2 Players</small></button><button data-format="bo3"><strong>Best-of-Three</strong><small>1 versus 1 or The Tournament · up to 3 matches</small></button><button data-format="ffa"><strong>Free For All</strong><small>Lordaeron Arena · 3 Players</small></button></div>`;
+  panel.innerHTML = `<p class="eyebrow">${flow === 'hotseat' ? 'Hotseat' : 'Multiplayer'}</p><h2>Choose Game Format</h2><div class="character-choices"><button data-format="duel"><strong>1 versus 1</strong><small>One match · 2 Players</small></button><button data-format="bo3"><strong>Best-of-Three</strong><small>1 versus 1 or The Tournament · up to 3 matches</small></button><button data-format="ffa"><strong>Free For All</strong><small>Lordaeron Arena · 3 Players</small></button></div>
+    ${flow === 'hotseat' ? `<div class="character-choices">
+      <button type="button" id="openBotChallenge"><strong>Bot Challenge</strong><small>Team elimination against Tactical Bots</small></button>
+      <button type="button" id="openMortalKombat"><strong>Mortal Kombat</strong><small>Solo ladder against every Tactical Bot</small></button>
+    </div>` : ''}`;
+  panel.querySelector<HTMLButtonElement>('#openBotChallenge')?.addEventListener('click', showBotChallengeSize);
+  panel.querySelector('#openMortalKombat')?.addEventListener('click', showMortalKombatCharacterSelect);
   panel.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((button) => button.addEventListener('click', () => {
     const format = button.dataset.format as GameFormat;
     if (format === 'bo3') showBestOfThreeModeSelect(flow);
@@ -1172,7 +1196,7 @@ type HotseatOpponent = HotseatCharacter | 'dummy';
 type HotseatArena = 'nagrand' | 'trench' | 'pipe';
 const KAZKA_TRAIT_DESCRIPTION = "Record each Character's Square and HP at the start of their turn. When they leave that Square, a Hologram remains until their next turn, or until they end their turn back there. Narrative effects may target Kazka or a visible enemy within her Attack Range: return a character to their recorded Square, revert their HP, or copy the top Card of an enemy's Removed Deck into that enemy's Hand. Each enemy has a Removed Deck for negative Status Cards Removed during play. Once per Round, at the end of a turn after an enemy has added at least 3 more Cards since their last Choice Event, that enemy chooses: lose 1 HP and draw 1 Card, or discard 1 Card. Kazka gains 1 HP if they draw, or draws 1 Card if they discard.";
 const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: string; hp: number; movement: number; attackRange: number; trait: string; traitIcon: GameIconName; traitDescription: string }> = {
-  shinobi: { name: 'Obi Wan Shinobi', hp: 20, movement: 2, attackRange: 1, trait: 'Lightsaber', traitIcon: 'lightsaber', traitDescription: "If Shinobi did not move during his turn, gain +1 ATT, +1 DEF, and +1 MOV until the end of his next turn. Movement caused by Shinobi's own Attack or Defence does not prevent this trait." },
+  shinobi: { name: 'Obi Wan Shinobi', hp: 20, movement: 2, attackRange: 1, trait: 'Lightsaber', traitIcon: 'lightsaber', traitDescription: LIGHTSABER_DESCRIPTION },
   orkk: { name: 'Da Orkk', hp: 24, movement: 3, attackRange: 1, trait: 'Rage', traitIcon: 'rage', traitDescription: "Gain 1 Rage when Da Orkk takes damage from a card or action, at most once per overall effect. Burning Cards resolved together during Dash or at turn end grant at most 1 Rage in total, even with Double! active. At the start of his turn, gain 1 Rage if his Shield is not equipped, he has 0 Rage, and his trait is not blocked. Attack Cards gain the full bonus from all Rage and consume the applied stacks after combat, except when attacking an Object. Remove 1 Rage at turn end." },
   magician: { name: 'Long Hat Logan', hp: 17, movement: 3, attackRange: 2, trait: 'Classic Wizardry', traitIcon: 'magic', traitDescription: 'Generate 1 Mana after resolving an Attack or Perk spell, up to 3. At 3 Mana, Logan may Consume it at the start of his turn to gain +1 Attack Range and enable advanced spell effects until turn end.' },
   'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell. ' + BLESSING_HAND_LIMIT_DESCRIPTION },
@@ -1276,6 +1300,129 @@ function showHotseatTournamentSelect(selected: HotseatCharacter[] = []) {
   panel.querySelector<HTMLButtonElement>('#backTournament')!.addEventListener('click', () => selected.length ? showHotseatTournamentSelect(selected.slice(0, -1)) : showBestOfThreeModeSelect('hotseat'));
 }
 
+
+function showMortalKombatCharacterSelect() {
+  const panel = byId('onlineWaiting');
+  panel.innerHTML = `<p class="eyebrow">Hotseat Duel · Mortal Kombat</p><h2>Choose your Character</h2>
+    <p>Defeat all ${DUEL_BOT_CHARACTERS.length} Tactical Bots in succession.</p>
+    <div class="character-choices">${CHARACTER_BROWSER_ORDER.map(character => characterSelectButton(character, 'data-hotseat-character')).join('')}</div>
+    <button class="lobby-back-button" type="button" id="mortalKombatBack">Back to Game Format</button>`;
+  panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach(button => {
+    button.onclick = () => {
+      const character = button.dataset.hotseatCharacter as HotseatCharacter;
+      const session: MortalKombatSession = { run: new MortalKombatRun(character, DUEL_BOT_CHARACTERS), duel: null, starting: false };
+      mortalKombatSession = session;
+      showMortalKombatLadder(session);
+    };
+  });
+  panel.querySelector<HTMLButtonElement>('#mortalKombatBack')!.onclick = () => showFormatSelect('hotseat');
+}
+
+function showMortalKombatLadder(session: MortalKombatSession) {
+  const duel = session.run.next;
+  if (!duel || session.starting || mortalKombatSession !== session) return;
+  const dialog = document.querySelector<HTMLDialogElement>('#mortalKombatLadder')!;
+  dialog.innerHTML = mortalKombatLadderMarkup(session.run, duel, session.duel?.index,
+    character => ({ name: CHARACTER_SELECT_INFO[character].name, portrait: characterProfile(character) }), arenaLabel(duel.arena));
+  const fight = dialog.querySelector<HTMLButtonElement>('[data-ladder-fight]')!;
+  const back = dialog.querySelector<HTMLButtonElement>('[data-ladder-back]')!;
+  const label = dialog.querySelector<HTMLElement>('[data-ladder-loading]')!;
+  const close = () => {
+    if (session.starting) return;
+    dialog.close();
+    if (session.duel) {
+      document.querySelector<HTMLButtonElement>('#nextMortalKombatDuel')?.focus();
+    } else {
+      mortalKombatSession = null;
+    }
+  };
+  dialog.oncancel = event => { event.preventDefault(); close(); };
+  back.onclick = close;
+  fight.onclick = async () => {
+    if (session.starting || session.run.next !== duel) return;
+    const restarting = Boolean(session.duel);
+    session.starting = true;
+    fight.disabled = back.disabled = true;
+    label.textContent = 'Preparing duel…';
+    try {
+      await startHotseatState(() => createMortalKombatDuel(duel), true, restarting, () => {
+        if (mortalKombatSession !== session || session.run.next !== duel) return false;
+        botChallengeSession = null;
+        session.duel = duel;
+        dialog.close();
+        return true;
+      });
+      if (dialog.open) {
+        label.textContent = 'The duel could not load. Try again.';
+        fight.disabled = back.disabled = false;
+        fight.focus();
+      }
+    } finally {
+      session.starting = false;
+    }
+  };
+  dialog.showModal();
+  fight.focus();
+}
+
+function showBotChallengeSize() {
+  showChallengeSetup(byId('onlineWaiting'), DUEL_BOT_CHARACTERS, character => characterSelectButton(character, 'data-hotseat-character'),
+    () => showFormatSelect('hotseat'), beginBotChallenge);
+}
+
+function beginBotChallenge(team: readonly HotseatCharacter[], tester: string) {
+  if (botChallengeSession?.starting) return;
+  const session: BotChallengeSession = { run: new BotChallenge(newChallengeId(), tester, team, Date.now()), duel: null, starting: false, saveState: 'idle' };
+  botChallengeSession = session;
+  const panel = byId('onlineWaiting');
+  panel.innerHTML = '<p class="eyebrow">Bot Challenge</p><h2>Preparing first duel</h2><button type="button" id="retryChallengeStart" hidden>Retry</button>'
+    + '<button type="button" class="lobby-back-button" id="cancelChallengeStart" hidden>Back</button>';
+  const retry = panel.querySelector<HTMLButtonElement>('#retryChallengeStart')!;
+  const cancel = panel.querySelector<HTMLButtonElement>('#cancelChallengeStart')!;
+  async function prepare() {
+    retry.hidden = true; cancel.hidden = true;
+    await startChallengeDuel(session);
+    if (!session.duel) { retry.hidden = false; cancel.hidden = false; }
+  }
+  retry.onclick = () => void prepare();
+  cancel.onclick = () => { botChallengeSession = null; showBotChallengeSize(); };
+  void prepare();
+}
+
+async function startChallengeDuel(session: BotChallengeSession) {
+  const duel = session.run.next;
+  if (!duel || session.starting || botChallengeSession !== session) return;
+  session.starting = true;
+  try {
+    await startHotseatState(() => createChallengeDuel(duel), true, Boolean(session.duel), () => {
+      if (botChallengeSession !== session || session.run.next !== duel) return false;
+      mortalKombatSession = null;
+      session.duel = duel;
+      return true;
+    });
+  } finally { session.starting = false; }
+}
+
+function saveChallengeResults(session: BotChallengeSession, record: BotChallengeRecord) {
+  if (session.saveState === 'saving' || session.saveState === 'saved') return;
+  session.saveState = 'saving';
+  void saveBotChallenge(record).then(saved => { session.saveState = saved ? 'saved' : 'queued'; })
+    .catch(() => { session.saveState = 'failed'; }).finally(() => {
+      if (botChallengeSession === session) updateChallengeSaveStatus(session);
+    });
+}
+
+function updateChallengeSaveStatus(session: BotChallengeSession) {
+  const text = document.getElementById('challengeSaveStatus');
+  if (text) text.textContent = {
+    idle: '', saving: 'Saving challenge statistics…', saved: 'Saved to Bot Challenge Stats.',
+    queued: 'Saved in this browser for retry. Statistics storage is unavailable.',
+    failed: 'Could not save the challenge statistics.',
+  }[session.saveState];
+  const retry = document.querySelector<HTMLButtonElement>('#retrySaveBotChallenge');
+  if (retry) retry.hidden = session.saveState !== 'queued' && session.saveState !== 'failed';
+}
+
 function startHotseatSeries(seriesMode: BestOfThreeMode, characters: Record<'P1' | 'P2', readonly [HotseatCharacter, HotseatCharacter]>) {
   const perkMode = selectedPerkMode;
   void startHotseatState(() => createBestOfThreeState(seriesMode, characters, true, perkMode));
@@ -1297,13 +1444,20 @@ function startHotseat(character: HotseatCharacter, format: GameFormat, opponentC
   }, bot);
 }
 
-function startHotseatState(createState: () => GameState, bot = false, restarting = false): Promise<void> {
+function startHotseatState(createState: () => GameState, bot = false, restarting = false, acceptDuel?: () => boolean): Promise<void> {
   const state = createState();
   return trackGameAssetPreparation(prepareGameResources(
     (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
     Object.values(state.players).map(player => player.character),
   ).then(() => {
-    restartHotseat = () => startHotseatState(createState, bot, true);
+    if (acceptDuel) {
+      if (!acceptDuel()) return;
+      restartHotseat = null;
+    } else {
+      botChallengeSession = null;
+      mortalKombatSession = null;
+      restartHotseat = () => startHotseatState(createState, bot, true);
+    }
     enterHotseatState(state, bot, restarting);
   }), true).catch(error => reportDiagnosticError('Could not prepare match resources.', error));
 }
@@ -2006,6 +2160,8 @@ function renderRequiredDiscardNotice() {
   let playerId: PlayerId | undefined;
   let count = 1;
   let cardType = 'card';
+  let action = 'Discard';
+  let source = 'from your Hand';
 
   switch (state.phase as string) {
     case 'choosing-end-discard':
@@ -2025,6 +2181,7 @@ function renderRequiredDiscardNotice() {
     case 'choosing-grimoire-discard':
       playerId = state.pendingAttack?.defenderId;
       count = state.pendingAttack?.grimoireDiscardsRemaining ?? 0;
+      action = 'Remove';
       break;
     case 'choosing-decay-discard':
       playerId = state.decay?.targetId;
@@ -2036,7 +2193,8 @@ function renderRequiredDiscardNotice() {
       break;
     case 'choosing-blink-discard':
       playerId = state.pendingAttack?.defenderId;
-      cardType = 'other card';
+      cardType = 'card';
+      if (playerId && state.players[playerId].deck.length > 0) source = 'from your Hand or the top of your Deck';
       break;
     case 'choosing-preparation-discard':
       playerId = state.preparation?.casterId;
@@ -2057,7 +2215,7 @@ function renderRequiredDiscardNotice() {
   const viewerId = mode === 'online' ? localSeat : actingPlayer();
   const visible = Boolean(playerId && count > 0 && viewerId === playerId && canLocalAct(playerId));
   requiredDiscardNotice.classList.toggle('hidden', !visible);
-  requiredDiscardNotice.textContent = visible ? `Discard ${count} ${cardType}${count === 1 ? '' : 's'} from your Hand` : '';
+  requiredDiscardNotice.textContent = visible ? `${action} ${count} ${cardType}${count === 1 ? '' : 's'} ${source}` : '';
 }
 
 function renderUI() {
@@ -2150,6 +2308,12 @@ function renderUI() {
     prompt.textContent = `${choiceLabel}: ${selectedBody} · Left/Right or click to switch · Enter to confirm${spectrePerkOrigin.perkId === 'devour' ? '' : ' · Escape to cancel'}`;
   }
   if (select.kind === 'attack' && actor.character === 'spectre') prompt.textContent = `Preferred attack origin: ${selectedSpectreAttackOrigin === 'replica' ? 'Replica' : 'Spectre'} · targets available to either body are highlighted`;
+  if (gameState.phase === 'choosing-bak-door' && gameState.bakDoor) {
+    const defender = gameState.players[gameState.bakDoor.combat.defenderId];
+    prompt.textContent = canLocalAct(defender.id)
+      ? defender.shieldEquipped ? 'Bak Door · Choose a highlighted Square' : 'Bak Door · Choose a highlighted Shield'
+      : `Waiting for ${defender.name} to resolve Bak Door.`;
+  }
   if (gameState.phase === 'double-jump') prompt.textContent = `Double Jump: ${gameState.doubleJump?.stepsRemaining ?? 0} one-square steps remain`;
   if (gameState.phase === 'wreckna-wisdom-discard') prompt.textContent = 'Phylactery of Wisdom: select 1 Card from Hand to discard before choosing a Defend Card';
   if (gameState.phase === 'choosing-end-discard' && actor.hand.length <= 5) prompt.textContent = 'Hand limit satisfied · discard more eligible cards or select End Turn';
@@ -2194,8 +2358,11 @@ function renderUI() {
   if (gameState.phase === 'choosing-mind-tricks-discard') prompt.textContent = `Mind Tricks: reveal up to ${gameState.mindTricks!.maxDiscards} card${gameState.mindTricks!.maxDiscards === 1 ? '' : 's'} · Escape cancels before the first reveal`;
   if (gameState.phase === 'choosing-mind-tricks-enemy-discard') prompt.textContent = `Mind Tricks: discard ${gameState.mindTricks!.enemyDiscardsRemaining} card${gameState.mindTricks!.enemyDiscardsRemaining === 1 ? '' : 's'}`;
   if (gameState.phase === 'choosing-preparation-teleport') prompt.textContent = 'Preparation: select a visible Object to swap places with · Escape to cancel';
-  if (gameState.phase === 'choosing-blink-teleport') prompt.textContent = 'Blink: choose a visible empty Square before combat';
-  if (gameState.phase === 'choosing-blink-discard') prompt.textContent = 'Blink: discard another Card from Hand as an extra cost';
+  if (gameState.phase === 'choosing-blink-teleport') {
+    const defender = gameState.players[gameState.pendingAttack!.defenderId];
+    prompt.textContent = `Blink · Choose a visible empty Square within Range ${blinkTeleportRange(gameState, defender)}`;
+  }
+  if (gameState.phase === 'choosing-blink-discard') prompt.textContent = 'Blink · Discard a Card';
   if (gameState.phase === 'choosing-base-placement') prompt.textContent = `${gameState.players[gameState.activePlayerId].name}: choose a Square on a bright red unclaimed base`;
   if (gameState.phase === 'choosing-preparation-discard') prompt.textContent = 'Preparation: select any eligible Card from your Hand to discard';
   if (gameState.phase === 'choosing-lens-target') prompt.textContent = gameState.lensSelection?.entryId ? 'Second Lens: select a highlighted enemy or Object within Range 2' : 'Lens: select a highlighted enemy, Object or second Lens within Range 2';
@@ -2205,7 +2372,10 @@ function renderUI() {
   if (gameState.phase === 'confirming-lens-destruction') prompt.textContent = 'Lens: confirm the Object Attack or cancel.';
   if (gameState.phase === 'choosing-pyrodash-direction') prompt.textContent = `Pyrodash: click a highlighted lane ${gameState.pyrodash?.lens ? 'from the Lens ' : ''}toward the target · ${(gameState.pyrodash?.fp ?? 0) + (gameState.pyrodash?.burningDiscarded ?? 0)} Squares (FP+X; X = ${gameState.pyrodash?.burningDiscarded ?? 0} Burning Cards spent) · Reflections are automatic`;
   if (gameState.phase === 'choosing-snowball-discard') prompt.textContent = 'Snowball Effect: select any eligible Card from your Hand to discard';
-  if (gameState.phase === 'choosing-grimoire-discard') prompt.textContent = `Grimoire Cleanse: discard ${gameState.pendingAttack?.grimoireDiscardsRemaining ?? 0} more Card(s)`;
+  if (gameState.phase === 'choosing-grimoire-discard') {
+    const remaining = gameState.pendingAttack?.grimoireDiscardsRemaining ?? 0;
+    prompt.textContent = `Grimoire Cleanse · Remove ${remaining} more Card${remaining === 1 ? '' : 's'}`;
+  }
   if (gameState.phase === 'choosing-shadow-barter-discard') prompt.textContent = 'Shadow Barter: the target must discard 1 Card';
   if (gameState.phase === 'choosing-shadow-barter-tomb-square') prompt.textContent = `Shadow Barter: create a Tomb within Range ${effectiveAttackRange(gameState, actor)}`;
   if (gameState.phase === 'choosing-arcane-missle-target') prompt.textContent = 'Arcane Missile: select a valid enemy · Escape to cancel';
@@ -2337,6 +2507,19 @@ function seriesMatchResults(result: SeriesMatchResult) {
   return `<section class="series-match-result"><h3>Match ${result.match} · ${arenaName}</h3><p>Player ${result.winnerId.slice(1)} · ${escapeHtml(winner.name)} wins · Round ${result.round} · Match duration: ${formatSummaryDuration(result.durationMs)}</p>${matchStatsTable(result.players)}</section>`;
 }
 
+
+function challengeResultsSummary(session: BotChallengeSession) {
+  const team = (seat: 'P1' | 'P2') => session.run.survivors[seat].map(character => escapeHtml(CHARACTER_SELECT_INFO[character].name)).join(', ') || 'Eliminated';
+  const completed = session.run.completed();
+  return '<div class="challenge-survivors"><p><strong>Human survivors · ' + escapeHtml(session.run.tester) + '</strong> · ' + team('P1')
+    + '</p><p><strong>Bot survivors</strong> · ' + team('P2') + '</p></div>'
+    + (completed ? '<div class="match-results-scroll"><table><thead><tr><th>Team round</th><th>Human</th><th>Bot</th><th>Arena</th><th>Winner</th></tr></thead><tbody>'
+      + completed.matches.map(match => '<tr><td>' + match.round + '</td><td>' + escapeHtml(CHARACTER_SELECT_INFO[match.human].name) + '</td><td>'
+        + escapeHtml(CHARACTER_SELECT_INFO[match.bot].name) + '</td><td>' + escapeHtml(arenaLabel(match.arena)) + '</td><td>'
+        + (match.winner === 'P1' ? 'Human' : match.winner === 'P2' ? 'Bot' : 'Draw') + '</td></tr>').join('')
+      + '</tbody></table></div><p id="challengeSaveStatus" role="status"></p>' : '');
+}
+
 function renderMatchResults() {
   const modal = byId('matchResultsModal');
   if (gameState.phase !== 'finished') {
@@ -2345,6 +2528,14 @@ function renderMatchResults() {
     modal.innerHTML = '';
     return;
   }
+  const challenge = mode === 'hotseat' ? botChallengeSession : null;
+  if (challenge?.duel && challenge.run.record(challenge.duel, gameState)) {
+    const completed = challenge.run.completed();
+    if (completed) saveChallengeResults(challenge, completed);
+  }
+  const completedChallenge = challenge?.run.completed();
+  const ladder = mode === 'hotseat' && !isReplayViewer ? mortalKombatSession : null;
+  if (ladder?.duel) ladder.run.record(ladder.duel, gameState);
   ensureMatchEndPresentation();
   if (matchEndPresentation?.phase !== 'ready') {
     modal.classList.add('hidden');
@@ -2361,24 +2552,48 @@ function renderMatchResults() {
       ? (['P1', 'P2'] as const).map((id) => `<button type="button" data-series-ready="${id}" ${series.ready.includes(id) ? 'disabled' : ''}>${series.ready.includes(id) ? `Player ${id.slice(1)} ready` : `${readyLabel} · Player ${id.slice(1)}`}</button>`).join('')
       : `<button type="button" data-series-ready="${localSeat ?? ''}" ${!localSeat || series.ready.includes(localSeat) ? 'disabled' : ''}>${localSeat && series.ready.includes(localSeat) ? 'Waiting for other Player' : readyLabel}</button>`
     : '';
-  const seriesHeading = series ? `<p>BEST-OF-THREE · MATCH ${series.match} · SERIES ${series.wins.P1}-${series.wins.P2}</p>` : '<p>MATCH COMPLETE</p>';
+  const seriesHeading = ladder?.duel
+    ? `<p>MORTAL KOMBAT · DUEL ${ladder.duel.index + 1} OF ${ladder.run.duels.length}</p>`
+    : challenge?.duel ? '<p>BOT CHALLENGE · TEAM ROUND ' + challenge.duel.round + ' · DUEL ' + challenge.duel.number + '</p>' : series ? `<p>BEST-OF-THREE · MATCH ${series.match} · SERIES ${series.wins.P1}-${series.wins.P2}</p>` : '<p>MATCH COMPLETE</p>';
   const matchDuration = formatSummaryDuration(elapsedSummaryDuration(gameState.matchStartedAt, gameState.matchEndedAt));
   const durationSummary = `<p class="match-results-duration">Match duration: <strong>${matchDuration}</strong>${series ? ` · ${series.mode === 'tournament' ? 'Tournament' : 'Series'} total duration: <strong>${formatSummaryDuration(elapsedSummaryDuration(series.startedAt, series.endedAt ?? gameState.matchEndedAt))}</strong>` : ''}</p>`;
   const resultTables = series && !seriesContinuing
     ? `<div class="series-results-list">${series.results.map(seriesMatchResults).join('')}</div>`
     : matchStatsTable(gameState.players);
   const restart = mode === 'hotseat' ? restartHotseat : null;
-  const hotseatControls = restart
+  const challengeControls = challenge ? (challenge.run.next
+    ? '<button type="button" id="nextChallengeDuel">' + (gameState.winner ? 'Next Duel' : 'Replay Drawn Matchup') + '</button>'
+    : '<button type="button" id="retrySaveBotChallenge" hidden>Retry Save</button>')
+    + '<button type="button" id="backFromHotseatMatch">Back</button>' : '';
+  const ladderControls = ladder
+    ? (ladder.run.next ? `<button type="button" id="nextMortalKombatDuel">${winner ? 'Climb to Next Duel' : 'Replay Drawn Duel'}</button>` : '')
+      + '<button type="button" id="backFromHotseatMatch">Back to Main Menu</button>'
+    : '';
+  const ladderTitle = ladder && !ladder.run.next ? ladder.run.wins === ladder.run.duels.length ? 'Ladder cleared' : 'Run ended' : '';
+  const hotseatControls = ladder ? ladderControls : challenge ? challengeControls : restart
     ? `<button type="button" id="restartHotseatMatch"${series ? ' title="Restart the series from Match 1"' : ''}>Restart</button><button type="button" id="backFromHotseatMatch">Back</button>`
     : '';
   const replay = currentReplaySummary();
   const replaySaved = Boolean(replay && replayLibrary.isSaved(replay.id));
   const replayControls = replay ? `<button type="button" id="playMatchReplay" ${replayRequestBusy ? 'disabled' : ''}>Play Replay</button>
     <button type="button" id="saveMatchReplay" ${replayRequestBusy || replaySaved ? 'disabled' : ''}>${replaySaved ? 'Replay Saved' : 'Save Replay'}</button>` : '';
-  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results'}</h2>${durationSummary}${resultTables}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}${seriesContinuing ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
+  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${ladderTitle || (completedChallenge ? (completedChallenge.winner === 'P1' ? 'Human team wins' : 'Bot team wins') : winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results')}</h2>${durationSummary}${ladder ? `<p>${ladder.run.wins} of ${ladder.run.duels.length} opponents defeated</p>` : ''}${resultTables}${challenge ? challengeResultsSummary(challenge) : ''}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}${seriesContinuing || challenge?.run.next || ladder?.run.next ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
   modal.classList.remove('hidden');
   modal.querySelector('#playMatchReplay')?.addEventListener('click', () => void useCompletedReplay(false));
   modal.querySelector('#saveMatchReplay')?.addEventListener('click', () => void useCompletedReplay(true));
+  if (challenge) {
+    updateChallengeSaveStatus(challenge);
+    modal.querySelector<HTMLButtonElement>('#nextChallengeDuel')?.addEventListener('click', event => {
+      const next = event.currentTarget as HTMLButtonElement;
+      next.disabled = true;
+      void startChallengeDuel(challenge).finally(() => { next.disabled = false; });
+    });
+    if (completedChallenge) modal.querySelector('#retrySaveBotChallenge')?.addEventListener('click', () => {
+      saveChallengeResults(challenge, completedChallenge);
+      updateChallengeSaveStatus(challenge);
+    });
+  }
+  if (ladder) modal.querySelector('#nextMortalKombatDuel')?.addEventListener('click', () => showMortalKombatLadder(ladder));
   const restartButton = modal.querySelector<HTMLButtonElement>('#restartHotseatMatch');
   if (restartButton && restart) restartButton.addEventListener('click', () => {
     restartButton.disabled = true;
@@ -2479,15 +2694,11 @@ function characterTraitHtml(ru: boolean) {
   const copy = {
     shinobi: {
       trait: 'Lightsaber',
-      description: ru
-        ? 'Если Оби Ван Шиноби завершает свой ход, не перемещаясь, Lightsaber активируется и до конца его следующего хода даёт +1 к значениям ATT и DEF карт, а также +1 MOV. Перемещение от собственных карт Атаки или Защиты не мешает активации; обычное или вызванное врагом перемещение мешает. Некоторые эффекты могут активировать или продлить Lightsaber отдельно.'
-        : 'If Obi Wan Shinobi ends his turn without moving, Lightsaber activates until the end of his next turn, adding +1 to Attack and Defend Card Values and +1 MOV. Movement from his own Attack or Defend Cards does not prevent activation; normal movement or enemy-forced movement does. Some Card effects can activate or extend Lightsaber separately.',
+      description: LIGHTSABER_DESCRIPTION,
       detail: ru
         ? '-MOV Stacks: карты статуса Pinned, создаваемые Атаками и Перками Оби Вана. Каждая карта Pinned в Руке уменьшает MOV персонажа на 1. Одна из этих карт удаляется в конце следующего последовательного хода этого персонажа; новая карта Pinned не может быть удалена в тот же ход, в котором она была получена.'
         : "-MOV Stacks: Pinned Status Cards generated by Obi Wan's Attacks and Perks. Each Pinned Card decreases a character's MOV stat by 1 while it is in Hand. One of these Cards is removed at the end of that character's next consecutive turn; newly gained Pinned cannot be removed during the same turn it was gained.",
-      status: ru
-        ? `Сейчас: ${player.lightsaberBuff ? 'активен' : 'неактивен'}${player.lightsaberStacks ? ` · продление: ${player.lightsaberStacks}` : ''}.`
-        : `Current state: ${player.lightsaberBuff ? 'active' : 'inactive'}${player.lightsaberStacks ? ` · duration stacks: ${player.lightsaberStacks}` : ''}.`,
+      status: `Lightsaber stacks: ${lightsaberStackCount(player)}/${MAX_LIGHTSABER_STACKS}.`,
     },
     orkk: {
       trait: 'Rage',
@@ -2925,6 +3136,9 @@ function playerAbilityIcon(player: GameState['players'][PlayerId]) {
 }
 
 function playerStatusIcons(player: GameState['players'][PlayerId]) {
+  const championIcon = player.hp > 0 && player.mortalKombatChampion
+    ? `<div class="status-icon final-champion-status" tabindex="0" aria-label="${FINAL_CHAMPION_STATUS}">${gameIcon('might')}<b>+1</b><span class="status-tooltip"><strong>${FINAL_CHAMPION_STATUS}</strong>${FINAL_CHAMPION_DESCRIPTION}</span></div>`
+    : '';
     const fyrestarterIcon = player.hp > 0 && (player.fyrestarter || player.fyrestarterBurningProtection) ? `<div class="status-icon" tabindex="0">${gameIcon('burning')}<span class="status-tooltip"><strong>Fyrestarter</strong>${player.fyrestarter?.stage === 'active' ? `Spend all Dash MOV or select End Turn to land and end your turn. Another Action or Escape stops the Dash early. ${player.fyrestarter.ignorePenalties ? 'MOV penalties are ignored during this Dash. ' : ''}${player.fyrestarter.level >= 3 ? `${3 - player.fyrestarter.patchesCreated} Patches of Flames remaining. ` : ''}` : ''}${player.fyrestarterBurningProtection ? 'Burning Damage is prevented through the end of this turn.' : ''}</span></div>` : '';
     const ward = player.flameWard;
     const wardIcon = player.hp > 0 && ward && (!ward.triggered || ward.level >= 3) ? `<div class="status-icon flame-ward-status${ward.level >= 3 && !ward.triggered ? ' flame-ward-charged' : ''}" tabindex="0" aria-label="Flame Ward${ward.triggered ? ': Range bonus' : ': enemy movement triggers Burning'}">${gameIcon('flame-ward')}<span class="status-tooltip"><strong>Flame Ward · Level ${ward.level}</strong>${ward.triggered ? 'Shield already fired. ' : `The first enemy that moves onto or through a Square within your current Attack Range and line of sight receives Burning${ward.level >= 2 ? ' and takes 1 Damage' : ''}. The shield then fires and is consumed. `}${ward.level >= 3 ? `+1 Attack Range during enemy turns until the start of your next turn. ${ward.triggered ? 'No unused-Ward reward.' : 'If the Ward remains untriggered, gain 1 Pyro Charge and restore 1 HP at the start of your next turn.'}` : 'Expires at the start of your next turn.'}</span></div>` : '';
@@ -2991,7 +3205,8 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const hexBonusIcon = hexBonus > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${hexBonus}</b><span class="status-tooltip"><strong>Stolen Movement</strong>Wreckna has +${hexBonus} maximum MOV stolen by Drain Strength or Curse. Curse's gain expires at Wreckna's turn end; other matching gains expire with their target. Stolen MOV is immediately usable for Phylactery of Might.</span></div>` : '';
     const hexPenaltyIcon = hexPenalty > 0 ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('movement-blocked')}<b>-${hexPenalty}</b><span class="status-tooltip"><strong>Movement Stolen</strong>Drain Strength, Curse, or Brain Freeze reduced maximum MOV by ${hexPenalty}. The penalty expires at the end of this character's turn.</span></div>` : '';
     const passThroughIcon = player.swiftformCanPassEnemies ? `<div class="status-icon pass-through-status" tabindex="0">${gameIcon('pass-through')}<span class="status-tooltip"><strong>Swiftform</strong>This character can move through enemies this turn, but cannot finish movement on an occupied Square.</span></div>` : '';
-    const lightsaberIcon = player.character === 'shinobi' && player.lightsaberBuff ? `<div class="status-icon lightsaber-active" tabindex="0">${gameIcon('lightsaber')}<span class="status-tooltip"><strong>Lightsaber empowered</strong>+1 ATT / DEF / MOV. Duration stacks: ${player.lightsaberStacks}.</span></div>` : '';
+    const lightsaberStacks = lightsaberStackCount(player);
+    const lightsaberIcon = lightsaberStacks > 0 ? `<div class="status-icon lightsaber-active" tabindex="0" aria-label="Lightsaber: ${lightsaberStacks} of ${MAX_LIGHTSABER_STACKS} stacks">${gameIcon('lightsaber')}<b aria-hidden="true">${lightsaberStacks}</b><span class="status-tooltip"><strong>Lightsaber</strong>${player.traitBlocked ? "Bonuses suppressed." : "+1 ATT / DEF / MOV."} Stacks: ${lightsaberStacks}/${MAX_LIGHTSABER_STACKS}.</span></div>` : '';
     const highgroundIcon = player.highgroundAdvantageBuff ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('highground')}<span class="status-tooltip"><strong>Highground Advantage</strong>The next Attack Card returns to this player's Hand.</span></div>` : '';
     const flagState = (gameState as GameState & { questPhases?: { captureTheFlag?: { flags: { carrierId: PlayerId | null; status: string }[] } | null } }).questPhases?.captureTheFlag;
     const flagCarrier = Boolean(flagState?.flags.some((flag) => flag.status === 'carried' && flag.carrierId === player.id));
@@ -3006,12 +3221,20 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const curseIcon = player.traitBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">CURSE<span class="status-tooltip"><strong>Curse · Trait Blocked</strong>This character's unique passive Trait and its stat bonuses are disabled until the end of this character's turn. Card effects may still create associated statuses or resources where specified.</span></div>` : '';
     const lensBurningIcon = player.hp > 0 && player.lensBurningReady ? `<div class="status-icon" tabindex="0" aria-label="Summon Lens: next magnified Attack applies Burning">${gameIcon('lens-burning')}<span class="status-tooltip"><strong>Summon Lens · Burning Attack</strong>Your next Attack through Lens applies Burning to its target after both Cards’ post-combat effects finish. Independent of Attack Card effect cancellation. Remains until used.</span></div>` : '';
     const shinobiProtectionIcon = player.hp > 0 && player.shinobiTurnProtection ? `<div class="status-icon shinobi-protection-status" tabindex="0" aria-label="Protected from effects until the next turn starts">${gameIcon('shield')}<span class="status-tooltip"><strong>Not a Shinobi You Looking For</strong>Effects cannot be applied to this character until the next turn starts. Ordinary combat Damage still applies.</span></div>` : '';
-    return shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
+    return championIcon + shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
 }
 
 function renderHand() {
   const viewerId = actingPlayer();
   const handElement = byId('hand');
+  if (gameState.phase === 'choosing-bak-door' && gameState.bakDoor) {
+    const defenderId = gameState.bakDoor.combat.defenderId;
+    handElement.innerHTML = canLocalAct(defenderId)
+      ? '<div class="hand-waiting"><button type="button" id="bakDoorSkip">Skip Bak Door</button></div>'
+      : '<div class="hand-waiting">Waiting for Bak Door.</div>';
+    document.querySelector('#bakDoorSkip')?.addEventListener('click', () => dispatch({ type: 'bak-door-choice', playerId: defenderId, to: null }));
+    return;
+  }
   if (gameState.phase === 'choosing-necronomicon-extra-tomb') {
     const casterId = (gameState as GameState & NecronomiconPlacementState).necronomiconExtraTomb?.casterId;
     handElement.innerHTML = viewerId === casterId && canLocalAct(casterId)
@@ -3025,22 +3248,27 @@ function renderHand() {
   const hasHeldExhaust = actualViewer.hand.some((instance) => instance.cardId === 'exhaust');
   const handValueHtml = (instance: typeof viewer.hand[number]) => {
     const card = cardDefinition(instance);
-    const baseValue = cardBaseValue(instance) + defenseCardValueBonus(viewer, instance.cardId, false, gameState);
+    const bonus = card.kind === 'defend' ? defenseCardValueBonus(viewer, instance.cardId, false, gameState)
+      : card.kind === 'attack' ? finalChampionCombatBonus(viewer) : 0;
+    const baseValue = cardBaseValue(instance) + bonus;
     if (card.id === 'arch-beam' || card.id === 'immolate-improved') {
       const preview = fyreAttackPreview?.instanceId === instance.instanceId ? fyreAttackPreview : undefined;
       const immolate = card.id === 'immolate-improved';
       const earned = viewer.pyroChargesGainedThisTurn ?? 0;
       const title = `Base Value + FP from this Attack${immolate ? ' + Pyro Charges gained this turn, including predicted pre-combat absorption while aiming' : ''}`;
-      return `<b title="${title}">${card.value} + <span data-fyre-attack-preview="${escapeHtml(instance.instanceId)}"${immolate ? ` data-earned-charges="${earned}"` : ''}>${preview?.points ?? 'FP'}${immolate ? ` + ${preview?.charges ?? earned}` : ''}</span>${hasHeldExhaust ? ' − 1' : ''}</b>`;
+      return `<b title="${title}">${card.value + bonus} + <span data-fyre-attack-preview="${escapeHtml(instance.instanceId)}"${immolate ? ` data-earned-charges="${earned}"` : ''}>${preview?.points ?? 'FP'}${immolate ? ` + ${preview?.charges ?? earned}` : ''}</span>${hasHeldExhaust ? ' − 1' : ''}</b>`;
     }
     const reduced = hasHeldExhaust && (card.kind === 'attack' || card.kind === 'defend');
     return reduced
       ? `<b class="exhaust-reduced-value" title="${baseValue} − 1 from Exhaust in Hand">${Math.max(0, baseValue - 1)}</b>`
       : `<b>${baseValue}</b>`;
   };
+  const blinkDeckPayment = gameState.phase === 'choosing-blink-discard' && gameState.pendingAttack?.defenderId === viewerId
+    && viewer.deck.length > 0 && canLocalAct(viewerId);
+  const handChoiceCount = viewer.hand.length + Number(blinkDeckPayment);
   handElement.classList.toggle('compact-hand', compactHandMode);
-  handElement.classList.toggle('hand-overflow', viewer.hand.length > 5);
-  handElement.style.setProperty('--hand-count', String(Math.max(1, viewer.hand.length)));
+  handElement.classList.toggle('hand-overflow', handChoiceCount > 5);
+  handElement.style.setProperty('--hand-count', String(Math.max(1, handChoiceCount)));
   const currentSelection = selection.getSnapshot().context.selection;
   if (!canLocalAct(interactionPlayer(gameState)) || hasPendingPerkChoice(gameState)) {
     // Keep Cards readable, but do not reuse the opponent's selection/discard UI.
@@ -3060,19 +3288,30 @@ function renderHand() {
       return;
     }
     const defenses = viewer.hand.filter((instance) => cardDefinition(instance).kind === 'defend');
-    const oraclePending = gameState.pendingAttack as typeof gameState.pendingAttack & { oracleInstanceId?: string; oracleValueAtCombatStart?: number; oracleRevealedThisCombat?: boolean };
-    const oracle = oraclePending?.oracleInstanceId ? viewer.hand.find((card) => card.instanceId === oraclePending.oracleInstanceId) : undefined;
-    const oracleForced = oraclePending?.oracleValueAtCombatStart === 1;
-    const oracleRevealed = Boolean(oraclePending?.oracleRevealedThisCombat);
-    const attack = gameState.pendingAttack ? cardDefinition({ instanceId: '', cardId: gameState.pendingAttack.cardId }) : null;
-    const oracleControl = oracle && !oracleForced
-      ? oracleRevealed && attack
-        ? `<article class="card attack oracle-revealed-card" ${performance.now() - oracleRevealPulseAt < 850 ? `data-oracle-pulse="true" style="--oracle-delay:${oracleRevealPulseAt - performance.now()}ms"` : ''}><span>ORACLE · ATTACK REVEALED</span><strong>${escapeHtml(attack.name.toUpperCase())}</strong><div><b>${gameState.pendingAttack!.attackValue}</b> ATTACK VALUE</div><small>${escapeHtml(attack.effectText ?? '')}</small></article>`
-        : `<button class="card attack" id="oracleReveal" ${!canLocalAct(viewerId) ? 'disabled' : ''}><span>ORACLE · WHILE IN HAND</span><strong>REVEAL ATTACK CARD</strong><div><b>${cardBaseValue(oracle)} → ${Math.max(1, cardBaseValue(oracle) - 1)}</b> ORACLE VALUE</div><small>Reveal the played Attack Card. Oracle cannot Defend this combat.</small></button>`
-      : '';
+    const pending = gameState.pendingAttack!;
+    const oracle = defenses.find((card) => card.instanceId === pending.oracleInstanceId);
+    const requiredOracles = requiredOracleDefenses(gameState);
+    const oracleRevealed = Boolean(pending.oracleAttackRevealed);
+    const attack = oracleRevealed ? cardDefinition({ instanceId: '', cardId: pending.cardId }) : null;
+    const oracleControl = attack
+      ? `<article class="card attack oracle-revealed-card" ${performance.now() - oracleRevealPulseAt < 850 ? `data-oracle-pulse="true" style="--oracle-delay:${oracleRevealPulseAt - performance.now()}ms"` : ''}><span>ORACLE · ATTACK REVEALED</span><strong>${escapeHtml(attack.name.toUpperCase())}</strong><div><b>${pending.attackValue}</b> ATTACK VALUE</div><small>${escapeHtml(attack.effectText ?? '')}</small></article>`
+      : oracle && canRevealWithOracle(gameState, viewerId)
+        ? `<button type="button" class="card attack" id="oracleReveal"><span>ORACLE · WHILE IN HAND</span><strong>REVEAL ATTACK CARD</strong><div><b>+1</b> ORACLE DEFEND VALUE</div><small>Reveal Oracle to see the Attack Card. This Oracle cannot Defend this combat.</small></button>`
+        : '';
     const soulStrikeForcedBlocks = defenses.filter((instance) => instance.soulStrikeForcedUse === 'defend');
     const entombedWreckna = viewer.character === 'wreckna' && Boolean(viewer.wrecknaInsideTombId && gameState.objects.some((object) => object.id === viewer.wrecknaInsideTombId && object.kind === 'tomb'));
-    byId('hand').innerHTML = `${oracleControl}${defenses.map((instance) => { const card = cardDefinition(instance); const soulStrikeUnavailable = soulStrikeForcedBlocks.length > 0 && instance.soulStrikeForcedUse !== 'defend'; const unavailable = !canLocalAct(viewerId) || soulStrikeUnavailable || (entombedWreckna && !canDefendInsideTomb(viewer, instance)) || (oracleForced && instance.instanceId !== oraclePending?.oracleInstanceId) || (oracleRevealed && instance.instanceId === oraclePending?.oracleInstanceId); const value = cardBaseValue(instance); const rules = (card.effectText ?? `Reduce incoming combat value by ${value}.`).replace(/reveal \d+ Cards/, `reveal ${value} Cards`); const label = instance.soulStrikeForcedUse === 'defend' ? 'SOUL STRIKE · MUST USE FIRST' : unavailable ? 'UNAVAILABLE THIS COMBAT' : 'REACTION · DISCARD ON USE'; return `<button class="card defend ${instance.soulStrikeForcedUse === 'defend' ? 'soul-strike-marked' : ''}" data-defend="${instance.instanceId}"${oraclePulseAttributes(instance.instanceId)} ${unavailable ? 'disabled' : ''}><span>${label}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} DEFEND VALUE</div><small>${escapeHtml(rules)}</small></button>`; }).join('')}<button class="decline" id="passDefense" ${!canLocalAct(viewerId) || oracleForced ? 'disabled' : ''}>${oracleForced ? 'ORACLE MUST DEFEND' : 'TAKE THE HIT'}</button>`;
+    const defenseButtons = defenses.map((instance) => {
+      const card = cardDefinition(instance);
+      const required = requiredOracles.includes(instance.instanceId);
+      const soulStrikeUnavailable = requiredOracles.length === 0 && soulStrikeForcedBlocks.length > 0 && instance.soulStrikeForcedUse !== 'defend';
+      const unavailable = !canLocalAct(viewerId) || soulStrikeUnavailable || (entombedWreckna && !canDefendInsideTomb(viewer, instance))
+        || (requiredOracles.length > 0 && !required) || (oracleRevealed && instance.instanceId === pending.oracleInstanceId);
+      const rules = card.effectText ?? `Reduce incoming combat value by ${cardBaseValue(instance)}.`;
+      const label = required ? 'ORACLE · MUST DEFEND' : unavailable ? 'UNAVAILABLE THIS COMBAT'
+        : instance.soulStrikeForcedUse === 'defend' ? 'SOUL STRIKE · MUST USE FIRST' : 'REACTION · DISCARD ON USE';
+      return `<button class="card defend ${instance.soulStrikeForcedUse === 'defend' ? 'soul-strike-marked' : ''}" data-defend="${instance.instanceId}"${oraclePulseAttributes(instance.instanceId)} ${unavailable ? 'disabled' : ''}><span>${label}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} DEFEND VALUE</div><small>${escapeHtml(rules)}</small></button>`;
+    }).join('');
+    handElement.innerHTML = `${oracleControl}${defenseButtons}<button class="decline" id="passDefense" ${!canLocalAct(viewerId) || requiredOracles.length > 0 ? 'disabled' : ''}>TAKE THE HIT</button>`;
     document.querySelector('#oracleReveal')?.addEventListener('click', () => dispatch({ type: 'oracle-reveal', playerId: viewerId }));
     document.querySelectorAll<HTMLButtonElement>('[data-defend]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'defend', playerId: viewerId, cardInstanceId: button.dataset.defend! })));
     document.querySelector('#passDefense')?.addEventListener('click', () => dispatch({ type: 'pass-defense', playerId: viewerId }));
@@ -3157,9 +3396,9 @@ function renderHand() {
   }
   if (gameState.phase === 'choosing-grimoire-discard') {
     const pending = gameState.pendingAttack!;
-    if (viewerId !== pending.defenderId) { handElement.innerHTML = `<div class="drone-placeholder">Waiting for the target to discard for Grimoire Cleanse.</div>`; return; }
-    handElement.innerHTML = viewer.hand.map((instance) => { const card = cardDefinition(instance); return `<button class="card ${cardVisualClass(card)}" data-grimoire-discard="${instance.instanceId}" ${card.cannotBeDiscarded ? 'disabled' : ''}><span>${card.cannotBeDiscarded ? 'CANNOT BE DISCARDED' : 'GRIMOIRE CLEANSE · SELECT TO DISCARD'}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></button>`; }).join('');
-    document.querySelectorAll<HTMLButtonElement>('[data-grimoire-discard]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'grimoire-discard', playerId: viewerId, cardInstanceId: button.dataset.grimoireDiscard! })));
+    if (viewerId !== pending.defenderId) { handElement.innerHTML = `<div class="drone-placeholder">Waiting for the target to Remove Cards for Grimoire Cleanse.</div>`; return; }
+    handElement.innerHTML = viewer.hand.map((instance) => { const card = cardDefinition(instance); return `<button class="card ${cardVisualClass(card)}" data-grimoire-remove="${instance.instanceId}" ${card.cannotBeDiscarded ? 'disabled' : ''}><span>${card.cannotBeDiscarded ? 'INELIGIBLE FOR GRIMOIRE CLEANSE' : 'GRIMOIRE CLEANSE · SELECT TO REMOVE'}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></button>`; }).join('');
+    document.querySelectorAll<HTMLButtonElement>('[data-grimoire-remove]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'grimoire-discard', playerId: viewerId, cardInstanceId: button.dataset.grimoireRemove! })));
     return;
   }
   if (gameState.phase === 'choosing-flurry-enemy-discard') {
@@ -3184,15 +3423,16 @@ function renderHand() {
     const playableAction = instance.cardId === 'blessing-prayer' ? viewer.movementRemaining > 0 : rewardAction ? viewer.actionsRemaining > 0 : card.kind === 'attack' ? !soulStrikeAttackUnavailable && (viewer.actionsRemaining > 0 || (viewer.spellsingerExtraAttacks ?? 0) > 0) && !panicked && !entombedWreckna && (viewer.character !== 'merylin' || (Boolean(viewer.merylinSummonActive) && !viewer.traitBlocked)) : card.kind === 'perk' ? viewer.actionsRemaining > 0 && (!viewer.perkUsed || (viewer.spellsingerExtraPerkUses ?? 0) > 0) && !panicked && instance.cardId !== 'vicious-mockery' && instance.cardId !== 'vicious-mockery-1' : card.kind === 'free-action' ? true : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? viewer.movementRemaining >= 1 : viewer.actionsRemaining > 0 && card.canRemoveAsAction === true) : false;
     const mindTricksReveal = gameState.phase === 'choosing-mind-tricks-discard';
     const unavailableMindTricksReveal = mindTricksReveal && (Boolean(instance.revealedToOpponent) || Boolean(gameState.mindTricks?.revealedInstanceIds.includes(instance.instanceId)));
-    const cannotOverstackDiscard = !mindTricksReveal && choosingDiscard && (card.cannotBeDiscarded || ((gameState.phase === 'choosing-guard-discard' || gameState.phase === 'choosing-dash-discard') && instance.cardId === 'judgement') || (gameState.phase === 'choosing-dash-discard' && card.name.startsWith('Blessing:')) || (gameState.phase === 'choosing-blink-discard' && (instance.cardId === 'pinned' || instance.instanceId === (gameState.pendingAttack as typeof gameState.pendingAttack & { blinkDefenseCommand?: { cardInstanceId: string } })?.blinkDefenseCommand?.cardInstanceId)) || (gameState.phase === 'choosing-end-discard' && card.kind === 'status' && card.canDiscardForHandLimit !== true));
+    const cannotOverstackDiscard = !mindTricksReveal && choosingDiscard && (card.cannotBeDiscarded || ((gameState.phase === 'choosing-guard-discard' || gameState.phase === 'choosing-dash-discard') && instance.cardId === 'judgement') || (gameState.phase === 'choosing-dash-discard' && card.name.startsWith('Blessing:')) || (gameState.phase === 'choosing-blink-discard' && !blinkHandCostEligible(gameState, instance)) || (gameState.phase === 'choosing-end-discard' && card.kind === 'status' && card.canDiscardForHandLimit !== true));
     const spiritBlocked = !choosingDiscard && viewer.character === 'john-christ' && viewer.spiritForm && /bless/i.test(card.name);
     const disabled = !canLocalAct(viewerId) || gameState.phase === 'finished' || Boolean(cannotOverstackDiscard) || unavailableMindTricksReveal || spiritBlocked || (!choosingDiscard && (!playableAction || gameState.phase !== 'active'));
     const removeOnUseOrDiscard = instance.cardId === 'feint' || instance.cardId === 'weak-feint' || instance.cardId === 'judgement';
     const interactionCopy = instance.oneTimeCopy ? ' One-time Lichdom copy: Removed when used or discarded.' : removeOnUseOrDiscard ? ' Removed when used or discarded.' : mindTricksReveal ? ' Click to reveal this card and keep it in Hand.' : choosingDiscard ? ' Click to confirm this discard.' : '';
     const typeLabel = instance.soulStrikeForcedUse === 'attack' ? 'SOUL STRIKE · MUST ATTACK WITH THIS FIRST' : soulStrikeAttackUnavailable ? 'SOUL STRIKE · ANOTHER ATTACK IS MARKED' : instance.oneTimeCopy ? 'ONE-TIME COPY · REMOVE ON USE OR DISCARD' : removeOnUseOrDiscard ? 'ATTACK · REMOVE ON USE OR DISCARD' : instance.cardId === 'blessing-prayer' ? 'BLESSING · FREE ACTION · LOSE 1 MOV' : rewardAction ? 'ACTION · REWARD CARD · REMOVE ON USE' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD · REMOVE WHEN DISCARDED' : 'COMBAT CARD · REMOVE WHEN DISCARDED') : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? 'STATUS · DOUBLE-CLICK TO REMOVE FOR 1 MOV' : card.canRemoveAsAction ? 'STATUS · CLICK TO REMOVE FOR 1 ACTION' : 'STATUS · ACTIVE IN HAND') : card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION ATTACK · DISCARD ON USE' : 'ACTION · DISCARD ON USE') : card.kind === 'perk' ? (card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN') : card.kind === 'free-action' ? 'FREE ACTION · CLICK TO TARGET' : 'REACTION · DISCARD ON USE';
     const discardLabel = mindTricksReveal ? (unavailableMindTricksReveal ? 'ALREADY REVEALED' : 'SELECT TO REVEAL') : cannotOverstackDiscard ? 'CANNOT BE DISCARDED' : 'SELECT TO DISCARD';
-    return `<button class="card ${cardVisualClass(card)} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card).replace(/reveal \d+ Cards/, `reveal ${cardBaseValue(instance)} Cards`)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
-  }).join('');
+    return `<button class="card ${cardVisualClass(card)} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
+  }).join('') + (blinkDeckPayment ? '<button class="card defend" type="button" id="blinkDiscardTop"><span>BLINK</span><strong>Discard top of Deck</strong></button>' : '');
+  document.querySelector('#blinkDiscardTop')?.addEventListener('click', () => dispatch({ type: 'blink-discard', playerId: viewerId, cardInstanceId: null }));
   document.querySelectorAll<HTMLButtonElement>('[data-instance]:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
     if (gameState.phase === 'choosing-preparation-discard') dispatch({ type: 'preparation-discard', playerId: viewerId, cardInstanceId: button.dataset.instance! });
     else if (gameState.phase === 'choosing-blink-discard') dispatch({ type: 'blink-discard', playerId: viewerId, cardInstanceId: button.dataset.instance! });
@@ -3293,7 +3533,7 @@ function renderFlurryModal() {
     const visible = viewerId === player.id && canLocalAct(player.id);
     modal.classList.toggle('hidden', !visible);
     if (!visible) { modal.innerHTML = ''; return; }
-    modal.innerHTML = `<div class="choice-dialog"><span>FROSTMOURNE · AFTER COMBAT</span><h2>Feed the Blade?</h2><p>Sacrifice 1 Hit Point to put Frostmourne on top of your Deck, gain 1 Action, and Summon.</p><div class="choice-cards"><button id="frostmourneUse"><strong>Sacrifice 1 HP</strong><small>Frostmourne to top of Deck · Gain 1 Action · Summon</small></button></div><button class="choice-decline" id="frostmourneDecline">Leave Frostmourne in Discard</button></div>`;
+    modal.innerHTML = `<div class="choice-dialog"><span>FROSTMOURNE · AFTER COMBAT</span><h2>Feed the Blade?</h2><p>Once per turn, sacrifice 1 Hit Point to put Frostmourne on top of your Deck, gain 1 Action, and Summon.</p><div class="choice-cards"><button id="frostmourneUse"><strong>Sacrifice 1 HP</strong><small>Frostmourne to top of Deck · Gain 1 Action · Summon</small></button></div><button class="choice-decline" id="frostmourneDecline">Leave Frostmourne in Discard</button></div>`;
     modal.querySelector('#frostmourneUse')?.addEventListener('click', () => dispatch({ type: 'frostmourne-decision', playerId: player.id, use: true }));
     modal.querySelector('#frostmourneDecline')?.addEventListener('click', () => dispatch({ type: 'frostmourne-decision', playerId: player.id, use: false }));
     return;
@@ -4358,8 +4598,9 @@ function renderOpponentHand() {
       if (!isCardRevealedToOpponents(opponent, instance, viewerId) && card.kind !== 'status') return `<div class="opponent-card card-back" title="Unrevealed opponent card"></div>`;
       const forcedUse = instance.soulStrikeForcedUse;
       const forcedLabel = forcedUse === 'attack' ? 'MUST ATTACK' : forcedUse === 'defend' ? 'MUST BLOCK' : '';
-      const title = forcedLabel ? `Soul Strike: ${forcedLabel.toLowerCase()} with ${card.name} next` : `Revealed: ${card.name} — value ${card.value}`;
-      return `<div class="opponent-card revealed ${cardVisualClass(card)} ${forcedUse ? 'soul-strike-marked' : ''}"${oraclePulseAttributes(instance.instanceId)} data-preview-card="${card.id}" data-preview-instance="${escapeHtml(instance.instanceId)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><span>${card.kind}</span><strong>${cardNameHtml(card)}</strong><b>${card.value}</b>${forcedLabel ? `<em>${forcedLabel}</em>` : ''}</div>`;
+      const value = cardBaseValue(instance);
+      const title = forcedLabel ? `Soul Strike: ${forcedLabel.toLowerCase()} with ${card.name} next` : `Revealed: ${card.name} — value ${value}`;
+      return `<div class="opponent-card revealed ${cardVisualClass(card)} ${forcedUse ? 'soul-strike-marked' : ''}"${oraclePulseAttributes(instance.instanceId)} data-preview-card="${card.id}" data-preview-instance="${escapeHtml(instance.instanceId)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><span>${card.kind}</span><strong>${cardNameHtml(card)}</strong><b>${value}</b>${forcedLabel ? `<em>${forcedLabel}</em>` : ''}</div>`;
     }).join('');
     return `<section class="opponent-hand-panel seat-${opponentId.toLowerCase()} opponent-row-${index + 1}" style="--owner-color:${ownerColor}"><span><strong class="opponent-owner-name">${escapeHtml(opponent.name.toUpperCase())}</strong><span> · ${visibleHand.length} CARD${visibleHand.length === 1 ? '' : 'S'}</span></span><div class="opponent-hand">${cards}</div></section>`;
   }).join('');
@@ -5406,7 +5647,7 @@ const fyrebanksDashVisuals = new Map<PlayerId, { fire: FyrebanksDashFire; landin
 const dashPreviousPosition = new THREE.Vector3();
 const pipeContactPoint = new THREE.Vector3();
 const portalTeleports = new Map<PlayerId, { movement: CharacterMovementAnimation; visual: PortalTeleport; character: THREE.Group }>();
-const portalStyleTeleportCards = new Set<CardTypeId>(['portal', 'portal-perk', 'blink', 'resurrection', 'immortality', 'necronomicon', 'preparation']);
+const portalStyleTeleportCards = new Set<CardTypeId>(['portal', 'portal-perk', 'blink', 'bak-door', 'resurrection', 'immortality', 'necronomicon', 'preparation']);
 const replicatePullAnimations: { line: THREE.Line; targetId: PlayerId; sourceCell: Cell; sourceObjectId?: string; startedAt: number; duration: number; seed: number }[] = [];
 const spectreRelocateTethers: { line: THREE.Line; playerId: PlayerId; replicaId: string; seed: number }[] = [];
 type TriggeredCharacterMovement = { playerId: PlayerId; from: THREE.Vector3; to: THREE.Vector3; duration: number; path?: THREE.Vector3[]; travelSquares?: number; forced?: boolean; triggerRouteProgress?: number };
@@ -13416,8 +13657,17 @@ function highlightCells() {
   const actor = gameState.players[movementPlayerId];
   const activePlayer = gameState.players[gameState.activePlayerId];
   const selectedCard = (selected.kind === 'attack' || selected.kind === 'perk') ? activePlayer.hand.find((card) => card.instanceId === selected.cardInstanceId) : null;
+  const bakDoorTargets = gameState.phase === 'choosing-bak-door' && gameState.bakDoor && canLocalAct(gameState.bakDoor.combat.defenderId)
+    ? bakDoorDestinations(gameState) : [];
   cellMeshes.forEach((mesh) => {
     const cell = mesh.userData.cell as Cell;
+    if (gameState.phase === 'choosing-bak-door') {
+      const valid = bakDoorTargets.some(target => distance(target, cell) === 0);
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.emissive.set(valid ? 0x70f5ff : 0x000000);
+      material.emissiveIntensity = valid ? .72 : 0;
+      return;
+    }
     if (gameState.phase === 'choosing-ray-of-fire-square') {
       const valid = canLocalAct(actor.id) && rayOfFirePath(gameState, actor.id, cell) !== null;
       if (valid) movementPreviewRoutes.set(mesh, { kind: 'ability', command: { type: 'ray-of-fire-square', playerId: actor.id, to: cell } });
@@ -13489,8 +13739,9 @@ function highlightCells() {
       : gameState.phase === 'choosing-portal-target' ? gameState.players[(gameState as any).portal.casterId as PlayerId]
       : null;
     const preparationValid = gameState.phase === 'choosing-preparation-teleport' && Boolean(teleportCaster) && Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!) && hasLineOfSight(gameState, teleportCaster!.position, cell);
-    const teleportDestinationValid = (gameState.phase === 'choosing-portal-target' || gameState.phase === 'choosing-blink-teleport') && Boolean(teleportCaster) && !playerOnCell && !occupiedByObject
-      && hasLineOfSight(gameState, teleportCaster!.position, cell);
+    const teleportDestinationValid = teleportCaster && (gameState.phase === 'choosing-blink-teleport'
+      ? blinkDestinationValid(gameState, teleportCaster, cell)
+      : gameState.phase === 'choosing-portal-target' && !playerOnCell && !occupiedByObject && hasLineOfSight(gameState, teleportCaster.position, cell));
     const shizzle = gameState.shizzle;
     const shizzleDx = cell.x - actor.position.x; const shizzleDy = cell.y - actor.position.y;
     const shizzleDistance = Math.max(Math.abs(shizzleDx), Math.abs(shizzleDy));
@@ -13996,6 +14247,14 @@ function onBoardClick(event: MouseEvent) {
   if (pendingObjectAttackConfirmation) closeObjectAttackConfirmation();
   const hits = boardHitsAt(event.clientX, event.clientY);
   const selected = selection.getSnapshot().context.selection;
+  if (gameState.phase === 'choosing-bak-door' && gameState.bakDoor) {
+    const playerId = gameState.bakDoor.combat.defenderId;
+    const shieldId = hits.find(hit => hit.object.userData.objectId)?.object.userData.objectId;
+    const shield = gameState.objects.find(object => object.id === shieldId && object.kind === 'orkk-shield' && object.ownerId === playerId);
+    const to = shield?.position ?? hits.find(hit => hit.object.userData.cell)?.object.userData.cell as Cell | undefined;
+    if (to && bakDoorDestinations(gameState).some(cell => distance(cell, to) === 0)) dispatch({ type: 'bak-door-choice', playerId, to });
+    return;
+  }
   if (gameState.phase === 'choosing-ray-of-fire-square') {
     const hit = hits.find((item) => item.object.userData.cell);
     const playerId = gameState.activePlayerId;
@@ -14101,7 +14360,9 @@ function onBoardClick(event: MouseEvent) {
     if (objectId) dispatch({ type: 'preparation-teleport', playerId: gameState.preparation!.casterId, objectId });
   } else if (gameState.phase === 'choosing-blink-teleport') {
     const cellHit = hits.find((hit) => hit.object.userData.cell);
-    if (cellHit) dispatch({ type: 'blink-teleport', playerId: gameState.pendingAttack!.defenderId, to: cellHit.object.userData.cell });
+    const defender = gameState.players[gameState.pendingAttack!.defenderId];
+    const to = cellHit?.object.userData.cell as Cell | undefined;
+    if (to && blinkDestinationValid(gameState, defender, to)) dispatch({ type: 'blink-teleport', playerId: defender.id, to });
   } else if (gameState.phase === 'choosing-arcane-missle-target') {
     const playerHit = hits.find((hit) => hit.object.userData.playerId)?.object.userData.playerId as PlayerId | undefined;
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;

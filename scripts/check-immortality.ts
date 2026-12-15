@@ -80,11 +80,13 @@ for (const stack of [false, true]) {
   state = step(state, { type: 'test-phylactery-target', playerId: 'P2', objectId: 'target' });
   state = step(state, { type: 'wreckna-phylactery-choice', playerId: 'P2', phylacteryType: 'wisdom' });
   assert.equal(state.phase, 'choosing-grimoire-discard');
-  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 2);
+  assert.equal(state.players.P2.hp, 9);
+  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 1, 'One combat Damage requires one removal after Phylactery creation.');
   state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'discard-a' });
-  state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'discard-b' });
   assert.equal(state.phase, 'active');
   assert.equal(state.pendingAttack, null);
+  assert.ok(state.players.P2.hand.some(card => card.instanceId === 'discard-b'));
+  assert.ok(!state.players.P2.discard.some(card => card.instanceId === 'discard-a'));
 
   state = setup(stack, true, 'mana-blast');
   state.players.P1.character = 'magician';
