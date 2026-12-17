@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { activeWrecknaPhylactery, applyCommand, cardDefinition, createHotseatTestState, effectiveAttackRange, pinnedCount, spiritGuardianEnemyPenalty, type GameCommand, type GameState } from '../shared/game.ts';
+import { activeWrecknaPhylactery, applyCommand, cardDefinition, createHotseatTestState, effectiveAttackRange, lightsaberStackCount, MAX_LIGHTSABER_STACKS, pinnedCount, spiritGuardianEnemyPenalty, type GameCommand, type GameState } from '../shared/game.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals } from '../src/flame-ward-visuals.ts';
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
 
@@ -201,7 +201,7 @@ const hudFunctions = parsed.statements.filter(node => ts.isFunctionDeclaration(n
   && (node.name?.text === 'playerStatusIcons' || node.name?.text === 'graveChillStatusIcon'));
 const code = ts.transpileModule(hudFunctions.map(node => node.getText(parsed)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const hudState = use(setup(), 3);
-const render = runInNewContext(code + '\nplayerStatusIcons;', { gameState: hudState, burningResistance, isBurningCard, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, displayedStoicShell: (_id: string, shell: boolean) => shell, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value });
+const render = runInNewContext(code + '\nplayerStatusIcons;', { gameState: hudState, burningResistance, isBurningCard, pinnedCount, activeWrecknaPhylactery, lightsaberStackCount, MAX_LIGHTSABER_STACKS, spiritGuardianEnemyPenalty, displayedStoicShell: (_id: string, shell: boolean) => shell, gameIcon: (name: string) => `<img data-icon="${name}">`, escapeHtml: (value: string) => value });
 assert.match(render(hudState.players.P1), /flame-ward-charged/);
 assert.match(render(hudState.players.P1), /line of sight/); assert.match(render(hudState.players.P1), /takes 1 Damage/);
 assert.match(render(hudState.players.P1), /gain 1 Pyro Charge and restore 1 HP/);

@@ -1,4 +1,4 @@
-import { cardDefinition, kykDirectionAllowed, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
+import { STARTING_DECKS, cardDefinition, kykDirectionAllowed, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 import { isBurningCard } from '../shared/game.ts';
 
@@ -36,10 +36,12 @@ const planner = createNagrandPlanner({
   settleSpentTurnMovement: true,
   forecastEnemyApproach: true,
   pressReadyHand: true,
-  focus: ['shield-bash', 'knee-blast', 'countaspell', 'mana-baryer'],
+  focus: [...STARTING_DECKS.orkk.attackFocus, ...STARTING_DECKS.orkk.defendFocus],
+  // Keep the shielded DEF 5 available for Merylin's heavy Attacks.
+  focusAgainst: { merylin: 'mana-baryer' },
   priorities: {
     fistbolt: 4.8, 'teef-strike': 4.3, 'chain-punchin': 4.2, 'shield-bash': 4.8, 'knee-blast': 5,
-    'da-blokk': 4.5, double: 3.7, 'arcane-shield': 4.2, countaspell: 4.5, 'mana-baryer': 4.5,
+    'da-blokk': 4.5, double: 3.7, 'arcane-shield': 4.2, countaspell: 4.5, 'bak-door': 4.7, 'mana-baryer': 4.5,
     encourage: 5, 'arkane-arow': 4.5, 'arm-da-wiz': 4.2, kyk: 4.8, 'consume-rage': 4.2,
   },
   // Rage is ammunition, not a permanent score to hoard. Its marginal value falls
@@ -94,7 +96,7 @@ const planner = createNagrandPlanner({
     return state.objects.some((o) => o.kind === 'orkk-shield' && o.ownerId === id && distance(o.position, p.position) <= 3) && !p.shieldEquipped ? 0.5 : 0;
   },
   candidates: orkkChoices,
-  forecastPhases: ['choosing-fireball-target', 'choosing-countaspell-rage', 'choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
+  forecastPhases: ['choosing-bak-door', 'choosing-arkane-arow-target', 'choosing-arm-da-wiz-choice', 'choosing-arm-da-wiz-create-payment', 'choosing-arm-da-wiz-target', 'choosing-kyk-target', 'choosing-kyk-direction'],
 });
 
 export const chooseOrkkCommand = planner.choose;

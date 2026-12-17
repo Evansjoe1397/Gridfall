@@ -87,12 +87,11 @@ for (const stack of [true, false]) {
 
 {
   const state = cleanseFixture('shinobi');
-  Object.assign(state.players.P2, { lightsaberBuff: true, lightsaberStacks: 2, lightsaberMovementProtection: true, highgroundAdvantageBuff: true });
+  Object.assign(state.players.P2, { lightsaberBuff: true, lightsaberStacks: 2, highgroundAdvantageBuff: true });
   const response = respondToCleanse(state, 'defend-1');
   const target = response.players.P2;
   assert.equal(target.lightsaberBuff, false);
   assert.equal(target.lightsaberStacks, 0);
-  assert.equal(target.lightsaberMovementProtection, false);
   assert.equal(target.highgroundAdvantageBuff, false);
   assert.equal(response.combatReveal?.defendTotal, 1, 'Cleanse removes the Lightsaber defense bonus before combat.');
 }

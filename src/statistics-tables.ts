@@ -3,11 +3,11 @@ import type { CharacterAggregate } from '../shared/match-history.ts';
 type SortValue = string | number | null;
 export type SortDirection = 'ascending' | 'descending';
 
-export function sortAggregates(
-  rows: CharacterAggregate[],
-  value: (row: CharacterAggregate) => SortValue,
+export function sortAggregates<T extends CharacterAggregate>(
+  rows: T[],
+  value: (row: T) => SortValue,
   direction: SortDirection,
-): CharacterAggregate[] {
+): T[] {
   const sign = direction === 'ascending' ? 1 : -1;
   return [...rows].sort((a, b) => {
     const left = value(a);

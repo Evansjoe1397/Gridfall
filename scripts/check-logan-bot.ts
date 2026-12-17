@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, distance, forcedStatusCount, type CardInstance, type CardTypeId, type GameCommand, type GameState,
+  applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, cellLabel, distance, forcedStatusCount, type CardInstance, type CardTypeId, type GameCommand, type GameState,
   type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
-import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
+import { observeMerylinMatch, type MerylinObservation } from '../src/merylin-bot-observation.ts';
 import { chooseNagrandCommand, nagrandDecisionPending } from '../src/nagrand-bot.ts';
 
 const card = (cardId: CardTypeId): CardInstance => ({ instanceId: cardId, cardId });
@@ -278,6 +279,12 @@ Object.assign(charging.players.P1, { position: { x: 4, y: 1 }, hp: 16, freeMoveU
   hand: loganHand.map(card), spellEcho: [card('preparation'), null, null], deck: [card('magic-hand'), card('arcane-bolt'), card('mana-shield')] });
 Object.assign(charging.players.P2, { position: { x: 8, y: 4 }, hand: [card('block'), card('dance-through'), card('light-the-saber'), card('calmness')] });
 const chargingStart = structuredClone(charging);
+let inCleanseRange = step(charging, choose(charging, 'play-perk', 'P1'));
+inCleanseRange = step(inCleanseRange, choose(inCleanseRange, 'shizzle-destination', 'P1'));
+const grimoireAttack = choose(inCleanseRange, 'attack', 'P1');
+assert.ok(grimoireAttack.type === 'attack' && grimoireAttack.cardInstanceId === 'grimoire-cleanse' && grimoireAttack.targetKind === 'player',
+  'Shizzle can reach a worthwhile Grimoire Cleanse attack even when Logan starts out of range.');
+charging.players.P2.position = { x: 8, y: 7 };
 for (const mana of [2, 3]) {
   const charge = choose(charging, 'attack', 'P1');
   assert.ok(charge.type === 'attack' && charge.targetKind === 'object' && charge.cardInstanceId === 'snowball-effect');
@@ -411,4 +418,60 @@ lordaeron = step(lordaeron, choose(lordaeron, 'move', 'P3'));
 assert.ok(distance(lordaeron.players.P3.position, lordaeron.players.P1.position) <= 2);
 step(lordaeron, choose(lordaeron, 'attack', 'P3'));
 
-console.log('Logan bot checks passed: Pinned cleanup, Guard and Dash payments, Sweet Potato, Mana economy, ranged pressure, combat boosts, Consume range, finishing shots, Missile, Shizzle, private Blink and Lordaeron.');
+// The Pipe against Merylin, client events 596, 607, 977 and 1196.
+const boxDecisions = JSON.parse(readFileSync(new URL('./logan-box-decisions-2026-12-12.fixture.json', import.meta.url), 'utf8')) as
+  { event: number; recorded: GameCommand; observation: MerylinObservation }[];
+for (const { event, recorded, observation } of boxDecisions) {
+  const position = observation.state;
+  const mana = position.players.P2.manaPoints;
+  const boxAttack = step(position, recorded);
+  const decision = chooseNagrandCommand(observation)?.command;
+  assert.ok(decision);
+  if (event === 1196) {
+    assert.equal(boxAttack.players.P2.manaPoints, mana + 1);
+    const playerAttack = decision.type === 'move' ? choose(step(position, decision), 'attack') : decision;
+    assert.ok(playerAttack.type === 'attack' && playerAttack.targetKind === 'player', 'Use the action to attack a reachable opponent.');
+
+    const outOfReach = structuredClone(position);
+    outOfReach.players.P1.position = { x: 1, y: 7 };
+    assert.deepEqual(choose(outOfReach, 'attack'), recorded, 'Charge Mana from the Box when the rival is out of reach.');
+    continue;
+  }
+
+  assert.equal(mana, 3);
+  assert.equal(boxAttack.players.P2.manaPoints, mana);
+  assert.equal(boxAttack.players.P2.actionsRemaining, position.players.P2.actionsRemaining - 1);
+  assert.ok(decision.type !== 'attack' || decision.targetKind !== 'object', 'Keep the Action when Snowball would only break a Box.');
+
+  if (event === 596) {
+    assert.ok(decision.type === 'attack' && decision.targetKind === 'player');
+    assert.equal(step(position, decision).phase, 'defending');
+
+    const magicHand = position.players.P2.hand.find(held => held.cardId === 'magic-hand');
+    assert.ok(magicHand);
+    let continued = step(position, { type: 'play-perk', playerId: 'P2', cardInstanceId: magicHand.instanceId, destination: 'direct' });
+    continued = step(continued, choose(continued, 'magic-hand-target'));
+    continued = step(continued, choose(continued, 'magic-hand-direction'));
+    const followup = choose(continued, 'attack');
+    assert.ok(followup.type === 'attack' && followup.targetKind === 'player');
+    assert.equal(step(continued, followup).phase, 'defending');
+
+    const elephant = structuredClone(position) as GameStateWithQuestPhases;
+    elephant.questPhases!.currentQuest = { id: 'the-elephant', announcedRound: 6, endsAfterRound: 9, progress: {}, winners: [] };
+    const questAttack = choose(elephant, 'attack');
+    assert.ok(questAttack.type === 'attack' && questAttack.targetKind === 'object');
+    assert.equal((step(elephant, questAttack) as GameStateWithQuestPhases).questPhases?.currentQuest?.progress.P2, 1);
+  }
+
+  if (event === 977) {
+    let continued = step(position, choose(position, 'free-move'));
+    assert.equal(continued.players.P2.actionsRemaining, 1);
+    continued = step(continued, choose(continued, 'move'));
+    assert.equal(cellLabel(continued.players.P2.position), 'H1');
+    continued = step(continued, choose(continued, 'use-echo-perk'));
+    continued = step(continued, choose(continued, 'shizzle-destination'));
+    assert.equal(continued.players.P1.hp, position.players.P1.hp - 1);
+  }
+}
+
+console.log('Logan bot checks passed: Pinned cleanup, Guard and Dash payments, Sweet Potato, Mana economy, Box decisions, ranged pressure, combat boosts, Consume range, finishing shots, Missile, Shizzle, private Blink and Lordaeron.');

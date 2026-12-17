@@ -24,6 +24,14 @@ Optional metrics live in a JSON object rather than mandatory SQL columns. Add a 
 
 New columns that could be useful later include attack/defense card counts, individual perk usage, quest completions, and actual turns taken per seat. These need dedicated gameplay instrumentation (and undo handling); they cannot reliably be inferred from end HP or the final deck. Current end summaries do not identify human players.
 
+## Bot Challenge statistics
+
+Hotseat offers Bot Challenge for Standard duels with the characters that have tactical bots. Both teams start with the same roster. Each loss eliminates one character. A draw keeps both characters in play and replays the pairing. Arena order is shuffled in groups of three across team rounds. Characters who sat out get priority in the following round.
+
+**Statistics → Bot Challenge Stats** shows completed challenges from the current game host. The player name is remembered in the browser and included with the completed result for filtering. The dev, preview, and production servers share the project-local SQLite database at `.gridfall-bot-challenges/statistics.sqlite` when run from the same checkout. Set `GRIDFALL_BOT_CHALLENGE_DB` before startup to put the database on a persistent volume. When the stats API is unavailable, the browser keeps the completed result for retry and can display queued results from the same game address. Each saved record contains every duel's outcome, battle metrics, and per-card counts. Completed challenges can be deleted from the browser that saved them or from the game host at localhost. Deletion releases the record data and keeps a small marker for safe retries.
+
+Card usage counts played cards and resolved uses, including Spell Echo and Combat Cards. Prompted discards are counted separately. Focus usage tracks the original opening Focus copy and measures whether it was used at least once in that duel. Failed actions, undo and targeting cancellation do not increase usage totals. Run `npm run check:bot-challenge` for scheduling, card tracking and statistics checks.
+
 ## Legacy import
 
 Open the game through localhost, then Statistics → Import accepts previously exported Gridfall CSV files and XLSX files with the same rows on individual worksheets. ExcelJS loads on demand only for XLSX. Select files, preview, then import. The game server reads `GRIDFALL_STATS_IMPORT_KEY` from `.env` and forwards the request; the browser never receives the key.

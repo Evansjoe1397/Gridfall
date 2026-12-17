@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import {
-  CARDS, applyCommand, cardDefinition, createHotseatTestState, isBurningCard, isNegativeStatusCard, pinnedCount,
+  CARDS, applyCommand, cardDefinition, createHotseatTestState, isBurningCard, isNegativeStatusCard, lightsaberStackCount, MAX_LIGHTSABER_STACKS, pinnedCount,
   resolveMultiplayerCombatStack, spiritGuardianEnemyPenalty,
   type CardTypeId, type GameCommand, type GameState, type HotseatCharacterId, type PlayerState,
 } from '../shared/game.ts';
@@ -54,9 +54,15 @@ assert.ok(negativeCards.includes('burning') && negativeCards.includes('panic') &
 const source = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
 const status = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
 const renderStatuses = runInNewContext(ts.transpile(status.getText(source), { target: ts.ScriptTarget.ES2022 }) + '\nplayerStatusIcons;', {
-  gameState: setup('attack-2', false), isBurningCard, pinnedCount, spiritGuardianEnemyPenalty, graveChillStatusIcon: () => '',
+  gameState: setup('attack-2', false), isBurningCard, pinnedCount, spiritGuardianEnemyPenalty, lightsaberStackCount, MAX_LIGHTSABER_STACKS, graveChillStatusIcon: () => '',
   displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
 }) as (player: PlayerState) => string;
+
+const empowered = setup('attack-2', false).players.P2;
+Object.assign(empowered, { lightsaberBuff: true, lightsaberStacks: 2 });
+assert.match(renderStatuses(empowered), /Lightsaber.*Stacks: 2\/2/);
+empowered.traitBlocked = true;
+assert.match(renderStatuses(empowered), /Bonuses suppressed.*Stacks: 2\/2/);
 
 for (const stack of [false, true]) {
   const plain = acknowledge(reveal(setup('attack-3', stack), 2));

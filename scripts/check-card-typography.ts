@@ -34,7 +34,7 @@ assert.match(infoReference?.description ?? '', /longer chains.*Columns and Flood
 assert.equal(referenceIds(chainLightning.name).length, 0, 'Extra information is opened from its icon.');
 assert.doesNotMatch([...chainLightning.levelEffects ?? [], chainLightning.effectText].join(' '), /longer chains|Flood Buttons/);
 assert.equal(cardInfoIconHtml(qombucha), '', 'Cards without extra information have no icon.');
-assert.deepEqual(referenceIds('After combat, add 1 -MOV stack and activate Lightsaber status.'), ['lightsaber']);
+assert.deepEqual(referenceIds('After combat, add 1 -MOV stack to the target and gain 1 Lightsaber stack.'), ['lightsaber']);
 assert.deepEqual(referenceIds('Add a Headache Status Card. Exhaust, Burning and Panic!'), ['headache', 'exhaust', 'burning', 'panic']);
 for (const card of CARDS.filter((card) => card.id.startsWith('blessing-'))) {
   assert.deepEqual(referenceIds(`Create ${card.name}.`), [card.id]);

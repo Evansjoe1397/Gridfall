@@ -62,7 +62,10 @@ for (const stack of [false, true]) {
   for (const defenseId of ['thorns', 'mana-shield', 'oracle'] as CardTypeId[]) {
     const source = fresh(stack, defenseId);
     source.players.P2.manaPoints = 0;
-    if (defenseId === 'oracle') source.players.P2.hand[0].oracleValue = 1;
+    if (defenseId === 'oracle') {
+      source.players.P2.character = 'merylin';
+      source.players.P2.hand[0].oracleValue = 3;
+    }
     source.players.P1.hand.push(...(['banner', 'exhaust', 'heated-debate', 'overpower'] as CardTypeId[]).map((cardId) => ({ instanceId: cardId, cardId })));
     state = choice(defend(source), 'discard');
     assert.equal(state.combatReveal?.defendCardId, null);

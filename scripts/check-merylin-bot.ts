@@ -237,7 +237,7 @@ state.players.P1.character = 'merylin'; state.players.P1.hand = [{ instanceId: '
 state = step(state, { type: 'attack', playerId: 'P2', cardInstanceId: 'blade', targetId: 'P1' });
 const oracleHidden = structuredClone(state);
 oracleHidden.players.P1.hand[0] = { instanceId: 'secret-oracle', cardId: 'oracle' };
-Object.assign(oracleHidden.pendingAttack!, { oracleInstanceId: 'secret-oracle', oracleValueAtCombatStart: 3, oracleRevealedThisCombat: false, oracleAttackRevealed: false });
+Object.assign(oracleHidden.pendingAttack!, { oracleInstanceId: 'secret-oracle', oracleRequiredInstanceIds: ['secret-oracle'] });
 assert.deepEqual(observeMerylinMatch(state), observeMerylinMatch(oracleHidden), 'Enemy Oracle caches cannot reveal an unrevealed Hand Card');
 (state as GameState & { simultaneousCombatStack: boolean }).simultaneousCombatStack = true;
 state = step(state, { type: 'defend', playerId: 'P1', cardInstanceId: 'hidden-defense' });

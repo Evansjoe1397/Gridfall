@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { activeWrecknaPhylactery, applyCommand, canUndoLastAction, cardDefinition, createHotseatTestState, isBurningCard, lensPushSquareEligible, lensSummonSquareEligible, pinnedCount, spiritGuardianEnemyPenalty, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { activeWrecknaPhylactery, applyCommand, canUndoLastAction, cardDefinition, createHotseatTestState, isBurningCard, lensPushSquareEligible, lensSummonSquareEligible, lightsaberStackCount, MAX_LIGHTSABER_STACKS, pinnedCount, spiritGuardianEnemyPenalty, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (label: string) => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 function setup(stack = true): GameState {
@@ -186,7 +186,7 @@ const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const status = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
 const render = runInNewContext(ts.transpileModule(status.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nplayerStatusIcons;', {
-  gameState: state, pinnedCount, isBurningCard, activeWrecknaPhylactery, spiritGuardianEnemyPenalty,
+  gameState: state, pinnedCount, isBurningCard, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, lightsaberStackCount, MAX_LIGHTSABER_STACKS,
   graveChillStatusIcon: () => '',
   displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
 }) as (player: GameState['players']['P1']) => string;

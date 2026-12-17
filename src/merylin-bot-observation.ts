@@ -1,4 +1,4 @@
-import { cardBaseValue, cardDefinition, hasCancelablePerkUse, isCardRevealedToOpponents, type CardInstance, type GameState, type PendingAttack, type PlayerId, type PlayerState } from '../shared/game.ts';
+import { cardDefinition, hasCancelablePerkUse, isCardRevealedToOpponents, type CardInstance, type GameState, type PendingAttack, type PlayerId, type PlayerState } from '../shared/game.ts';
 
 export type MerylinObservation = Readonly<{ state: GameState; playerId: PlayerId; hiddenAttack: boolean; canCancelForceTargeting?: boolean }>;
 
@@ -12,14 +12,16 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
   const privateDefenseCommand = !source.combatReveal && !source.pendingAttack?.combatResolutionCommitted && source.pendingAttack?.defenderId !== playerId
     ? pendingDefense?.blinkDefenseCommand ?? pendingDefense?.lightbringerDefenseCommand ?? pendingDefense?.preCombatDefenseCommand : undefined;
   const privateDefenseId = privateDefenseCommand?.type === 'defend' ? privateDefenseCommand.cardInstanceId : undefined;
-  const revealedDefense = source.combatReveal && (source.combatReveal.manaBarrage?.defenseCommand
+  const reveal = source.combatReveal;
+  const revealedDefense = reveal && (reveal.manaBarrage?.defenseCommand ?? reveal.blessingLight?.defenseCommand
+    ?? reveal.blessingMight?.defenseCommand ?? reveal.blessingFaith?.defenseCommand ?? reveal.mythrilHelmet?.defenseCommand
     ?? source.pendingAttack?.combatStackDefenseCommand);
   const hiddenAttack = Boolean(source.pendingAttack && source.pendingAttack.attackerId !== playerId
     && ['defending', 'choosing-yamato-move', 'flurry-offer', 'choosing-blink-discard', 'choosing-blink-teleport'].includes(source.phase)
     && !source.pendingAttack.combatResolutionCommitted && !source.combatReveal
-    && !(source.pendingAttack as PendingAttack & { oracleAttackRevealed?: boolean }).oracleAttackRevealed);
+    && !source.pendingAttack.oracleAttackRevealed);
   const omitted = new Set(['log', 'damageLog', 'movementUndo', 'perkUndo', 'undo', 'stateJson', 'deferredAfterCombatState',
-    'combatSummary', 'lastCombatSummary', 'pendingPerkUseEvent', 'objectPushAnimations', 'spellProjectiles', 'blessingAnimations']);
+    'combatSummary', 'lastCombatSummary', 'challengeCards', 'pendingPerkUseEvent', 'objectPushAnimations', 'spellProjectiles', 'blessingAnimations']);
   function clean(value: unknown, key = ''): unknown {
     if (omitted.has(key)) return undefined;
     if (privateDefenseId && value === privateDefenseId) return 'unrevealed-defense';
@@ -71,12 +73,9 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
   state.log = []; state.spellProjectiles = []; state.objectPushAnimations = []; state.blessingAnimations = [];
   state.combatReveal ??= null;
   state.movementUndo = null; state.perkUndo = null;
-  if (state.pendingAttack?.defenderId !== playerId && !(state.pendingAttack as PendingAttack & { oracleRevealedThisCombat?: boolean } | null)?.oracleRevealedThisCombat) {
-    const pending = state.pendingAttack as PendingAttack & { oracleInstanceId?: string; oracleValueAtCombatStart?: number; oracleRevealedThisCombat?: boolean; oracleAttackRevealed?: boolean } | null;
-    if (pending) {
-      delete pending.oracleInstanceId; delete pending.oracleValueAtCombatStart;
-      delete pending.oracleRevealedThisCombat; delete pending.oracleAttackRevealed;
-    }
+  if (state.pendingAttack && state.pendingAttack.defenderId !== playerId) {
+    delete state.pendingAttack.oracleInstanceId;
+    delete state.pendingAttack.oracleRequiredInstanceIds;
   }
   if (hiddenAttack) {
     const pending = source.pendingAttack!;
@@ -86,15 +85,16 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
       attackerPosition: { ...(pending.attackerPosition ?? source.players[pending.attackerId].position) },
       defenderPosition: { ...(pending.defenderPosition ?? source.players[pending.defenderId].position) },
       attackerBody: pending.attackerBody, defenderBody: pending.defenderBody,
+      attackerWasInSpiritForm: pending.attackerWasInSpiritForm,
       attackerReplicaId: pending.attackerReplicaId, defenderReplicaId: pending.defenderReplicaId, defenderTombId: pending.defenderTombId,
       ...(source.phase === 'flurry-offer' ? { flurryChoiceResolved: true } : {}),
       ...(pending.defenderId === playerId && pendingDefense?.blinkDefenseCommand ? {
         blinkMoveResolved: true,
         blinkDefenseCommand: structuredClone(pendingDefense.blinkDefenseCommand),
       } : {}),
-      ...(state.players[playerId].hand.some((card) => card.cardId === 'oracle') ? {
-        oracleInstanceId: state.players[playerId].hand.find((card) => card.cardId === 'oracle')!.instanceId,
-        oracleValueAtCombatStart: cardBaseValue(state.players[playerId].hand.find((card) => card.cardId === 'oracle')!),
+      ...(pending.defenderId === playerId && pending.oracleInstanceId ? { oracleInstanceId: pending.oracleInstanceId } : {}),
+      ...(pending.defenderId === playerId && pending.oracleRequiredInstanceIds ? {
+        oracleRequiredInstanceIds: [...pending.oracleRequiredInstanceIds],
       } : {}),
     } as PendingAttack;
   }

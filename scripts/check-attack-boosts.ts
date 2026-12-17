@@ -52,7 +52,7 @@ for (const defense of ['calmness', 'devour', 'resurrection', 'immortality'] as c
 let blink = setup('blink', true);
 blink.players.P2.manaPoints = 1;
 blink = reveal(blink);
-blink = step(blink, { type: 'blink-teleport', playerId: 'P2', to: { x: 5, y: 5 } });
+blink = step(blink, { type: 'blink-teleport', playerId: 'P2', to: { x: 5, y: 4 } });
 assert.ok(blink.combatReveal?.deferredAfterCombatState, 'An activated Blink miss skips attack boosters');
 
 for (const flag of ['blessingFaithApplied', 'mythrilHelmetApplied'] as const) {

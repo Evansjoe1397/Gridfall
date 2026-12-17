@@ -422,6 +422,16 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .shell:has(> #manaModal:not(.hidden) > .mana-choice-panel) #board > canvas {
   filter: blur(1.5px);
 }
+.character-choices.challenge-team-sizes { grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); }
+.character-choices.challenge-team-sizes button { min-height: 64px; }
+.challenge-team-card[aria-pressed="true"] { outline: 2px solid var(--cyan); outline-offset: -3px; }
+.challenge-setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.challenge-setup-actions button { min-height: 40px; padding: 6px 14px; }
+.challenge-name-form { max-width: 440px; }
+.challenge-name-form label { display: grid; gap: 6px; }
+.challenge-name-form input { min-height: 38px; padding: 8px; color: inherit; background: #0a2a21; border: 1px solid #365b4e; }
+.challenge-survivors { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
+.challenge-survivors p { margin: 0; }
 .mana-choice-panel {
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -1033,10 +1043,19 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .compact-hand-toggle.active { border-color: #f2c94c; background: rgba(79,65,17,.96); color: #fff3bd; box-shadow: 0 0 8px rgba(242,201,76,.28); }
 .action-quest-panel:not(.collapsed) > span:first-of-type { padding-right: 56px; }
 .action-quest-panel.collapsed { width: auto; padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; }
-.action-quest-panel.collapsed .action-quest-controls { position: static; }
-.action-quest-panel.collapsed :is(.action-quest-collapse, .compact-hand-toggle) { width: auto; height: 22px; padding: 0 7px; box-shadow: 0 5px 16px rgba(0,0,0,.42); font-size: 8px; line-height: 20px; }
-.action-quest-panel.collapsed .action-quest-controls { align-items: center; }
-.action-quest-current-name { max-width: min(190px, 27vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border: 1px solid #65562d; background: rgba(24,21,10,.94); box-shadow: 0 5px 16px rgba(0,0,0,.42); color: #fff3bd; font: 700 10px/12px 'Barlow Condensed', sans-serif; letter-spacing: .06em; }
+.action-quest-panel.collapsed .action-quest-controls { position: static; align-items: center; gap: 6px; }
+.action-quest-panel.collapsed :is(.action-quest-collapse, .compact-hand-toggle) {
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  box-shadow: 0 5px 16px rgba(0,0,0,.42);
+  font-size: 13px;
+  line-height: 38px;
+  white-space: nowrap;
+}
+.action-quest-panel.collapsed .action-quest-collapse { min-width: 72px; }
+.action-quest-panel.collapsed .compact-hand-toggle { font-size: 17px; }
+.action-quest-current-name { max-width: min(170px, 35vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; border: 1px solid #65562d; background: rgba(24,21,10,.94); box-shadow: 0 5px 16px rgba(0,0,0,.42); color: #fff3bd; font: 700 13px/38px 'Barlow Condensed', sans-serif; letter-spacing: .06em; }
 .action-quest-panel > span { display: block; color: #d7bb63; font-size: clamp(9px, .55vw, 11px); letter-spacing: .16em; }
 .action-quest-panel > strong { display: block; margin-top: 4px; font-size: clamp(17px, 1vw, 20px); color: #fff3bd; }
 .action-quest-panel > small { display: block; margin-top: 4px; color: #9eb5ad; font-size: clamp(11px, .68vw, 13px); line-height: 1.4; }
@@ -1959,6 +1978,16 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 #arenaActions > .cancel-movement { padding: 7px 10px; font-size: 10px; }
 @media (min-width: 801px) {
   .arena-actions { bottom: calc(clamp(240px, 28vh, 260px) + 34px); }
+  .arena-frame:has(> .action-quest-panel.collapsed) > .arena-actions {
+    left: max(320px, calc((100% - 640px) / 2));
+    right: 16px;
+    width: auto;
+    max-width: 640px;
+    transform: none;
+  }
+}
+@media (max-width: 800px) {
+  .arena-frame:has(> .action-quest-panel.collapsed) > .arena-actions { bottom: 58px; }
 }
 @media (min-width: 801px) and (max-height: 900px) {
   .arena-actions { bottom: calc(clamp(240px, 30vh, 260px) + 34px); }

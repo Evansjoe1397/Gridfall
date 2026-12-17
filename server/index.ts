@@ -12,6 +12,7 @@ import { EventLoopProbe } from './event-loop-probe.ts';
 import { RECONNECT_WINDOW_SECONDS } from '../shared/reconnection.ts';
 import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { serveClient } from './serve-client.ts';
+import { botChallengeMiddleware } from './bot-challenge-store.ts';
 import { botGameHistoryMiddleware } from './bot-game-history.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
 import { MatchReplayRecorder, replayChunks, replayCues, type ReplayCue, type ReplaySummary } from '../shared/match-replay.ts';
@@ -426,6 +427,7 @@ const statsManagement = { url: process.env.GRIDFALL_STATS_URL || DEFAULT_STATS_U
 app.get('/api/stats-config', (request, response) => response.set('Cache-Control', 'no-store').json({ url: statsManagement.url, ...managementCapabilities(request, statsManagement) }));
 app.use('/api/stats-management', statsManagementRouter(statsManagement));
 app.use(botGameHistoryMiddleware());
+app.use(botChallengeMiddleware());
 serveClient(app);
 const gameServer = new Server({ transport });
 gameServer.define('duel', DuelRoom);

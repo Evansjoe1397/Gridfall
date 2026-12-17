@@ -55,6 +55,7 @@ export function interactionPlayer(state: GameState): PlayerId {
   if (state.phase === 'choosing-mind-tricks-discard') return state.mindTricks!.casterId;
   if (state.phase === 'choosing-preparation-teleport' || state.phase === 'choosing-preparation-discard') return state.preparation!.casterId;
   if (state.phase === 'choosing-blink-teleport') return state.pendingAttack!.defenderId;
+  if (state.phase === 'choosing-bak-door') return state.bakDoor?.combat.defenderId ?? state.activePlayerId;
   if (state.phase === 'choosing-blink-discard') return state.pendingAttack!.defenderId;
   if (state.phase === 'choosing-base-placement') return state.activePlayerId;
   if (state.phase === 'choosing-arcane-missle-target') return state.arcaneMissle!.casterId;

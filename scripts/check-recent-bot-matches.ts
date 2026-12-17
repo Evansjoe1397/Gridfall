@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardDefinition, cellLabel, isBonusDrawSquare, simulateGameCommand, type GameCommand, type GameState } from '../shared/game.ts';
+import { cardDefinition, cellLabel, isBonusDrawSquare, simulateGameCommand, type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
 import { observeMerylinMatch, type MerylinObservation } from '../src/merylin-bot-observation.ts';
 import { chooseNagrandCommand } from '../src/nagrand-bot.ts';
 
@@ -13,12 +13,12 @@ function snapshot(event: number) {
   return structuredClone(fixture);
 }
 
-function choose(state: GameState): GameCommand {
+function choose(state: GameState, id: PlayerId = 'P2'): GameCommand {
   const before = JSON.stringify(state);
   const random = Math.random;
   Math.random = () => { throw new Error('The bot must use isolated planning randomness.'); };
   try {
-    const decision = chooseNagrandCommand(observeMerylinMatch(state));
+    const decision = chooseNagrandCommand(observeMerylinMatch(state, id));
     assert.ok(decision, state.phase);
     assert.equal(JSON.stringify(state), before);
     return decision.command;
@@ -100,4 +100,53 @@ const stop = choose(alreadyDashing);
 assert.equal(stop.type, 'end-turn', 'An already-paid Dash can finish immediately on the safe Yellow.');
 assert.ok(isBonusDrawSquare(step(alreadyDashing, stop), alreadyDashing.players.P2.position));
 
-console.log('Recent bot matches passed: two slide-to-attack lines, useful flooding, last-defense retention, safe and exposed Yellow finishes, and no wasted Dash or backtracking.');
+const pressureFixtures = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-13.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
+
+for (const [event, perk] of [[263, 'arkane-arow'], [1444, 'kyk']] as const) {
+  const fixture = pressureFixtures.find(entry => entry.event === event);
+  assert.ok(fixture);
+  let state = structuredClone(fixture.observation.state);
+  const hp = state.players.P2.hp;
+  const opening = choose(state, 'P1');
+  assert.equal(opening.type, 'play-perk', 'Use the guaranteed damage instead of Guard or spending Knee Blast on a Box.');
+  assert.ok(opening.type === 'play-perk');
+  assert.equal(state.players.P1.hand.find(card => card.instanceId === opening.cardInstanceId)?.cardId, perk);
+  state = step(state, opening);
+  for (let n = 0; n < 2 && state.players.P2.hp === hp; n++) state = step(state, choose(state, 'P1'));
+  assert.equal(state.players.P2.hp, hp - 1);
+  assert.equal(state.players.P1.actionsRemaining, event === 1444 ? 1 : 0);
+}
+
+const arrowThreat = pressureFixtures.find(entry => entry.event === 1492);
+assert.ok(arrowThreat);
+let escaping = structuredClone(arrowThreat.observation.state);
+const escapeLine: GameCommand[] = [];
+for (let n = 0; n < 11 && escaping.activePlayerId === 'P2'; n++) {
+  const cmd = choose(escaping);
+  escapeLine.push(cmd);
+  escaping = step(escaping, cmd);
+}
+assert.ok(escapeLine.some(cmd => cmd.type === 'arcane-missle-target' && cmd.targetId === 'P1'),
+  'Even at 1 HP, hit Orkk before leaving the lethal lane.');
+assert.equal(escaping.players.P1.hp, 8);
+assert.equal(escaping.players.P2.hp, 1);
+assert.equal(escaping.activePlayerId, 'P1');
+assert.ok(escapeLine.some(cmd => cmd.type === 'dash'), 'Use the cleared route before handing off the turn.');
+assert.equal(escaping.players.P1.shieldEquipped, false, 'The revised line avoids giving Orkk a combat reply that re-equips the Shield.');
+// Reproduce the recorded threat with the Shield equipped before comparing
+// the two Squares. The revised line also keeps the Shield on the ground.
+const retaliation = structuredClone(escaping);
+retaliation.players.P1.shieldEquipped = true;
+retaliation.objects = retaliation.objects.filter(object => object.kind !== 'orkk-shield' || object.ownerId !== 'P1');
+const readyOrkk = step(retaliation, { type: 'free-move', playerId: 'P1' });
+const arrowSlot = readyOrkk.players.P1.spellEcho.findIndex(card => card?.cardId === 'arkane-arow') + 1;
+assert.ok(arrowSlot > 0);
+const armedInPlace = step(readyOrkk, { type: 'use-echo-perk', playerId: 'P1', position: arrowSlot });
+const recordedSquare = arrowThreat.observation.state.players.P2.position;
+const stayed = structuredClone(armedInPlace);
+stayed.players.P2.position = recordedSquare;
+assert.equal(step(stayed, { type: 'arkane-arow-target', playerId: 'P1', to: recordedSquare }).players.P2.hp, 0);
+const immediateShot = simulateGameCommand(armedInPlace, { type: 'arkane-arow-target', playerId: 'P1', to: escaping.players.P2.position });
+assert.ok(!immediateShot.ok, 'The new landing is outside immediate throw range.');
+
+console.log('Recent bot matches passed: attack approaches, useful flooding, defense retention, Yellow finishes, Orkk perk pressure, and Logan hitting before leaving a lethal Shield lane.');

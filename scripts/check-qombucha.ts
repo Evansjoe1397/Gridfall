@@ -178,7 +178,7 @@ for (const simultaneous of [false, true]) {
   grimoire.players.P2.hand.push({ instanceId: 'kept', cardId: 'attack-2' });
   heated(grimoire, 'P2');
   state = acknowledge(choose(defense(attack(grimoire)), { P2: 'debate-P2' }));
-  assert.equal(state.phase, 'active', 'Cancellation does not leave a mandatory post-combat discard pending.');
+  assert.equal(state.phase, 'active', 'Cancellation does not leave a mandatory post-combat removal pending.');
   assert.equal(state.pendingAttack, null);
   assert.equal(state.players.P2.hand.some((card) => card.instanceId === 'kept'), true);
 
