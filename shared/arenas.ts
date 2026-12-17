@@ -1,4 +1,5 @@
-export type ArenaId = 'nagrand' | 'lordaeron' | 'trench' | 'pipe';
+export type ArenaId = 'nagrand' | 'lordaeron' | 'trench' | 'pipe' | 'swamp';
+export type DuelArenaId = Exclude<ArenaId, 'lordaeron'>;
 export type ArenaPlayerSlot = 'P1' | 'P2' | 'P3';
 
 export type ArenaDefinition = {
@@ -129,6 +130,13 @@ export const THE_TRENCH_ARENA: ArenaDefinition = {
   startingSquares: { P1: 'D1', P2: 'E8' },
 };
 
+export const THE_SWAMP_ARENA: ArenaDefinition = {
+  id: 'swamp', name: 'The Swamp', playerCount: 2,
+  width: THE_TRENCH_ARENA.width, height: THE_TRENCH_ARENA.height,
+  pillars: [], boxes: [], highground: [], highgroundProtected: [], drawSquares: [],
+  bases: THE_TRENCH_ARENA.bases, startingSquares: THE_TRENCH_ARENA.startingSquares,
+};
+
 const PIPE_ZONE_ONE = ['A', 'B', 'C'].flatMap((column) => inclusiveRange(column, 6, 8));
 const PIPE_ZONE_TWO = ['F', 'G', 'H'].flatMap((column) => inclusiveRange(column, 1, 3));
 const PIPE_HIGHGROUND = ['A4', 'B4', 'C4', 'D4', 'D3', 'D2', 'D1', 'E8', 'E7', 'E6', 'E5', 'F5', 'G5', 'H5'];
@@ -165,6 +173,10 @@ export const THE_PIPE_ARENA: ArenaDefinition = {
 export function randomPipeBoxSpawns(random: () => number = Math.random): string[] {
   return THE_PIPE_ARENA.boxSpawnGroups!.map((group) => group[Math.min(group.length - 1, Math.floor(random() * group.length))]);
 }
+
+export const DUEL_ARENAS: Record<DuelArenaId, ArenaDefinition> = {
+  nagrand: NAGRAND_ARENA, trench: THE_TRENCH_ARENA, pipe: THE_PIPE_ARENA, swamp: THE_SWAMP_ARENA,
+};
 
 export function randomTrenchBoxSpawns(random: () => number = Math.random): string[] {
   const pick = <T>(values: readonly T[]): T => values[Math.min(values.length - 1, Math.floor(random() * values.length))];

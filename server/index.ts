@@ -15,7 +15,7 @@ import { serveClient } from './serve-client.ts';
 import { botGameHistoryMiddleware } from './bot-game-history.ts';
 import { applyCommand, enablePerkMode, hasPendingPerkChoice, CharacterIdSchema, createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, forcePowerActionEventForCommand, GameCommandSchema, orkkActionEventForCommand, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand, type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
 import { MatchReplayRecorder, replayChunks, replayCues, type ReplayCue, type ReplaySummary } from '../shared/match-replay.ts';
-import { arenaForPlayerCount, NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, type ArenaId } from '../shared/arenas.ts';
+import { arenaForPlayerCount, DUEL_ARENAS, type ArenaId } from '../shared/arenas.ts';
 
 type GameFormat = 'duel' | 'ffa' | 'bo3';
 type JoinOptions = { password?: string; format?: GameFormat; arena?: ArenaId; seriesMode?: BestOfThreeMode };
@@ -56,7 +56,7 @@ class DuelRoom extends Room {
     this.password = String(options.password ?? '');
     this.format = options.format === 'ffa' ? 'ffa' : options.format === 'bo3' ? 'bo3' : 'duel';
     this.seriesMode = options.seriesMode === 'tournament' ? 'tournament' : 'duel';
-    this.arena = this.format === 'ffa' ? 'lordaeron' : options.arena === 'trench' || options.arena === 'pipe' ? options.arena : 'nagrand';
+    this.arena = this.format === 'ffa' ? 'lordaeron' : options.arena === 'swamp' || options.arena === 'trench' || options.arena === 'pipe' ? options.arena : 'nagrand';
     this.maxClients = this.format === 'ffa' ? 3 : 2;
     this.diagnostics.reset({ recordingId: this.historySessionId, roomId: this.roomId, ...identity,
       format: this.format, arena: this.arena, seriesMode: this.seriesMode });
@@ -355,7 +355,7 @@ class DuelRoom extends Room {
           P1: this.tournamentCharacters.P1 ?? [this.characters.P1!, this.characters.P1!],
           P2: this.tournamentCharacters.P2 ?? [this.characters.P2!, this.characters.P2!],
         }, false, this.perkMode)
-        : createMultiplayerState(this.characters as Record<PlayerId, CharacterId>, this.arena === 'trench' || this.arena === 'pipe' ? this.arena : 'nagrand');
+        : createMultiplayerState(this.characters as Record<PlayerId, CharacterId>, this.arena === 'lordaeron' ? 'nagrand' : this.arena);
       if (this.perkMode && !this.game.perkMode) enablePerkMode(this.game);
       this.broadcastState();
     }
@@ -363,7 +363,7 @@ class DuelRoom extends Room {
 
   private broadcastLobby() {
     const requiredPlayerCount = this.format === 'ffa' ? 3 : 2;
-    const arena = this.format === 'ffa' ? arenaForPlayerCount(requiredPlayerCount) : this.arena === 'trench' ? THE_TRENCH_ARENA : this.arena === 'pipe' ? THE_PIPE_ARENA : NAGRAND_ARENA;
+    const arena = this.format === 'ffa' ? arenaForPlayerCount(requiredPlayerCount) : DUEL_ARENAS[this.arena === 'lordaeron' ? 'nagrand' : this.arena];
     this.broadcast('lobby-state', { perkMode: this.perkMode, playerCount: this.seats.size, requiredPlayerCount, selections: this.characterSelections, characters: this.characters, seriesCharacters: this.tournamentCharacters, seriesMode: this.format === 'bo3' ? this.seriesMode : null, arena: this.format === 'bo3' ? 'Nagrand, Trench, Pipe (random order)' : arena.name, mode: this.format === 'ffa' ? 'Free For All' : this.format === 'bo3' ? `Best-of-Three · ${this.seriesMode === 'tournament' ? 'The Tournament' : '1 versus 1'}` : '1 versus 1', started: Boolean(this.game) });
   }
 
@@ -371,7 +371,7 @@ class DuelRoom extends Room {
     const seat = this.seats.get(client.sessionId);
     if (seat) client.send('seat', seat);
     const requiredPlayerCount = this.format === 'ffa' ? 3 : 2;
-    const arena = this.format === 'ffa' ? arenaForPlayerCount(requiredPlayerCount) : this.arena === 'trench' ? THE_TRENCH_ARENA : this.arena === 'pipe' ? THE_PIPE_ARENA : NAGRAND_ARENA;
+    const arena = this.format === 'ffa' ? arenaForPlayerCount(requiredPlayerCount) : DUEL_ARENAS[this.arena === 'lordaeron' ? 'nagrand' : this.arena];
     client.send('lobby-state', { perkMode: this.perkMode, playerCount: this.seats.size, requiredPlayerCount, selections: this.characterSelections, characters: this.characters, seriesCharacters: this.tournamentCharacters, seriesMode: this.format === 'bo3' ? this.seriesMode : null, arena: this.format === 'bo3' ? 'Nagrand, Trench, Pipe (random order)' : arena.name, mode: this.format === 'ffa' ? 'Free For All' : this.format === 'bo3' ? `Best-of-Three · ${this.seriesMode === 'tournament' ? 'The Tournament' : '1 versus 1'}` : '1 versus 1', started: Boolean(this.game) });
     client.send('debug-meta', this.diagnosticMeta());
     if (this.game) client.send('match-loading', this.matchLoading.snapshot());

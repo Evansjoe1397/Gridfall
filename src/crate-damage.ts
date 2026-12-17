@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rewardCard } from './swamp-pickups.ts';
 
 // Keep the ironwork and painted wood of the arena GLB. Cave in the inset
 // panels behind the broken planks, and buckle the rim at one corner.
@@ -106,7 +107,8 @@ export function syncCrateDamage(root: THREE.Group, damaged: boolean) {
   const shell = imported ?? root.getObjectByName('WoodenBoxProceduralFallback');
   if (!shell || root.userData.destroying) return;
   const old = root.getObjectByName('DamagedCrateBoards');
-  if (Boolean(old) === damaged && (!old || old.userData.imported === Boolean(imported))) return;
+  const reward = root.userData.boxReward;
+  if (Boolean(old) === damaged && (!old || (old.userData.imported === Boolean(imported) && old.userData.reward === reward))) return;
   if (old) {
     old.removeFromParent();
     disposeBrokenBoards(old);
@@ -126,6 +128,14 @@ export function syncCrateDamage(root: THREE.Group, damaged: boolean) {
   if (damaged) {
     const boards = brokenBoards(map);
     boards.userData.imported = Boolean(imported);
+    boards.userData.reward = reward;
+    if (reward === 'draw' || reward === 'special' || reward === 'trap') {
+      const card = rewardCard(reward);
+      card.rotation.set(-Math.PI / 2, 0, .23);
+      card.position.set(0, 1.115, .01);
+      card.scale.setScalar(.68);
+      boards.add(card);
+    }
     boards.traverse(child => { child.userData.objectId = root.userData.objectId; });
     root.add(boards);
   }

@@ -741,7 +741,7 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
   to { opacity: 1; transform: translate(0, -50%); }
 }
 .combat-reveal-dialog { position: relative; z-index: 1; width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 26px; border: 1px solid #527c70; background: radial-gradient(circle at 50% 0, #17382f, #07110e 62%); box-shadow: 0 28px 90px rgba(0,0,0,.75); text-align: center; }
-.combat-reveal-dialog > span { color: var(--cyan); font-size: 10px; letter-spacing: .2em; }
+.combat-reveal-dialog > span, .combat-resolution-content > span { color: var(--cyan); font-size: 10px; letter-spacing: .2em; }
 .combat-reveal-dialog h2 { margin: 5px 0 0; font-size: 34px; }
 .combat-countdown { margin: 8px 0 16px; color: #88aaa1; text-transform: uppercase; letter-spacing: .12em; font-size: 10px; }
 .combat-countdown b { color: white; font: 800 25px 'Barlow Condensed'; }
@@ -768,9 +768,8 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .combat-modifier-breakdown li.penalty b { color: #ff8d92; }
 .combat-modifier-breakdown li.neutral { color: #6f8b84; font-style: italic; }
 .combat-ack-status { margin: 15px 0 8px; color: #82a79e; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-.combat-reveal-dialog > button { min-width: 240px; padding: 12px 22px; border: 1px solid #5fae98; background: #12392f; color: white; cursor: pointer; letter-spacing: .15em; }
-.combat-reveal-dialog > button:disabled { opacity: .5; cursor: default; }
-#closeCombatSummary { display: block; margin: 16px auto 0; }
+.combat-resolution-footer button { min-width: min(240px, 100%); max-width: 100%; padding: 12px 22px; border: 1px solid #5fae98; background: #12392f; color: white; cursor: pointer; letter-spacing: .15em; }
+.combat-resolution-footer button:disabled { opacity: .5; cursor: default; }
 .combat-choice-buttons { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
 .combat-choice-buttons button { flex: 1 1 0; min-width: 0; padding: 8px 12px; border: 1px solid #5fae98; background: #12392f; color: white; cursor: pointer; letter-spacing: .05em; white-space: nowrap; }
 .combat-choice-buttons button:last-child { border-color: #8a654d; background: #281b14; }
@@ -784,6 +783,38 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
   .combat-result-summary { margin-top: 6px; padding: 6px 10px; }
   .combat-countdown { margin: 5px 0 9px; }
   .combat-modifier-breakdown { margin-top: 8px; }
+}
+.combat-resolution-dialog {
+  --resolution-padding-inline: 26px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+}
+.combat-resolution-content {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: #527c70 #09120f;
+  padding: 26px var(--resolution-padding-inline) 0;
+}
+.combat-resolution-footer { flex: none; padding: 15px var(--resolution-padding-inline) 26px; }
+.combat-resolution-footer .combat-ack-status { margin-top: 0; }
+@media (max-height: 850px) {
+  .combat-resolution-dialog { --resolution-padding-inline: clamp(12px, 3vw, 20px); }
+  .combat-resolution-content { padding-top: 12px; }
+  .combat-resolution-content h2 { font-size: 27px; }
+  .combat-resolution-content .combat-result-summary { margin-top: 6px; padding-block: 6px; }
+  .combat-resolution-content .combat-countdown { margin: 4px 0 6px; }
+  .combat-resolution-content .combat-card label { min-height: 22px; margin-bottom: 4px; }
+  .combat-resolution-content .combat-card > div { min-height: 195px; padding: 10px 15px; }
+  .combat-resolution-content .combat-card h3 { margin: 4px 0; font-size: 22px; }
+  .combat-resolution-content .combat-card > div > b { padding-top: 4px; font-size: 30px; }
+  .combat-resolution-content .combat-modifier-breakdown { margin-top: 8px; }
+  .combat-resolution-content .combat-modifier-breakdown section { padding-block: 7px; }
+  .combat-resolution-content .combat-modifier-breakdown h4 { margin-bottom: 4px; }
+  .combat-resolution-footer { padding-block: 10px 12px; }
+  .combat-resolution-footer button { padding-block: 8px; }
 }
 @media (max-width: 900px) {
   .combat-reveal-modal::before,
@@ -1441,6 +1472,12 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
     inset 0 0 28px rgba(var(--card-accent-rgb), .04);
 }
 
+#hand .card.swamp-reward {
+  border-color: #c075ff;
+  box-shadow: inset 0 0 0 1px #c075ff, inset 0 0 16px #8825ef55;
+}
+#hand .card.swamp-reward:disabled { filter: none; }
+
 /* Hover previews use the same component and retain the same type identity. */
 .card-hover-preview .card {
   border-color: rgba(var(--card-accent-rgb), .58);
@@ -1463,11 +1500,13 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 
 /* Match HUD overlays: keep the 3D viewport full-height and float the chrome over it. */
 @media (min-width: 801px) {
+  html:has(#game:not(.hidden)) { overflow: hidden; }
+
   .game:not(.hidden) {
     position: relative;
     display: block;
-    height: 100vh;
-    min-height: 680px;
+    height: 100dvh;
+    min-height: 0;
     padding: 0;
     overflow: hidden;
     isolation: isolate;

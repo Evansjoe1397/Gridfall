@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { OBI_WAN_FLIP_CLIP, OBI_WAN_FLIP_DURATION_MS, OBI_WAN_FLIP_FPS, OBI_WAN_FLIP_TURN_MS, isObiWanFlipMovement, obiWanFlipSegment, obiWanFlipFrame, obiWanFlipTravelProgress, prepareObiWanFlipClip } from '../src/obiWanFlipAnimation.ts';
+import { splitObiWanLightsaberGeometry } from '../src/obiWanLightsaberGeometry.ts';
 import { applyCommand, createHotseatTestState } from '../shared/game.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -84,7 +85,22 @@ assert.deepEqual(obiWanLightsaberFrame(true, OBI_WAN_LEG_KICK_CLIP, false, 0, .1
 assert.deepEqual(obiWanLightsaberFrame(true, OBI_WAN_LEG_KICK_CLIP, true, 0, .1), { target: 1, progress: .2 });
 assert.deepEqual(obiWanLightsaberFrame(false, undefined, true, 1, .1), { target: 0, progress: .8 }, 'Use normal status-expiration retraction');
 const saber = asset.scene.getObjectByName('Lightsaber')!;
-assert.ok(saber);
+assert.ok(saber instanceof THREE.Mesh, 'Obi-Wan GLB missing the lightsaber mesh');
+const saberParts = splitObiWanLightsaberGeometry(saber.geometry);
+const bladeBounds = saberParts.blade.boundingBox!;
+assert.ok(Math.abs(bladeBounds.min.y) < 1e-6, 'The blade reveal starts at the end of the emitter');
+assert.ok(bladeBounds.max.y > 0.94 && bladeBounds.max.y < 0.97, 'Only the narrow blade should receive the blade material');
+const hiltPositions = saberParts.hilt.getAttribute('position');
+const bladeAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(saberParts.bladeRotation);
+const hiltPoint = new THREE.Vector3();
+let hiltEnd = -Infinity;
+for (let index = 0; index < hiltPositions.count; index++) {
+  const y = hiltPoint.fromBufferAttribute(hiltPositions, index).sub(saberParts.bladeOrigin).dot(bladeAxis);
+  hiltEnd = Math.max(hiltEnd, y);
+}
+assert.ok(Math.abs(hiltEnd) < 1e-6, 'The metal hilt ends exactly where the blade begins');
+saberParts.hilt.dispose();
+saberParts.blade.dispose();
 const saberRestPosition = saber.position.clone();
 const saberRestRotation = saber.quaternion.clone();
 const attackMixer = new THREE.AnimationMixer(asset.scene);

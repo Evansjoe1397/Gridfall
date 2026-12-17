@@ -1,22 +1,25 @@
 import * as THREE from 'three';
-import { createHandFlameMaterial, handFlameRadius } from './fyrebanksHandFlame.ts';
+import { createHandFlameMaterial, createHandTrailMaterial, handFlameRadius } from './fyrebanksHandFlame.ts';
 
 const trailDuration = .64;
 const sampleInterval = 1 / 45;
 const sampleCount = Math.ceil(trailDuration / sampleInterval) + 1;
-const up = new THREE.Vector3(0, 1, 0);
+// Two edges per hand, plus the live palm between recorded poses.
+const vertexCount = 4 * (sampleCount + 1);
+function pathAttribute() {
+  return new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3).setUsage(THREE.DynamicDrawUsage);
+}
 
 export class FyrebanksPlayingFire {
   readonly group = new THREE.Group();
-  private readonly sphere = new THREE.SphereGeometry(1, 8, 6);
   private readonly flameQuad = new THREE.PlaneGeometry();
   private readonly fire = createHandFlameMaterial();
-  private readonly glow = new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, transparent: true, opacity: .68, depthWrite: false });
-  private readonly trail = new THREE.InstancedMesh(this.sphere, this.glow, 2 * sampleCount);
-  private readonly transform = new THREE.Object3D();
-  private readonly color = new THREE.Color();
-  private readonly segmentStart = new THREE.Vector3();
-  private readonly segmentEnd = new THREE.Vector3();
+  private readonly positions = pathAttribute();
+  private readonly directions = pathAttribute();
+  private readonly profiles = pathAttribute();
+  private readonly indices = new THREE.BufferAttribute(new Uint16Array(sampleCount * 12), 1).setUsage(THREE.DynamicDrawUsage);
+  private readonly trail = new THREE.Mesh(new THREE.BufferGeometry(), createHandTrailMaterial(this.fire.uniforms.seconds));
+  private readonly point = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly worldToLocal = new THREE.Matrix4();
   private readonly orbs = [new THREE.Mesh(this.flameQuad, this.fire), new THREE.Mesh(this.flameQuad, this.fire)];
@@ -33,10 +36,12 @@ export class FyrebanksPlayingFire {
       if (!wrist || !tip) throw new Error(`Missing Fyrebanks hand bones: ${side}`);
       return { wrist, tip };
     });
-    this.trail.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.trail.setColorAt(this.trail.count - 1, this.color);
-    this.trail.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-    this.trail.count = 0;
+    this.trail.geometry.setAttribute('position', this.positions);
+    this.trail.geometry.setAttribute('pathDirection', this.directions);
+    this.trail.geometry.setAttribute('profile', this.profiles);
+    this.trail.geometry.setIndex(this.indices);
+    this.trail.geometry.setDrawRange(0, 0);
+    this.trail.renderOrder = -1;
     this.trail.frustumCulled = false;
     this.group.add(...this.orbs, this.trail);
     model.add(this.group);
@@ -47,6 +52,7 @@ export class FyrebanksPlayingFire {
     this.group.updateWorldMatrix(true, false);
     this.worldToLocal.copy(this.group.matrixWorld).invert();
     const fade = THREE.MathUtils.smoothstep(Math.min(time, duration - time), 0, .22);
+    const palmEnergy = fade * THREE.MathUtils.smoothstep(duration - time, 0, trailDuration);
     for (const [i, orb] of this.orbs.entries()) {
       const { wrist, tip } = this.hands[i];
       wrist.getWorldPosition(this.centers[i]).lerp(tip.getWorldPosition(this.tipPosition), .6);
@@ -54,46 +60,57 @@ export class FyrebanksPlayingFire {
       orb.scale.setScalar(.112 * fade * (1 + .07 * Math.sin(time * 15 + i)));
     }
     while (this.history.length && time - this.history[0].time >= trailDuration) this.history.shift();
+    let vertex = 0;
     let count = 0;
-    let newer = this.centers;
-    for (let i = this.history.length - 1; i >= 0; i--) {
-      const sample = this.history[i];
-      const heat = 1 - (time - sample.time) / trailDuration;
-      const brightness = sample.energy * heat ** 1.65;
-      const taper = Math.sqrt(sample.energy * heat);
-      this.color.setRGB(1, .05 + .41 * heat, .018).multiplyScalar(brightness);
-      for (const [hand, position] of sample.points.entries()) {
-        this.segmentStart.copy(position).applyMatrix4(this.worldToLocal);
-        this.segmentEnd.copy(newer[hand]).applyMatrix4(this.worldToLocal);
-        const length = this.direction.subVectors(this.segmentEnd, this.segmentStart).length();
-        if (length < .005 || count >= 2 * sampleCount) continue;
-        this.transform.position.copy(this.segmentStart).lerp(this.segmentEnd, .5);
-        this.transform.quaternion.setFromUnitVectors(up, this.direction.divideScalar(length));
-        const radius = (i === this.history.length - 1 ? this.orbs[hand].scale.x * handFlameRadius : sample.radii[hand]) * taper;
-        this.transform.scale.set(radius, Math.max(.042 * taper, length * .82), radius);
-        this.transform.updateMatrix();
-        this.trail.setMatrixAt(count, this.transform.matrix);
-        this.trail.setColorAt(count++, this.color);
+    for (const [hand, orb] of this.orbs.entries()) {
+      const first = vertex;
+      for (let i = this.history.length; i >= 0; i--) {
+        const sample = this.history[i];
+        if (sample) this.point.copy(sample.points[hand]).applyMatrix4(this.worldToLocal);
+        else this.point.copy(orb.position);
+        if (vertex > first) {
+          this.direction.fromBufferAttribute(this.positions, vertex - 2);
+          if (this.direction.distanceToSquared(this.point) < .005 ** 2) {
+            // A stationary hand must not keep refreshing the last moving segment.
+            this.point.copy(this.direction);
+            vertex -= 2;
+          } else {
+            this.indices.set([vertex - 2, vertex - 1, vertex, vertex, vertex - 1, vertex + 1], count);
+            count += 6;
+          }
+        }
+        const age = sample ? (time - sample.time) / trailDuration : 0;
+        const energy = sample?.energy ?? palmEnergy;
+        const radius = (sample?.radii[hand] ?? orb.scale.x * handFlameRadius) * Math.sqrt(1 - age);
+        const opacity = energy * (1 - age) ** 1.65;
+        for (const side of [-1, 1]) {
+          this.positions.setXYZ(vertex, this.point.x, this.point.y, this.point.z);
+          this.profiles.setXYZ(vertex++, side * radius, age, opacity);
+        }
       }
-      newer = sample.points;
+      // Adjacent segments share both edge vertices and the same smoothed tangent.
+      for (let j = first; j < vertex; j += 2) {
+        this.direction.fromBufferAttribute(this.positions, Math.min(j + 2, vertex - 2))
+          .sub(this.point.fromBufferAttribute(this.positions, Math.max(first, j - 2))).normalize();
+        const { x, y, z } = this.direction;
+        this.directions.setXYZ(j, x, y, z);
+        this.directions.setXYZ(j + 1, x, y, z);
+      }
     }
     const last = this.history.at(-1);
     if (fade > 0 && (!last || time - last.time >= sampleInterval)) {
-      const energy = fade * THREE.MathUtils.smoothstep(duration - time, 0, trailDuration);
-      this.history.push({ time, energy, points: this.centers.map(point => point.clone()),
+      this.history.push({ time, energy: palmEnergy, points: this.centers.map(point => point.clone()),
         radii: this.orbs.map(orb => orb.scale.x * handFlameRadius) });
     }
-    this.trail.count = count;
-    this.trail.instanceMatrix.needsUpdate = true;
-    if (this.trail.instanceColor) this.trail.instanceColor.needsUpdate = true;
+    this.trail.geometry.setDrawRange(0, count);
+    this.positions.needsUpdate = this.directions.needsUpdate = this.profiles.needsUpdate = this.indices.needsUpdate = true;
   }
 
   dispose() {
     this.group.removeFromParent();
-    this.trail.dispose();
-    this.sphere.dispose();
+    this.trail.geometry.dispose();
+    this.trail.material.dispose();
     this.flameQuad.dispose();
     this.fire.dispose();
-    this.glow.dispose();
   }
 }

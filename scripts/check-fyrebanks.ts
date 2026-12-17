@@ -276,22 +276,27 @@ for (const [index, side] of ['Left', 'Right'].entries()) {
 }
 walker.position.x = .25;
 handFire.update(.45, 2);
-const trail = handFire.group.children[2] as THREE.InstancedMesh;
-assert.equal(trail.count, 2);
-const trailMatrix = new THREE.Matrix4();
-trail.getMatrixAt(0, trailMatrix);
-const widthAtHand = new THREE.Vector3().setFromMatrixScale(trailMatrix).x;
+const trail = handFire.group.children[2] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+assert.equal(trail.geometry.drawRange.count, 12, 'Each hand leaves one ribbon segment.');
+assert.equal(trail.material.blending, THREE.NormalBlending, 'Overlaps must not add brightness.');
+const profile = trail.geometry.getAttribute('profile');
+const widthAtHand = Math.abs(profile.getX(0));
 assert.ok(Math.abs(widthAtHand / (handFlameRadius * handFire.group.children[0].scale.x) - 1) < .05,
   'The trail starts at the full visible width of the ball.');
-const fresh = new THREE.Color();
-trail.getColorAt(0, fresh);
+const fresh = profile.getZ(0);
 handFire.update(.78, 2);
-assert.equal(trail.count, 2, 'The path remains visible after the old .24-second lifetime.');
-const faded = new THREE.Color();
-trail.getColorAt(0, faded);
-assert.ok(faded.r > 0 && faded.r < fresh.r, 'The path dims while the hands are stationary.');
+assert.equal(trail.geometry.drawRange.count, 12, 'The path remains visible after the old .24-second lifetime.');
+assert.ok(profile.getZ(0) > 0 && profile.getZ(0) < fresh, 'The path dims while the hands are stationary.');
 handFire.update(1.11, 2);
-assert.equal(trail.count, 0, 'Old path samples expire.');
+assert.equal(trail.geometry.drawRange.count, 0, 'Old path samples expire.');
+walker.position.x = .35;
+handFire.update(1.16, 2);
+walker.position.x = .45;
+handFire.update(1.21, 2);
+assert.equal(trail.geometry.drawRange.count, 24);
+assert.deepEqual(Array.from(trail.geometry.index!.array.slice(0, 12)), [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5],
+  'Consecutive segments share both edges at the joint.');
+assert.ok(profile.getZ(0) > profile.getZ(2) && profile.getZ(2) > profile.getZ(4));
 handFire.dispose();
 walker.position.x = 0;
 const playing = asset.animations.find(clip => clip.name === 'Fyrebanks Playing');
@@ -300,7 +305,7 @@ animation.updatePreview(.4);
 const previewFire = model.getObjectByName('FyrebanksPlayingFire');
 assert.ok(previewFire && previewFire.children[0].scale.x > .1, 'The preview starts Playing with hand fire.');
 animation.updatePreview(.05);
-assert.ok((previewFire.children[2] as THREE.InstancedMesh).count > 0, 'Animated hands leave fire trails.');
+assert.ok((previewFire.children[2] as THREE.Mesh).geometry.drawRange.count > 0, 'Animated hands leave fire trails.');
 animation.updatePreview(playing.duration);
 animation.updatePreview(.4);
 const loopFire = model.getObjectByName('FyrebanksPlayingFire');

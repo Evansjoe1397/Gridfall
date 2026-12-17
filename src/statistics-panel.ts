@@ -4,7 +4,8 @@ import { readHistoryFile } from './history-import.ts';
 import { mountHistoryDeletion } from './history-deletion.ts';
 import { HISTORY_PAGE_SIZE, HistoryPaging } from './history-paging.ts';
 import { STATS_GROUPS, type StatsGroup } from './statistics-metrics.ts';
-import { pairMatchups, sortAggregates, type Matchup, type SortDirection } from './statistics-tables.ts';
+import { renderMatchupMatrix, type Matchup } from './statistics-matchups.ts';
+import { sortAggregates, type SortDirection } from './statistics-tables.ts';
 import { escape, percent, metricLabel, arenaLabel, characterLabel, participantTable, historyRows } from './statistics-view.ts';
 import './statistics-panel.css';
 
@@ -25,7 +26,7 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
       <div class="statistics-filter-actions"><button type="submit">Apply</button><button type="reset">Reset</button><span class="statistics-status" role="status" aria-live="polite"></span></div>
     </form>
     <section data-panel="overview"><div class="statistics-section-tools"><label class="statistics-metric">Stats <select data-metric>${Object.entries(STATS_GROUPS).map(([id, group]) => `<option value="${id}">${group.label}</option>`).join('')}</select></label></div><div class="statistics-scroll" data-aggregates></div></section>
-    <section data-panel="matchups" hidden><div class="statistics-section-tools"><span class="statistics-note">Two-player battles</span></div><div class="statistics-scroll" data-matchups></div></section>
+    <section data-panel="matchups" hidden data-matchups></section>
     <section data-panel="history" hidden><div class="statistics-history-heading"><span>Characters / winner ★</span><span>Arena / mode</span><span>Date</span><span>Duration</span><span></span></div><div data-history></div><div class="statistics-pagination"><button type="button" data-previous disabled>Previous</button><span data-page></span><button type="button" data-next disabled>Next</button></div></section>
     <section data-panel="import" hidden><div class="statistics-import-row"><label>CSV / XLSX<input type="file" accept=".csv,.xlsx" multiple data-files></label><button type="button" data-preview>Preview</button><button type="button" data-upload disabled>Import</button></div><p data-import-status role="status" aria-live="polite"></p><div class="statistics-scroll" data-import-preview></div></section>`;
   document.body.append(dialog);
@@ -86,15 +87,6 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
     }).join('')}</tbody></table>` : '<p class="statistics-empty">No matches.</p>';
     if (focusedColumn) overview.querySelector<HTMLButtonElement>(`[data-sort-column="${focusedColumn}"]`)?.focus({ preventScroll: true });
   }
-  function renderMatchups(): void {
-    if (!stats) return;
-    const names = new Map(stats.aggregates.map(row => [row.character, row.name]));
-    const rows = pairMatchups(stats.matchups).sort((a, b) => b.games - a.games);
-    element('[data-matchups]').innerHTML = rows.length ? `<table><thead><tr><th>Character</th><th>Opponent</th><th>Games</th><th>Character wins</th><th>Opponent wins</th></tr></thead><tbody>${rows.map(row => {
-      const opponentResult = row.opponentWins === undefined ? '—' : `${row.opponentWins} (${percent(row.opponentWins, row.games)})`;
-      return `<tr><th>${characterLabel(row.character, names.get(row.character) ?? row.character)}</th><td>${characterLabel(row.opponent, names.get(row.opponent) ?? row.opponent)}</td><td>${row.games}</td><td>${row.wins} (${percent(row.wins, row.games)})</td><td>${opponentResult}</td></tr>`;
-    }).join('')}</tbody></table>` : '<p class="statistics-empty">No matchups.</p>';
-  }
   function pageParams(): URLSearchParams {
     const result = new URLSearchParams(params); result.set('limit', String(HISTORY_PAGE_SIZE));
     if (paging.cursor) result.set('cursor', paging.cursor);
@@ -150,7 +142,9 @@ export function mountStatisticsPanel(button: HTMLElement): HTMLDialogElement {
       const [newStats, history] = await Promise.all([get<Stats>(`/stats?${params}`), get<History>(`/history?${pageParams()}`)]);
       if (revision !== current) return;
       stats = newStats; element('[data-total]').textContent = String(stats.matches);
-      renderAggregates(); renderMatchups(); renderPage(history);
+      renderAggregates();
+      renderMatchupMatrix(element('[data-matchups]'), stats.matchups, stats.aggregates);
+      renderPage(history);
       if (!history.records.length && paging.previous()) await loadPage();
       status.textContent = '';
     } catch (error) {

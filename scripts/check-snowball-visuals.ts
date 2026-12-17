@@ -4,7 +4,7 @@ import { SnowballEffectVisual } from '../src/snowballEffectVisual.ts';
 
 {
   for (const consume of [false, true]) {
-    for (const destination of [new THREE.Vector3(3, 1, -2), new THREE.Vector3(0, 1, 0)]) {
+    for (const destination of [new THREE.Vector3(3, 1, -2), new THREE.Vector3(0, 0.6, 0), new THREE.Vector3(0, 1, 0)]) {
       const scene = new THREE.Scene();
       let hits = 0;
       const visual = new SnowballEffectVisual(scene, new THREE.Vector3(0, 1, 0), destination, consume, 1000, () => hits++);
@@ -17,9 +17,28 @@ import { SnowballEffectVisual } from '../src/snowballEffectVisual.ts';
       });
       for (const resource of resources) resource.addEventListener('dispose', () => disposals.set(resource, (disposals.get(resource) ?? 0) + 1));
       const impactAt = 1000 + SnowballEffectVisual.impactMs;
+      const bolt = visual.root.getObjectByName('Frostbolt')!;
+      const origin = new THREE.Vector3(0, 1, 0);
+      const direction = destination.clone().sub(origin).normalize();
+      assert.ok(SnowballEffectVisual.impactMs <= 250);
+      for (let elapsed = 16; elapsed < SnowballEffectVisual.impactMs; elapsed += 16) {
+        visual.update(1000 + elapsed);
+        const expected = origin.clone().lerp(destination, elapsed / SnowballEffectVisual.impactMs);
+        assert.ok(bolt.position.distanceTo(expected) < 1e-6, 'No pause before launch or mid-flight.');
+        visual.root.traverseVisible(part => assert.ok(!(part instanceof THREE.InstancedMesh), 'Shards appear only on impact.'));
+      }
+      visual.update(1120);
+      if (origin.distanceTo(destination) > 0) {
+        assert.ok(bolt.getWorldDirection(new THREE.Vector3()).distanceTo(direction) < 1e-6);
+        const offset = bolt.position.clone().sub(origin);
+        assert.ok(offset.dot(direction) > 0 && offset.length() < origin.distanceTo(destination));
+        assert.ok(offset.cross(direction).length() < 1e-6, 'The tip follows the line of fire.');
+      }
       visual.update(impactAt - 1);
+      assert.ok(bolt.visible && bolt.position.distanceTo(destination) < 0.02);
       assert.equal(hits, 0, 'Damage must wait until the projectile arrives.');
       visual.update(impactAt);
+      assert.ok(!bolt.visible && bolt.position.distanceTo(destination) < 1e-6);
       assert.equal(hits, 1, 'Blocked and damaging attacks share one impact callback.');
       for (let time = 1000; time < impactAt + 1150; time += 16) {
         assert.equal(visual.update(time), true);

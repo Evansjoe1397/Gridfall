@@ -82,7 +82,7 @@ function project(state: GameState): DebugValue {
     players, arenaId: extended.arenaId, boardSize: state.boardSize, turn: state.turn, activePlayerId: state.activePlayerId,
     phase: state.phase, objects: state.objects, elevations: state.elevations, winner: state.winner, log: [],
     combatReveal: reveal, pendingAttack: state.pendingAttack,
-    appleObjects: state.appleObjects, objectPushAnimations: state.objectPushAnimations,
+    appleObjects: state.appleObjects, swampPickups: state.swampPickups, objectPushAnimations: state.objectPushAnimations,
     spellProjectiles: state.spellProjectiles, blessingAnimations: state.blessingAnimations,
     squareModifications: state.squareModifications, pipeTurnIndex: state.pipeTurnIndex, pipeFloodUntil: state.pipeFloodUntil,
     lordaeronPlacement: extended.lordaeronPlacement, kamelotChanges: extended.kamelotChanges,
@@ -113,7 +113,7 @@ function finalizedCombat(state: GameState): ReplayCombat | undefined {
 }
 
 function visibleChange(change: DebugChange) {
-  return /^\/(objects|elevations|squareModifications|appleObjects|spellProjectiles|objectPushAnimations|blessingAnimations|pipeFloodUntil|lordaeronPlacement|kamelotChanges|questPhases)(\/|$)/.test(change.p)
+  return /^\/(objects|elevations|squareModifications|appleObjects|swampPickups|spellProjectiles|objectPushAnimations|blessingAnimations|pipeFloodUntil|lordaeronPlacement|kamelotChanges|questPhases)(\/|$)/.test(change.p)
     || /^\/players\/[^/]+\/(position|visualMovement|hp|hand|spiritForm|shieldEquipped|wrecknaInsideTombId|pyroCharges|graveChillStacks)(\/|$)/.test(change.p);
 }
 

@@ -15,6 +15,7 @@ export function archmageMovementDuration(squares: number, fastRun = false) {
 export type ArchmagePower = {
   phase: 'playing' | 'holding' | 'resolving' | 'lowering';
   holdAtEnd: boolean;
+  lowerSeconds?: number;
   liftStarted?: boolean;
   targetKind?: 'player' | 'object';
   targetId?: string;
@@ -173,6 +174,7 @@ export class ArchmageAnimation {
         if (this.power.phase === 'resolving' && effectFinished) {
           this.power.phase = 'lowering';
           this.play('PowerLower');
+          this.actions.PowerLower.setEffectiveTimeScale(ARCHMAGE_LOWER_SECONDS / (this.power.lowerSeconds ?? ARCHMAGE_LOWER_SECONDS));
         }
       }
       return;

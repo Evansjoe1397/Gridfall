@@ -6,6 +6,7 @@ import { availableNecronomiconTombSquares, type NecronomiconPlacementState } fro
 import { burningResistance, hasUsedFyrestarterDash, isBurningCard, isFyrebanksPiloting, type PlayerState, type CardInstance } from '../shared/game.ts';
 import { observeMerylinMatch } from './merylin-bot-observation.ts';
 import { DUEL_BOT_CHARACTERS, nagrandDecisionPending as merylinDecisionPending, type NagrandDecision as MerylinDecision } from './nagrand-bot.ts';
+import { SwampPickups } from './swamp-pickups.ts';
 import { AppleObjects } from './apple-objects.ts';
 import { loadGameArtworkTexture, loadGameModel, prepareGameResources, setAssetPreparationStatus, settleGameAssetPreparations, trackGameAssetPreparation } from './game-assets.ts';
 import { initializeSceneTextures } from './material-warmup.ts';
@@ -111,6 +112,7 @@ import { CombatVisualPool, withCombatVisualsForWarmup } from './combat-visual-po
 import { createJohnSpiritIdle, setJohnSpiritTransparency, advanceSpiritBlend, applySpiritBlend, resolveSpiritVisualTarget, spiritVisualDesired } from './johnChristSpirit.ts';
 import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from './johnChristTransition.ts';
 import { OBI_WAN_MODEL_SCALE, prepareObiWanMeditation, interruptObiWanMeditation, resetObiWanMeditation, updateObiWanMeditation } from './obiWanMeditation.ts';
+import { splitObiWanLightsaberGeometry } from './obiWanLightsaberGeometry.ts';
 import {
   createShadowDaggerProjectile,
   makeSpectreReplicaMaterialOpaque,
@@ -132,6 +134,7 @@ import { PatchOfFlamesVisuals } from './patch-of-flames.ts';
 import { createDesertAtmosphere } from './desert-atmosphere.ts';
 import { createWallLizards } from './pipe-lizards.ts';
 import { createStormAtmosphere } from './storm-atmosphere.ts';
+import { createSwampEnvironment } from './swamp-environment.ts';
 import { createWindParticles } from './wind-particles.ts';
 import { createNagrandMountains, NAGRAND_LANDSCAPE_SCALE } from './nagrand-mountains.ts';
 import { ArenaPolishLighting, filmicToneMapping, loadPolishStone, polishedNagrandTiles, polishedTileGeometry, texturePolishedTile, visualPolish } from './visual-polish.ts';
@@ -147,7 +150,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Client, type Room } from '@colyseus/sdk';
 import { assign, createActor, setup } from 'xstate';
-import { LORDAERON_ARENA, NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, type ArenaDefinition, type ArenaId } from '../shared/arenas.ts';
+import { DUEL_ARENAS, type DuelArenaId, LORDAERON_ARENA, type ArenaDefinition, type ArenaId } from '../shared/arenas.ts';
 import { CARD_RULES_RU, UI_RU_EXACT } from './i18n.ts';
 import {
   CARDS,
@@ -181,6 +184,8 @@ import {
   PHASE_LENGTH_ROUNDS,
   MAX_ACTION_QUESTS,
   createHotseatTestState,
+  arenaForState,
+  createSwampTestState,
   createTrenchTestState,
   createPipeTestState,
   createBestOfThreeState,
@@ -484,7 +489,7 @@ let boardPointerPosition: { clientX: number; clientY: number } | null = null;
 let fyreAttackPreview: { instanceId: string; points: number; charges?: number } | undefined;
 let quickAttackEligibilityCache: { state: GameState; targetId: PlayerId; cards: GameState['players'][PlayerId]['hand'] } | null = null;
 type WizardPowerVisualIntent =
-  | { kind: 'cast'; playerId: PlayerId; target: THREE.Vector3; hold: boolean; targetKind?: 'player' | 'object'; targetId?: string }
+  | { kind: 'cast'; playerId: PlayerId; target: THREE.Vector3; hold: boolean; lowerSeconds?: number; targetKind?: 'player' | 'object'; targetId?: string }
   | { kind: 'resolve'; playerId: PlayerId }
   | { kind: 'cancel'; playerId: PlayerId };
 let pendingOnlineWizardPowerVisualIntent: WizardPowerVisualIntent | null = null;
@@ -1010,6 +1015,7 @@ let lastCombatSummaryOpen = false;
 const POST_COMBAT_VISUAL_DELAY_MS = 500;
 let postCombatVisualNotBefore = 0;
 let postCombatIdleHoldActive = false;
+let manaBlastOfferDeferred = false;
 let activeCombatVisualAttackId: string | null = null;
 let completedCombatVisualAttackId: string | null = null;
 let merylinCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; weapon: MerylinWeapon } | null = null;
@@ -1030,7 +1036,7 @@ let johnCombatImpactPending = false;
 let fyrebanksCombatAttacker: { targetObjectId?: string; clip: FyrebanksCast; attackerId: PlayerId; defenderId: PlayerId; defenderPosition?: Cell; lenses: Cell[] } | null = null;
 let fyrebanksCombatImpactPending = false;
 let wrecknaCombatCues: { playerId: PlayerId; target: Cell; clip: WrecknaCombatClip }[] = [];
-let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; secondBolt: boolean; target: THREE.Vector3 } | null = null;
+let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; bonusHit: boolean; target: THREE.Vector3 } | null = null;
 let loganCombatImpactPending = false;
 const loganAttackVisuals: (LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
 const loganPowerWaits = new Map<PlayerId, { launch: () => void; fallbackAt: number }>();
@@ -1169,7 +1175,7 @@ type OnlineCharacter = 'shinobi' | 'orkk' | 'magician' | 'john-christ' | 'spectr
 type SelectableCharacter = OnlineCharacter | 'kazka';
 type HotseatCharacter = SelectableCharacter;
 type HotseatOpponent = HotseatCharacter | 'dummy';
-type HotseatArena = 'nagrand' | 'trench' | 'pipe';
+type HotseatArena = DuelArenaId;
 const KAZKA_TRAIT_DESCRIPTION = "Record each Character's Square and HP at the start of their turn. When they leave that Square, a Hologram remains until their next turn, or until they end their turn back there. Narrative effects may target Kazka or a visible enemy within her Attack Range: return a character to their recorded Square, revert their HP, or copy the top Card of an enemy's Removed Deck into that enemy's Hand. Each enemy has a Removed Deck for negative Status Cards Removed during play. Once per Round, at the end of a turn after an enemy has added at least 3 more Cards since their last Choice Event, that enemy chooses: lose 1 HP and draw 1 Card, or discard 1 Card. Kazka gains 1 HP if they draw, or draws 1 Card if they discard.";
 const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: string; hp: number; movement: number; attackRange: number; trait: string; traitIcon: GameIconName; traitDescription: string }> = {
   shinobi: { name: 'Obi Wan Shinobi', hp: 20, movement: 2, attackRange: 1, trait: 'Lightsaber', traitIcon: 'lightsaber', traitDescription: "If Shinobi did not move during his turn, gain +1 ATT, +1 DEF, and +1 MOV until the end of his next turn. Movement caused by Shinobi's own Attack or Defence does not prevent this trait." },
@@ -1212,7 +1218,7 @@ function showOnlineArenaSelect() {
 
 function showHotseatCharacterSelect(format: GameFormat, arena: HotseatArena = 'nagrand', seriesMode?: BestOfThreeMode) {
   const panel = byId('onlineWaiting');
-  const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : format === 'ffa' ? 'LORDAERON ARENA' : arena === 'trench' ? 'THE TRENCH' : arena === 'pipe' ? 'THE PIPE' : 'NAGRAND ARENA';
+  const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : format === 'ffa' ? 'LORDAERON ARENA' : DUEL_ARENAS[arena].name.toUpperCase();
   panel.innerHTML = `<p class="eyebrow">Hotseat · ${arenaName}</p><h2>Choose your Character</h2><p>${format === 'duel' ? 'Step 1 of 2 · Choose Player 1.' : 'Choose Player 1 for the three-player test.'}</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}</div>`;
   renderPerkModeSwitch(panel);
   panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach((button) => button.addEventListener('click', () => {
@@ -1236,7 +1242,7 @@ function showHotseatFreeForAllOpponents(playerCharacter: HotseatCharacter) {
 function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: HotseatArena, seriesMode?: BestOfThreeMode) {
   const panel = byId('onlineWaiting');
   const playerName = CHARACTER_SELECT_INFO[playerCharacter].name;
-  const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : arena === 'trench' ? 'THE TRENCH' : arena === 'pipe' ? 'THE PIPE' : 'NAGRAND ARENA';
+  const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : DUEL_ARENAS[arena].name.toUpperCase();
   panel.innerHTML = `<p class="eyebrow">HOTSEAT DUEL · ${arenaName}</p><h2>Choose the Enemy</h2><p>Step 2 of 2 · Choose a Tactical Bot, training Dummy, or character controlled by Player 2.</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}${dummySelectButton()}</div><button class="lobby-back-button" id="backToPlayerCharacter" type="button">Back to Player 1</button>`;
   const dummyButton = panel.querySelector<HTMLButtonElement>('[data-hotseat-opponent="dummy"]')!;
   renderPerkModeSwitch(panel);
@@ -1286,6 +1292,8 @@ function startHotseat(character: HotseatCharacter, format: GameFormat, opponentC
   void startHotseatState(() => {
     const state = format === 'duel' && arena === 'pipe'
       ? createPipeTestState(false, character, opponentCharacter)
+      : format === 'duel' && arena === 'swamp'
+      ? createSwampTestState(false, character, opponentCharacter)
       : format === 'duel' && arena === 'trench'
       ? createTrenchTestState(false, character, opponentCharacter)
       : createHotseatTestState(false, character, format === 'ffa' ? 3 : 2, opponentCharacter);
@@ -2471,7 +2479,7 @@ function characterTraitHtml(ru: boolean) {
   }
   const character = player.character as HotseatCharacter;
   const info = CHARACTER_SELECT_INFO[character];
-  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('fire-points')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Points</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2, requires melee, deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><header><span>${gameIcon('fire-soul')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Soul</h3></div></header><p>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
+  if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('fire-points')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Points</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2 and can Attack in melee or through a Lens you own within your Attack Range. It deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><header><span>${gameIcon('fire-soul')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Soul</h3></div></header><p>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
   if (!info.trait) return `<h2 id="hintsTitle">${escapeHtml(player.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><p class="empty-advice">${ru ? 'Черты и карты этого персонажа будут добавлены позже.' : 'Traits and Cards for this character will be added later.'}</p>`;
   if (character === 'kazka') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>CHARACTER TRAIT</small><h3>${escapeHtml(info.trait)}</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><strong>Turn records, Removed Deck choices, and Narrative effect rules are active. No Narrative Cards have been added yet.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${player.attackRange}</b></span></footer></article>`;
   if (character === 'merylin') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>${ru ? 'ОСОБЕННОСТЬ ПЕРСОНАЖА' : 'CHARACTER TRAIT'}</small><h3>Swordcraft</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><p class="character-hint-detail">Attack Cards require an active Summon. Using an Attack consumes the current Summon. If that Attack grants Summon, the new Summon is applied after the spent one and can enable another Attack during the same turn.</p><strong>Current state: ${player.merylinSummonActive ? 'Summon active · Attack enabled' : 'no Summon · Attacks disabled'}.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>MELEE</b></span></footer></article>`;
@@ -3047,7 +3055,7 @@ function renderHand() {
     handElement.classList.remove('discard-selection');
     handElement.innerHTML = viewer.hand.map((instance) => {
       const card = cardDefinition(instance);
-      return `<button class="card ${cardVisualClass(card)}" disabled><span>${card.kind.toUpperCase()} · WAITING</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card)}</small></button>`;
+      return `<button class="card ${cardVisualClass(card)} ${instance.swampReward ? 'swamp-reward' : ''}" disabled><span>${card.kind.toUpperCase()} · WAITING</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card)}</small></button>`;
     }).join('');
     return;
   }
@@ -3191,7 +3199,7 @@ function renderHand() {
     const interactionCopy = instance.oneTimeCopy ? ' One-time Lichdom copy: Removed when used or discarded.' : removeOnUseOrDiscard ? ' Removed when used or discarded.' : mindTricksReveal ? ' Click to reveal this card and keep it in Hand.' : choosingDiscard ? ' Click to confirm this discard.' : '';
     const typeLabel = instance.soulStrikeForcedUse === 'attack' ? 'SOUL STRIKE · MUST ATTACK WITH THIS FIRST' : soulStrikeAttackUnavailable ? 'SOUL STRIKE · ANOTHER ATTACK IS MARKED' : instance.oneTimeCopy ? 'ONE-TIME COPY · REMOVE ON USE OR DISCARD' : removeOnUseOrDiscard ? 'ATTACK · REMOVE ON USE OR DISCARD' : instance.cardId === 'blessing-prayer' ? 'BLESSING · FREE ACTION · LOSE 1 MOV' : rewardAction ? 'ACTION · REWARD CARD · REMOVE ON USE' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD · REMOVE WHEN DISCARDED' : 'COMBAT CARD · REMOVE WHEN DISCARDED') : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? 'STATUS · DOUBLE-CLICK TO REMOVE FOR 1 MOV' : card.canRemoveAsAction ? 'STATUS · CLICK TO REMOVE FOR 1 ACTION' : 'STATUS · ACTIVE IN HAND') : card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION ATTACK · DISCARD ON USE' : 'ACTION · DISCARD ON USE') : card.kind === 'perk' ? (card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN') : card.kind === 'free-action' ? 'FREE ACTION · CLICK TO TARGET' : 'REACTION · DISCARD ON USE';
     const discardLabel = mindTricksReveal ? (unavailableMindTricksReveal ? 'ALREADY REVEALED' : 'SELECT TO REVEAL') : cannotOverstackDiscard ? 'CANNOT BE DISCARDED' : 'SELECT TO DISCARD';
-    return `<button class="card ${cardVisualClass(card)} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card).replace(/reveal \d+ Cards/, `reveal ${cardBaseValue(instance)} Cards`)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
+    return `<button class="card ${cardVisualClass(card)} ${instance.swampReward ? 'swamp-reward' : ''} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card).replace(/reveal \d+ Cards/, `reveal ${cardBaseValue(instance)} Cards`)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
   }).join('');
   document.querySelectorAll<HTMLButtonElement>('[data-instance]:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
     if (gameState.phase === 'choosing-preparation-discard') dispatch({ type: 'preparation-discard', playerId: viewerId, cardInstanceId: button.dataset.instance! });
@@ -3237,7 +3245,14 @@ function graveChillStatusIcon(player: PlayerState): string {
   return `<div class="status-icon grave-chill-status ${hand > 0 ? 'in-hand' : 'inactive'}" tabindex="0" aria-label="Grave Chill: ${hand > 0 ? 'in Hand' : 'stored'}, ${total} total"><span class="grave-chill-glyph">${gameIcon('grave-chill')}</span><b>${total}</b><span class="status-tooltip"><strong>Grave Chill</strong>${hand} in Hand, ${discard} in Discard, ${deck} in Deck. ${total} total, excluding Removed Cards. Bright blue while in Hand: this character is Chilled. Grey while stored: Grave Chill in Discard or Deck does not make this character Chilled. On your active turn, double-click the Card to Remove it by losing 1 unspent MOV, without spending an Action. Taking another Grave Chill Discards the previous copy from Hand.</span></div>`;
 }
 
+function combatEffectsPending(time: number, includeHeldPowers = true) {
+  return combatAnimationImpactPending() || time < postCombatVisualNotBefore
+    || finishingBlowVisualsActive(time, includeHeldPowers) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
+    || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0;
+}
+
 function renderFlurryModal() {
+  manaBlastOfferDeferred = false;
   const modal = byId('flurryModal');
   if (gameState.phase === 'choosing-fyrestarter-dash') {
     const playerId = gameState.activePlayerId;
@@ -3348,7 +3363,10 @@ function renderFlurryModal() {
     const defender = gameState.players[gameState.pendingAttack.defenderId];
     const attacker = gameState.players[gameState.pendingAttack.attackerId];
     const refusedMana = attacker.manaMode === 'consume' ? 3 : 1;
-    const canChooseManaBlast = viewerId === defender.id && canLocalAct(defender.id);
+    const eligible = viewerId === defender.id && canLocalAct(defender.id);
+    // A held targeting pose can itself be waiting for input.
+    manaBlastOfferDeferred = eligible && combatEffectsPending(performance.now(), false);
+    const canChooseManaBlast = eligible && !manaBlastOfferDeferred;
     modal.classList.toggle('hidden', !canChooseManaBlast);
     if (!canChooseManaBlast) { modal.innerHTML = ''; return; }
     modal.innerHTML = `<div class="choice-dialog"><span>ATTACK FOLLOW-UP</span><h2>Mana Blast</h2><p>Discard one eligible Card to prevent the attacking Logan from gaining Mana, or refuse to discard.</p><div class="choice-cards">${defender.hand.map((instance) => { const card = cardDefinition(instance); return `<button data-mana-blast-discard="${instance.instanceId}" ${card.cannotBeDiscarded ? 'disabled' : ''}><strong>${cardNameHtml(card)}</strong><small>${card.cannotBeDiscarded ? 'Cannot be discarded' : 'Discard this Card · No Mana gained'}</small></button>`; }).join('')}</div><button class="choice-decline" id="manaBlastRefuse">Refuse to discard · Grant ${refusedMana} Mana Point${refusedMana === 1 ? '' : 's'} to ${escapeHtml(attacker.name)}</button></div>`;
@@ -3812,7 +3830,7 @@ function renderCombatReveal() {
           syncBoard();
           releaseCombatDamageVisuals();
           refreshCombatImpactUi();
-        }, loganAttack.secondBolt);
+        }, loganAttack.bonusHit);
     }
     const swing = merylinCombatAttacker;
     if (swing && gameState.phase !== 'choosing-frostmourne') {
@@ -3997,7 +4015,7 @@ function renderCombatReveal() {
   loganCombatAttacker = pendingSwing && isLoganSpell(pendingSwing.cardId)
     ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId,
       cardId: pendingSwing.cardId, consume: Boolean(pendingSwing.attackerUsedManaConsume),
-      secondBolt: pendingSwing.cardId === 'mana-barrage' && Boolean(pendingSwing.attackerUsedManaConsume || pendingSwing.manaBarrageManaApplied),
+      bonusHit: pendingSwing.cardId === 'mana-barrage' && Boolean(pendingSwing.attackerUsedManaConsume || pendingSwing.manaBarrageManaApplied),
       target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) }
     : null;
   combatRevealWasVisible = true;
@@ -4209,17 +4227,28 @@ function renderCombatReveal() {
   const appliedCombatCards = reveal.combatStackApplied
     ? `<div class="combat-modifier-breakdown combat-stack-reveal">${combatPlayers.map((id) => `<section><h4>${escapeHtml(gameState.players[id].name)} · COMBAT CARDS</h4><ul>${(reveal.combatStackApplied?.[id] ?? []).length ? reveal.combatStackApplied![id]!.map((cardId) => `<li class="bonus"><b>APPLIED</b> ${cardNameHtml(cardDefinition({ instanceId: '', cardId }))}</li>`).join('') : '<li class="neutral">No Combat Cards applied</li>'}</ul></section>`).join('')}</div>`
     : '';
-  modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT RESOLUTION</span><h2>Attack vs Defence</h2>${resultSummary}${soulStrikeSummary}<div class="combat-countdown"><b>${seconds}</b> seconds</div><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div>${appliedCombatCards}${breakdown}<div class="combat-ack-status">${confirmationStatus}</div><button id="combatRevealOk" ${acknowledged ? 'disabled' : ''}>${acknowledged ? 'WAITING FOR OPPONENT' : readyLabel}</button></div>`;
+  modal.innerHTML = `<div class="combat-reveal-dialog combat-resolution-dialog">
+    <div class="combat-resolution-content">
+      <span>COMBAT RESOLUTION</span><h2>Attack vs Defence</h2>
+      ${resultSummary}${soulStrikeSummary}<div class="combat-countdown"><b>${seconds}</b> seconds</div>
+      <div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div>
+      ${appliedCombatCards}${breakdown}
+    </div>
+    <footer class="combat-resolution-footer">
+      <div class="combat-ack-status">${confirmationStatus}</div>
+      <button id="combatRevealOk" ${acknowledged ? 'disabled' : ''}>${acknowledged ? 'WAITING FOR OPPONENT' : readyLabel}</button>
+    </footer>
+  </div>`;
   document.querySelector('#combatRevealOk:not(:disabled)')?.addEventListener('click', acknowledgeCombatReveal);
   activeCombatSummary = true;
   modal.classList.toggle('hidden', combatSummaryHidden);
   // Retain the viewer's rendered summary, without live combat controls or timers.
   const summary = modal.firstElementChild!.cloneNode(true) as HTMLElement;
-  summary.querySelectorAll('.combat-countdown, .combat-ack-status, #combatRevealOk').forEach((element) => element.remove());
+  summary.querySelector('.combat-countdown')?.remove();
   const closeButton = document.createElement('button');
   closeButton.id = 'closeCombatSummary';
   closeButton.textContent = 'CLOSE · TAB';
-  summary.append(closeButton);
+  summary.querySelector('.combat-resolution-footer')!.replaceChildren(closeButton);
   lastCombatSummaryHtml = summary.outerHTML;
 }
 
@@ -4730,6 +4759,7 @@ const floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> = new 
 floor.userData.geometryKind = 'circle';
 floor.position.y = -0.33; floor.receiveShadow = true; scene.add(floor);
 let pipeSand: ReturnType<typeof createPipeSand> | undefined;
+let swampEnvironment: THREE.Group | undefined;
 let pipeWater: ReturnType<typeof createPipeWater> | undefined;
 
 // Shared by the sky and stars so clouds and the moon also obscure starlight.
@@ -5081,7 +5111,7 @@ function setArenaLightingDefaults() {
   const trench = visualArena().id === 'trench';
   filmicToneMapping.enabled = trench;
   dawnLightLevel = trench ? 1.5 : visualArena().id === 'nagrand' ? 1.3 : 1;
-  setDawnArenaMode(true);
+  setDawnArenaMode(visualArena().id !== 'swamp');
 }
 
 function applyArenaLightLevel() {
@@ -5116,12 +5146,13 @@ function setDawnArenaMode(enabled: boolean) {
   dawnArenaMode = enabled;
   const lordaeronPalette = enabled && visualArena().id === 'lordaeron';
   const desertPalette = enabled && visualArena().id === 'pipe';
+  const swamp = visualArena().id === 'swamp';
   const stormPalette = enabled && visualArena().id === 'trench';
   const mountainPalette = enabled && visualArena().id === 'nagrand';
   dawnSkyUniforms.hauntedSky.value = lordaeronPalette;
   // Preserve the approved green sky; restore the original warm sky brightness.
   dawnSkyUniforms.correctOutputColor.value = !lordaeronPalette;
-  scene.background = enabled ? null : darkArenaBackground;
+  scene.background = enabled && !swamp ? null : darkArenaBackground;
   scene.fog = new THREE.Fog(enabled ? (lordaeronPalette ? 0x082b20 : 0x241014) : 0x07100e, enabled ? (lordaeronPalette ? 68 : 76) : 72, enabled ? (lordaeronPalette ? 180 : 200) : 120);
   hemisphereLight.color.setHex(enabled ? (lordaeronPalette ? 0x75d8bb : 0xe6b69b) : 0xbde8dc);
   hemisphereLight.groundColor.setHex(enabled ? (lordaeronPalette ? 0x061b12 : 0x17080a) : 0x07100e);
@@ -5164,16 +5195,16 @@ function setDawnArenaMode(enabled: boolean) {
   }
   updateStormFillLight();
   applyArenaLightLevel();
-  dawnSkyDome.visible = enabled && !desertPalette && !stormPalette;
-  horizonGrid.visible = enabled && !desertPalette && !stormPalette && !mountainPalette;
-  arenaMist.visible = enabled && !desertPalette && !stormPalette && !mountainPalette;
-  dawnStarField.visible = enabled && !desertPalette && !stormPalette;
+  dawnSkyDome.visible = enabled && !swamp && !desertPalette && !stormPalette;
+  horizonGrid.visible = enabled && !swamp && !desertPalette && !stormPalette && !mountainPalette;
+  arenaMist.visible = enabled && !swamp && !desertPalette && !stormPalette && !mountainPalette;
+  dawnStarField.visible = enabled && !swamp && !desertPalette && !stormPalette;
   nagrandMountains?.setDaylight(mountainPalette);
   desertAtmosphere.sky.visible = desertPalette;
   desertAtmosphere.dust.visible = desertPalette;
   stormAtmosphere.sky.visible = stormPalette;
-  stormAtmosphere.rain.visible = stormPalette;
-  stormAtmosphere.wind.visible = stormPalette;
+  stormAtmosphere.rain.visible = swamp || stormPalette;
+  stormAtmosphere.wind.visible = swamp || stormPalette;
   (floor.material as THREE.MeshStandardMaterial).color.setHex(stormPalette ? 0x253136 : desertPalette ? 0x39312b : enabled ? (lordaeronPalette ? 0x102c22 : 0x21332f) : 0x0d1b18);
   textureNagrandPlatform(floor, visualArena().id === 'nagrand' && nagrandLandEnabled, renderer.capabilities.getMaxAnisotropy());
   const arenaFrame = boardEl.closest('.arena-frame');
@@ -5249,6 +5280,7 @@ const PERK_LABEL_FADE_MS = 850;
 const PERK_LABEL_MOVE_FADE_MS = 360;
 const objectGroups = new Map<string, THREE.Group>();
 const appleObjects = new AppleObjects();
+const swampPickups = new SwampPickups();
 const spectreShadowTrailGroup = new THREE.Group();
 spectreShadowTrailGroup.name = 'SpectreShadowTrail';
 scene.add(spectreShadowTrailGroup);
@@ -5438,13 +5470,7 @@ let touchCameraPan = false;
 let touchPinchDistance = 0;
 let suppressTouchBoardSelection = false;
 let suppressNextBoardClick = false;
-const visualArena = (): ArenaDefinition => {
-  const arenaId = (gameState as GameState & { arenaId?: ArenaId }).arenaId;
-  if (arenaId === 'pipe') return THE_PIPE_ARENA;
-  if (arenaId === 'trench') return THE_TRENCH_ARENA;
-  if (arenaId === 'lordaeron' || gameState.boardSize === LORDAERON_ARENA.height) return LORDAERON_ARENA;
-  return NAGRAND_ARENA;
-};
+const visualArena = (): ArenaDefinition => arenaForState(gameState);
 const visualBoardWidth = () => visualArena().width;
 const visualBoardHeight = () => gameState.boardSize;
 const placementState = () => (gameState as GameState & { lordaeronPlacement?: { availableBaseIds: ('P1' | 'P2' | 'P3')[]; claims: Partial<Record<PlayerId, 'P1' | 'P2' | 'P3'>> } }).lordaeronPlacement;
@@ -5843,9 +5869,8 @@ renderer.setAnimationLoop((time) => {
   updateCarian(time);
   updateCharacterFacing(deltaSeconds);
   const specialMovementPending = [...movementAnimations.values()].some(movement => movement.flip || movement.danceThrough);
-  const effectsPending = combatAnimationImpactPending() || time < postCombatVisualNotBefore
-    || finishingBlowVisualsActive(time) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
-    || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0;
+  const effectsPending = combatEffectsPending(time);
+  if (manaBlastOfferDeferred && !combatEffectsPending(time, false)) renderFlurryModal();
   const holdIdle = effectIdleHoldActive(gameState.phase, postCombatIdleHoldActive, effectsPending, specialMovementPending);
   if (!effectsPending && !holdIdle) postCombatIdleHoldActive = false;
   dummyGroups.forEach((group, id) => {
@@ -7669,6 +7694,7 @@ function updateObjectMovement(time: number) {
       }
     }
   });
+  swampPickups.update(time / 1000, objectGroups, objectMovementAnimations);
 }
 
 function moveAlongAnimationRoute(position: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, path: THREE.Vector3[] | undefined, progress: number, direction?: THREE.Vector3) {
@@ -7883,7 +7909,7 @@ function createCell(cell: Cell) {
     const preserveColor = !trenchSquare && (ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null);
     textureTrenchTile(mesh, label, renderer.capabilities.getMaxAnisotropy(), preserveColor);
   }
-  if (lordaeron && !highGround) {
+  if ((lordaeron || arena.id === 'swamp') && !highGround) {
     const preserveColor = ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null;
     textureLordaeronTile(mesh, label, renderer.capabilities.getMaxAnisotropy(), preserveColor);
   }
@@ -8774,26 +8800,27 @@ function updateBlessingPresentationQueues(time: number) {
 }
 
 function playLoganSpell(playerId: PlayerId, cardId: LoganSpell, target: THREE.Vector3, consume: boolean,
-  impact: (index: number, last: boolean) => void, secondBolt = false) {
+  impact: (index: number, last: boolean) => void, bonusHit = false) {
   const group = dummyGroups.get(playerId);
   const to = target.clone().add(new THREE.Vector3(0, 1.05, 0));
   loganCastingPlayers.add(playerId);
-  applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: to, hold: true });
+  applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: to, hold: true,
+    lowerSeconds: cardId === 'mana-barrage' ? 0.38 : undefined });
   loganPowerWaits.set(playerId, { fallbackAt: performance.now() + 8000, launch: () => {
-    startLoganBoltSequence(secondBolt, hit => {
-      const hand = group?.getObjectByName('mixamorigLeftHand');
-      group?.updateWorldMatrix(true, true);
-      const from = hand?.getWorldPosition(new THREE.Vector3())
-        ?? (group?.position ?? worldPosition(gameState.players[playerId].position)).clone().add(new THREE.Vector3(0, 1.35, 0));
-      from.addScaledVector(to.clone().sub(from).normalize(), 0.2);
-      const startedAt = performance.now();
+    const startedAt = performance.now();
+    const hand = group?.getObjectByName('mixamorigLeftHand');
+    group?.updateWorldMatrix(true, true);
+    const from = hand?.getWorldPosition(new THREE.Vector3())
+      ?? (group?.position ?? worldPosition(gameState.players[playerId].position)).clone().add(new THREE.Vector3(0, 1.35, 0));
+    from.addScaledVector(to.clone().sub(from).normalize(), 0.2);
+    startLoganBoltSequence(cardId, bonusHit, (hit, shot) => {
       if (cardId === 'grimoire-cleanse' || cardId === 'snowball-effect') {
         const visual = (cardId === 'grimoire-cleanse' ? grimoireCleansePool : snowballPool).acquire();
         visual.start(scene, from, to, consume, startedAt, hit);
         loganAttackVisuals.push(visual);
       } else {
         const visual = loganBoltPool.acquire();
-        visual.start(scene, from, to, cardId, consume, startedAt, hit);
+        visual.start(scene, from, to, cardId, consume, startedAt, hit, shot);
         loganAttackVisuals.push(visual);
       }
     }, (index, last) => {
@@ -9569,6 +9596,7 @@ function applyWizardPowerVisualIntent(intent: WizardPowerVisualIntent) {
   state.startPower({
     phase: intent.hold ? 'playing' : 'resolving',
     holdAtEnd: intent.hold,
+    lowerSeconds: intent.lowerSeconds,
     targetKind: intent.targetKind,
     targetId: intent.targetId,
     resolvedAt: intent.hold ? undefined : performance.now(),
@@ -10826,28 +10854,6 @@ function prepareObiWanInPlaceClip(source: THREE.AnimationClip, idle: THREE.Anima
   return clip;
 }
 
-function lightsaberGeometryPart(geometry: THREE.BufferGeometry, blade: boolean, bladeBase: number) {
-  const source = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-  const position = source.getAttribute('position');
-  const keptTriangles: number[] = [];
-  for (let vertex = 0; vertex < position.count; vertex += 3) {
-    const centerY = (position.getY(vertex) + position.getY(vertex + 1) + position.getY(vertex + 2)) / 3;
-    if ((centerY >= bladeBase) === blade) keptTriangles.push(vertex, vertex + 1, vertex + 2);
-  }
-  const result = new THREE.BufferGeometry();
-  for (const [name, attribute] of Object.entries(source.attributes)) {
-    const values: number[] = [];
-    for (const vertex of keptTriangles) {
-      for (let component = 0; component < attribute.itemSize; component += 1) values.push(attribute.getComponent(vertex, component));
-    }
-    result.setAttribute(name, new THREE.Float32BufferAttribute(values, attribute.itemSize, attribute.normalized));
-  }
-  result.computeBoundingBox();
-  result.computeBoundingSphere();
-  source.dispose();
-  return result;
-}
-
 function makeObiWanBladeMaterial(material: THREE.MeshStandardMaterial, bladeLength: number) {
   const reveal = { value: 0 };
   material.userData.reveal = reveal;
@@ -10875,23 +10881,16 @@ function enhanceObiWanLightsaber(model: THREE.Group, playerColor: number) {
     saberMesh ??= child;
   });
   if (!saberMesh) return;
-  saberMesh.geometry.computeBoundingBox();
-  const bounds = saberMesh.geometry.boundingBox;
-  if (!bounds) return;
-  const bladeBase = THREE.MathUtils.lerp(bounds.min.y, bounds.max.y, 0.25);
-  const hiltGeometry = lightsaberGeometryPart(saberMesh.geometry, false, bladeBase);
-  const bladeGeometry = lightsaberGeometryPart(saberMesh.geometry, true, bladeBase);
-  // Put the blade's socket at local Y=0 so scaling changes only its length;
-  // the mesh itself remains fixed to the hilt throughout deployment.
-  bladeGeometry.translate(0, -bladeBase, 0);
-  saberMesh.geometry = hiltGeometry;
+  const { hilt, blade: bladeGeometry, bladeOrigin, bladeRotation } = splitObiWanLightsaberGeometry(saberMesh.geometry);
+  saberMesh.geometry = hilt;
   saberMesh.name = 'ObiWanImportedLightsaberHilt';
   saberMesh.material = new THREE.MeshStandardMaterial({ color: 0x5d666d, metalness: 0.82, roughness: 0.28 });
-  const bladeLength = bladeGeometry.boundingBox?.max.y ?? bounds.max.y - bladeBase;
+  const bladeLength = bladeGeometry.boundingBox?.max.y ?? 0;
   const bladeMaterial = makeObiWanBladeMaterial(new THREE.MeshStandardMaterial({ color: playerColor, emissive: playerColor, emissiveIntensity: 5.5, metalness: 0.18, roughness: 0.12 }), bladeLength);
   const blade = new THREE.Mesh(bladeGeometry, bladeMaterial);
   blade.name = 'ObiWanImportedLightsaberBlade';
-  blade.position.y = bladeBase;
+  blade.position.copy(bladeOrigin);
+  blade.quaternion.copy(bladeRotation);
   saberMesh.add(blade);
   const center = bladeGeometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
   const bladeLight = new THREE.PointLight(playerColor, 0, 3.2, 2);
@@ -11862,9 +11861,19 @@ function configureCameraProjectionForLayout(): CameraViewportCenter {
 function sizeArenaFloor(width: number, height: number) {
   // Keep the support surface below the recessed Trench tiles instead of hiding them.
   const arena = visualArena().id;
-  floor.visible = arena !== 'pipe';
+  floor.visible = arena !== 'pipe' && arena !== 'swamp';
   if (pipeWater) pipeWater.group.visible = arena === 'pipe';
   if (pipeSand) pipeSand.visible = arena === 'pipe';
+  if (swampEnvironment) swampEnvironment.visible = arena === 'swamp';
+  if (arena === 'swamp') {
+    if (!swampEnvironment) {
+      swampEnvironment = createSwampEnvironment(width * 1.92 / 2, hologramShaderTime);
+      scene.add(swampEnvironment);
+    }
+    const center = boardCenterWorld(width, height);
+    swampEnvironment.position.set(center.x, 0, center.z);
+    return;
+  }
   if (arena === 'pipe') {
     if (!pipeSand) {
       const wallSpan = pipePerimeterScale(width, height) * 1.90;
@@ -12177,6 +12186,8 @@ function prepareObjectDestructionPieces(group: THREE.Group): ObjectDestructionPi
       group.add(debris);
       const boards = group.getObjectByName('DamagedCrateBoards');
       const shards = fractureCrate(group, model);
+      const reward = boards?.getObjectByName('SwampRewardCard');
+      if (reward) reward.visible = false;
       if (boards) shards.push(...fractureCrate(group, boards));
       for (const mesh of shards) {
         const origin = mesh.position.clone();
@@ -12512,6 +12523,7 @@ function syncBoard() {
   syncCaptureTheFlagVisual();
   syncHotPotatoVisual();
   appleObjects.sync(scene, gameState.appleObjects ?? [], worldPosition);
+  swampPickups.sync(scene, gameState.swampPickups ?? [], worldPosition, gameState.objectPushAnimations);
   const currentObjectIds = new Set(gameState.objects.map((object) => object.id));
   const pendingBoxHits = new Set(gameState.objectPushAnimations.filter(event =>
     event.boxDamaged && !processedObjectPushAnimations.has(event.id)).map(event => event.objectId));
@@ -12553,7 +12565,7 @@ function syncBoard() {
     if (object.kind === 'lens') orientLens(group, object.lensFacing);
     group.userData.objectId = object.id;
     if (object.kind === 'wooden-box') {
-      // On joining a match or restoring a replay, HP alone reconstructs the model.
+      group.userData.boxReward = object.boxReward;
       // A fresh impact can be waiting for its throw or the combat reveal to finish.
       if (!lastObjectVisualCells.has(object.id) || !pendingBoxHits.has(object.id)) syncCrateDamage(group, object.hp < object.maxHp);
     }
@@ -12598,6 +12610,7 @@ function syncBoard() {
     group.traverse((child) => { child.userData.objectId = object.id; });
   });
   gameState.objectPushAnimations.forEach((event) => {
+    if (event.swampCardCrushIds) return;
     if (processedObjectPushAnimations.has(event.id)) return;
     if (event.triggerAnimationId && pendingPocketLens.has(event.triggerAnimationId)) return;
     if (event.waitForAnimationId && !completedObjectMovementAnimationIds.has(event.waitForAnimationId)) return;
@@ -15273,7 +15286,7 @@ function prepareArenaGraphics() {
       ] : []),
       ...(hasJohnChrist ? [...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
       ...(logans ? [
-        ...loganBoltPool.reserve(2), // Mana Barrage starts its second bolt during the first one's impact.
+        ...loganBoltPool.reserve(2), // Mana Barrage can launch a bonus shot before the first impact.
         ...grimoireCleansePool.reserve(1),
         ...snowballPool.reserve(1),
         ...manaShieldPool.reserve(logans + 1), // Stored wards plus the current combat burst.

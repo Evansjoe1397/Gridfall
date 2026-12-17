@@ -6,7 +6,7 @@ import { formatSummaryDuration } from './summary-duration.ts';
 export const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!));
 export const percent = (wins: number, games: number) => games ? `${(wins / games * 100).toFixed(1)}%` : '—';
 export const metricLabel = (name: string) => name === 'damageTaken' ? 'Damage taken' : METRICS[name as keyof typeof METRICS] ?? name;
-export const arenaLabel = (arena: string | null) => ({ nagrand: 'Nagrand Arena', lordaeron: 'Lordaeron Arena', trench: 'The Trench', pipe: 'The Pipe' }[arena ?? ''] ?? arena ?? '—');
+export const arenaLabel = (arena: string | null) => ({ nagrand: 'Nagrand Arena', lordaeron: 'Lordaeron Arena', trench: 'The Trench', swamp: 'The Swamp', pipe: 'The Pipe' }[arena ?? ''] ?? arena ?? '—');
 export const modeLabel = (mode: string | null) => ({ duel: 'Duel', ffa: 'FFA', series: 'Series', tournament: 'Tournament' }[mode ?? ''] ?? mode ?? '—');
 const dateLabel = (value: number | null) => value === null ? '—' : new Date(value).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function characterLabel(character: string, name: string, winner = false): string {

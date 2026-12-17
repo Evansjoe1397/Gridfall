@@ -146,16 +146,41 @@ for (const stack of [false, true]) {
   state = setup('arch-beam', stack); state.players.P1.attackRange = 4; place(state);
   state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1, 'Outgoing Range 2 stays at 1 FP even with increased maximum Range.');
 
-  state = setup('dragon-claws', stack); place(state); state = select(state);
-  assert.equal(state.phase, 'confirming-lens-destruction');
-  assert.deepEqual(lensAttackTargets(state), []);
-  assert.equal(applyCommand(state, selectEnemyThroughLens).ok, false);
-  const directClaws = step(state, { type: 'cancel-targeting', playerId: 'P1' });
-  assert.equal(applyCommand(directClaws, attackEnemy).ok, false, 'An adjacent Lens does not extend Dragon Claws range.');
-  directClaws.players.P2.position = cell('C3');
-  assert.equal(step(directClaws, attackEnemy).pendingAttack?.lensAttack, undefined, 'Dragon Claws can attack an adjacent enemy directly.');
-  state = step(state, { type: 'lens-destroy', playerId: 'P1' });
-  assert.equal(state.objects.length, 0, 'Dragon Claws can still destroy an adjacent Lens.');
+  state = setup('dragon-claws', stack);
+  state.players.P1.position = cell('D4');
+  state.players.P2.position = cell('D2');
+  assert.equal(applyCommand(state, attackEnemy).ok, false, 'A direct Dragon Claws attack still requires melee range.');
+  const clawsLens = place(state, 'D3');
+  const clawsPreview = attackLensesForTarget(state, state.players.P1, 'dragon-claws', cell('D2'));
+  assert.deepEqual(clawsPreview.map(lens => lens.id), [clawsLens]);
+  const manualClaws = select(state);
+  assert.equal(manualClaws.phase, 'choosing-lens-target');
+  assert.ok(lensAttackTargets(manualClaws).some(body => body.id === 'P2'));
+  const automaticClaws = step(state, attackEnemy);
+  assert.deepEqual(automaticClaws.pendingAttack?.lensAttack, {
+    lensId: clawsLens, position: cell('D3'), target: cell('D2'), origin: cell('D4'), fyrePoints: 3,
+  });
+  assert.deepEqual(target(manualClaws).pendingAttack?.lensAttack, automaticClaws.pendingAttack?.lensAttack);
+  assert.equal(defend(automaticClaws).combatReveal?.attackTotal, 2);
+  state = step(state, { ...attackEnemy, targetKind: 'object', targetId: clawsLens, destroyLens: true });
+  assert.equal(state.objects.length, 0, 'Dragon Claws can still destroy an adjacent Lens directly.');
+
+  state = setup('dragon-claws', stack);
+  state.players.P2.position = cell('H2');
+  const firstClawsLens = place(state, 'D2');
+  const secondClawsLens = place(state, 'F2');
+  assert.deepEqual(attackLensesForTarget(state, state.players.P1, 'dragon-claws', cell('H2')).map(lens => lens.id),
+    [firstClawsLens, secondClawsLens]);
+  const twoLensClaws = step(state, attackEnemy);
+  assert.deepEqual(twoLensClaws.pendingAttack?.lensAttack, {
+    entry: { lensId: firstClawsLens, position: cell('D2') }, lensId: secondClawsLens, position: cell('F2'),
+    target: cell('H2'), origin: cell('B2'), fyrePoints: 1,
+  });
+  const selectedClawsLenses = step(select(state), { ...selectEnemyThroughLens, targetKind: 'lens', targetId: secondClawsLens });
+  assert.deepEqual(target(selectedClawsLenses).pendingAttack?.lensAttack, twoLensClaws.pendingAttack?.lensAttack);
+  state.players.P1.attackRange = 1;
+  assert.equal(applyCommand(state, attackEnemy).ok, false, 'The first Lens must be within Fyrebanks’ Attack Range.');
+
   state = setup('arch-beam', stack); state.players.P1.attackRange = 3; place(state, 'D3');
   const offAxis = JSON.stringify(state); state = select(state); assert.equal(state.phase, 'confirming-lens-destruction');
   assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), offAxis);
@@ -290,8 +315,10 @@ for (const cardId of ['arch-beam', 'dragon-claws'] as const) {
   assert.equal(applyCommand(board, attackBox).ok, false);
   assert.equal(applyCommand(select(board), selectBox).ok, false);
   board.objects.pop();
-  if (cardId === 'dragon-claws') assert.equal(applyCommand(board, attackBox).ok, false, 'Dragon Claws cannot use a Lens to reach Objects.');
-  else {
+  if (cardId === 'dragon-claws') {
+    const attacked = step(board, attackBox);
+    assert.deepEqual(attacked.objectPushAnimations.find(event => event.objectId === box.id)?.attackLensWaypoints, [cell('C2')]);
+  } else {
     box.position = cell('D2');
     assert.equal(step(board, attackBox).objects[0].lensFacing, undefined, 'A direct Object Attack takes precedence.');
   }

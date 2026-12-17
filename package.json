@@ -137,6 +137,7 @@
     "check:action-quest-timing": "tsx scripts/check-action-quest-timing.ts",
     "check:tomb-line-of-sight": "tsx scripts/check-tomb-line-of-sight.ts",
     "check:lichdom-decline": "tsx scripts/check-lichdom-decline.ts",
+    "check:swamp": "tsx scripts/check-swamp.ts",
     "check:pipe": "tsx scripts/check-pipe.ts",
     "check:free-for-all-box": "tsx scripts/check-free-for-all-box.ts",
     "check:lordaeron-apples": "tsx scripts/check-lordaeron-apples.ts",

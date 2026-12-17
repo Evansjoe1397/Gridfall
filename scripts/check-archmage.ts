@@ -67,6 +67,17 @@ advance(.02, true); assert.equal(state.current, 'PowerLower');
 advance(.3, true); assert.equal(state.current, 'Idle');
 assert.equal(state.power, undefined);
 
+// The slower Barrage recovery must not change the next spell on the same rig.
+for (const lowerSeconds of [.38, undefined]) {
+  state.startPower({ phase: 'resolving', holdAtEnd: true, lowerSeconds });
+  advance(.36, true);
+  assert.equal(state.current, 'PowerLower');
+  advance(.28, true);
+  assert.equal(state.current, lowerSeconds ? 'PowerLower' : 'Idle');
+  advance(.12, true);
+  assert.equal(state.current, 'Idle');
+}
+
 // Source frame 20 is the exact raise endpoint, frame 80 starts the recovery.
 const power = asset.animations.find(clip => clip.name === 'Power')!;
 for (const [action, frame] of [[state.actions.Power, 20], [state.actions.PowerLower, 80]] as const) {

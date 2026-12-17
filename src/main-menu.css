@@ -94,6 +94,7 @@
 .lobby .online-waiting :is([data-format],[data-series-mode],.arena-choices button) small { display: block; margin-top: 6px; color: #c5c3b4; line-height: 1.4; }
 .lobby .online-waiting :is([data-format],[data-series-mode]) { padding: 16px; }
 .lobby .character-choices:has([data-format]), .lobby .arena-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.lobby .arena-choices { grid-template-columns: repeat(4,minmax(0,1fr)); }
 .lobby .arena-choices button { padding: 16px 10px; cursor: pointer; }
 .arena-map {
   display: grid; grid-template-columns: repeat(var(--columns),1fr); aspect-ratio: 1;
@@ -116,6 +117,17 @@
 .shell > .connection.reconnecting, .shell > .connection.disconnected { display: block; position: fixed; z-index: 80; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 9px 14px; border: 1px solid #496359; border-radius: 5px; background: #091610f2; font-size: 11px; }
 .shell:has(> .lobby:not(.hidden) > .character-browser:not(.hidden)) { min-height: 100dvh; padding-block: 12px; }
 .shell > .lobby:has(> .character-browser:not(.hidden)) { min-height: calc(100dvh - 24px); padding-block: 0; }
+@media (min-width: 651px) and (max-height: 850px) {
+  .shell > .lobby:has(> .mode-grid:not(.hidden)) {
+    padding-block: clamp(12px, 3dvh, 26px);
+    gap: clamp(14px, 2.5dvh, 22px);
+  }
+  .lobby .lobby-copy h1 { font-size: clamp(44px, min(8vw, 10dvh), 85px); }
+  .lobby .mode-card:not(.menu-replays) {
+    min-height: clamp(152px, 27dvh, 220px);
+    padding-block: clamp(12px, 2.2dvh, 20px);
+  }
+}
 @media (max-width: 650px) {
   .shell > .lobby { padding: 20px 0; gap: 20px; }
   .lobby .mode-grid, .lobby .character-choices:has([data-format]), .lobby .arena-choices { grid-template-columns: 1fr; }

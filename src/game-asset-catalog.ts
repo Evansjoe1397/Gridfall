@@ -34,6 +34,7 @@ const characterModels: Record<string, string[]> = {
 };
 const arenaModels: Record<string, string[]> = {
   nagrand: ['arena-crate-square', 'arena-wooden-pillar', 'nagrand-outer-ring'],
+  swamp: ['arena-crate-square'],
   trench: ['arena-crate-square', 'trench-column-1', 'trench-column-2', 'trench-perimeter'],
   lordaeron: ['arena-crate-square', 'arena-lordaeron-pillar', 'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb'],
   pipe: ['arena-crate-square', 'pipe-column', 'pipe-perimeter'],
@@ -44,6 +45,6 @@ export function assetsForScene(arena: string | undefined, characters: readonly s
   const models = [...(arena ? arenaModels[arena] ?? [] : []), ...characters.flatMap(character => characterModels[character] ?? [])];
   return [...new Set([
     ...models.map(name => `models/${name}.glb`),
-    ...GAME_TEXTURE_PATHS.filter(path => arena && path.startsWith(`textures/${arena}/`)),
+    ...GAME_TEXTURE_PATHS.filter(path => arena && path.startsWith(`textures/${arena === 'swamp' ? 'lordaeron' : arena}/`)),
   ])];
 }

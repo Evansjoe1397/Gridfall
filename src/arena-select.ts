@@ -1,9 +1,10 @@
-import { NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, type ArenaDefinition } from '../shared/arenas.ts';
+import { NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, THE_SWAMP_ARENA, type ArenaDefinition } from '../shared/arenas.ts';
 
 const duelArenas = [
   [NAGRAND_ARENA, 'Central high ground'],
   [THE_TRENCH_ARENA, 'Raised lanes and slide squares'],
   [THE_PIPE_ARENA, 'Two floodable basins'],
+  [THE_SWAMP_ARENA, 'Fourteen boxes'],
 ] as const;
 
 function previewTile(arena: ArenaDefinition, square: string) {
