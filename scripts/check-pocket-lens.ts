@@ -158,6 +158,20 @@ let state = setup(); state.players.P2.position = cell('H8'); state.objects.push(
 state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'Target Box' });
 assert.deepEqual(state.players.P1.position, cell('B4')); assert.equal(lenses(state).length, 1); assert.deepEqual(lenses(state)[0].position, cell('D4')); assert.equal(held(state), false);
 assert.deepEqual(pocketCasts(state).map(event => event.targetId), [lenses(state)[0].id], 'Object Attacks use the same presentation cue.');
+const boxDestruction = (state: GameState) => state.objectPushAnimations.find(event => event.objectId === 'Target Box' && event.destroy);
+const destruction = boxDestruction(state);
+assert.ok(destruction);
+assert.equal(destruction.triggerAnimationId, pocketCasts(state)[0].id, 'The Box waits for the Pocket Lens cast to release.');
+
+state = setup(); state.players.P2.position = cell('H8');
+state.objects.push(object('Target Box', 'E4'), object('Retreat Column', 'C4', 'wall-pillar'));
+for (const label of ['D3', 'D5', 'E3', 'E5']) state.objects.push(object(`Block ${label}`, label));
+state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'Target Box' });
+assert.equal(pocketCasts(state).length, 0);
+const untriggeredDestruction = boxDestruction(state);
+assert.ok(untriggeredDestruction);
+assert.equal(untriggeredDestruction.triggerAnimationId, undefined, 'With no Lens placement, the Box can break immediately.');
+
 state = acknowledge(fight(setup(), 'defend-1', true));
 assert.deepEqual(state.players.P1.position, cell('D4')); assert.equal(lenses(state).length, 0); assert.equal(burning(state), 0, 'Heated Debate cancels all after-combat effects.');
 assert.equal(pocketCasts(state).length, 0);

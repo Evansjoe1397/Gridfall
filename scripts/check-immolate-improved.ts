@@ -128,6 +128,10 @@ for (const stack of [false, true]) {
   assert.ok(modifySquare(state, cell(2, 2), 'patch-of-flames')); assert.ok(modifySquare(state, cell(2, 0), 'patch-of-flames'));
   state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: 'box' });
   assert.equal(gained(state), 2); assert.equal(absorptions(state), 2); assert.equal(state.objects.length, 0);
+  const destruction = state.objectPushAnimations.find((event) => event.objectId === 'box' && event.destroy);
+  assert.ok(destruction);
+  assert.equal(destruction.attackAnimationPlayerId, 'P1', 'Box destruction waits for the Fyrebanks cast.');
+  assert.equal(destruction.attackCardId, 'immolate-improved');
 }
 
 // Turn boundary/undo: actual successful gains only; no carryover from an enemy's turn.

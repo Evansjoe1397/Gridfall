@@ -44,12 +44,12 @@ function finish(state: GameState): GameState {
 }
 const shieldCard = cardDefinition({ instanceId: '', cardId: 'mana-shield' });
 assert.equal(shieldCard.value, 2);
-assert.equal(shieldCard.effectText, 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. The shield breaks after absorbing any Damage. Using Shizzle or Dash removes the shield.');
+assert.equal(shieldCard.effectText, 'Before combat: remove all stored Mana Points to create a Mana Shield that absorbs an equal amount of combat or Perk Damage. New shields replace existing ones; effects do not stack. The shield breaks after absorbing any Damage. Using Shizzle or Dash removes the shield.');
 for (const stack of [false, true]) {
   for (const mana of [0, 1, 2, 3]) for (const attack of [0, 1, 2, 3, 5, 8]) for (const reserve of [0, 2, 5]) {
     const state = reveal(setup(stack, mana, reserve), attack);
     const incoming = Math.max(0, attack - 2);
-    const capacity = reserve + mana;
+    const capacity = mana > 0 ? mana : reserve;
     assert.equal(state.combatReveal?.defendTotal, 2);
     assert.equal(state.players.P2.manaPoints, 0, 'All Mana is converted before combat.');
     assert.equal(state.pendingAttack?.manaShieldCreated ?? false, mana > 0);
@@ -58,6 +58,13 @@ for (const stack of [false, true]) {
     const settled = finish(state);
     assert.equal(settled.players.P2.manaShieldAbsorption, state.players.P2.manaShieldAbsorption);
     assert.ok(settled.players.P2.discard.some((card) => card.instanceId === 'defense'));
+  }
+
+  // Match dump events 149 and 636: the second cast replaces the unused 2-point shield.
+  for (const [reserve, mana] of [[2, 3], [3, 1], [2, 0]]) {
+    const recast = finish(reveal(setup(stack, mana, reserve), 2));
+    assert.equal(recast.players.P2.manaShieldAbsorption, mana || reserve,
+      'A new shield replaces the old one; casting without Mana leaves the existing shield intact.');
   }
 
   let state = finish(reveal(setup(stack, 2), 3));

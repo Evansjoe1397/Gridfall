@@ -145,6 +145,7 @@
     "check:pipe": "tsx scripts/check-pipe.ts",
     "check:free-for-all-box": "tsx scripts/check-free-for-all-box.ts",
     "check:lordaeron-apples": "tsx scripts/check-lordaeron-apples.ts",
+    "check:lordaeron-ffa": "tsx scripts/check-lordaeron-ffa.ts",
     "check:merylin-bot": "tsx scripts/check-merylin-bot.ts",
     "check:orkk-bot": "tsx scripts/check-orkk-bot.ts",
     "check:orkk-pinned": "tsx scripts/check-orkk-pinned.ts",

@@ -77,4 +77,40 @@ for (const stack of [false, true]) {
     assert.equal(state.phase, 'active', 'Cancellation suppresses healing and the Blessing-removal offer.');
   }
 }
+for (const stack of [false, true]) for (const useBlessing of [false, true]) {
+  let state = setup(false, stack);
+  state.players.P1.hand[0].cardId = 'grimoire-cleanse';
+  state.players.P1.manaMode = 'consume';
+  state.players.P2.hand.push(
+    { instanceId: 'attack-cost', cardId: 'attack-2' },
+    { instanceId: 'defend-cost', cardId: 'defend-1' },
+    { instanceId: 'protected', cardId: 'headache' },
+  );
+  state = acknowledge(fight(state));
+  assert.equal(state.combatReveal, null);
+  assert.equal(state.phase, 'mana-blast-offer');
+  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 2);
+  state = step(state, { type: 'feed-spirit-decision', playerId: 'P2', cardInstanceId: useBlessing ? 'blessing' : null });
+  assert.equal(state.players.P2.hp, useBlessing ? 12 : 9);
+  assert.equal(state.phase, 'choosing-grimoire-discard');
+  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 2);
+  assert.equal(applyCommand(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'protected' }).ok, false);
+  const movement = state.players.P1.movementRemaining;
+  state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'attack-cost' });
+  assert.equal(state.pendingAttack?.grimoireDiscardsRemaining, 1);
+  state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId: 'defend-cost' });
+  assert.equal(state.phase, 'active');
+  assert.equal(state.pendingAttack, null);
+  assert.equal(state.players.P1.movementRemaining, movement + 2);
+  assert.deepEqual(state.players.P2.hand.map((card) => card.cardId), useBlessing ? ['headache', 'judgement'] : ['blessing-light', 'headache', 'judgement']);
+  assert.equal(state.players.P2.discard.some((card) => card.instanceId.endsWith('-cost')), false);
+}
+
+let lastBlessing = setup(true, false);
+lastBlessing.players.P1.hand[0].cardId = 'grimoire-cleanse';
+lastBlessing = acknowledge(fight(lastBlessing));
+lastBlessing = step(lastBlessing, { type: 'feed-spirit-decision', playerId: 'P2', cardInstanceId: 'blessing' });
+assert.equal(lastBlessing.phase, 'active', 'A removed Blessing cannot also be selected for Grimoire Cleanse.');
+assert.equal(lastBlessing.pendingAttack, null);
+
 console.log('Feed the Spirit checks passed.');

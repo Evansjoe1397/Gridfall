@@ -114,4 +114,29 @@ state.players.P2.hand = [{ instanceId: 'self-burning', cardId: 'burning', source
 state = step(state, { type: 'end-turn', playerId: 'P2' }); expectDamage(state, 0);
 assert.equal(state.players.P2.matchStats.totalDamage, 0, 'Self-damage never inflates Damage dealt.');
 
-console.log('Burning statistics passed: Dash/turn-end Attack credit, grouped Rage, prevention/actual HP loss, terrain/deferred/forced/absorbed provenance, undo, other sources and self-damage.');
+for (const playerCount of [2, 3] as const) {
+  const before = createHotseatTestState(true, 'john-christ', playerCount, 'fyrebanks');
+  Object.assign(before.players.P1, {
+    hp: 1, freeMoveUsed: true, movementRemaining: 2, johnCumulativeMovementRemaining: 2,
+    hand: [{ instanceId: 'fatal-dash', cardId: 'burning', sourcePlayerId: 'P2' }],
+  });
+  const after = step(before, { type: 'dash', playerId: 'P1' });
+  assert.equal(after.players.P1.hp, 0);
+  assert.deepEqual(after.players.P1.position, before.players.P1.position, 'Burning defeats the dasher before movement.');
+  assert.equal(after.players.P1.movementRemaining, 0);
+  assert.equal(after.players.P1.johnCumulativeMovementRemaining, 0);
+  assert.equal(after.players.P1.removedDeck?.filter((card) => card.instanceId === 'fatal-dash').length, 1);
+  assert.equal(after.dashCancellation, null);
+  assert.equal(after.fyrebanksControlledBurningDash, undefined);
+  if (playerCount === 3) {
+    assert.equal(after.activePlayerId, 'P2', 'Fatal Burning Dash advances the Lordaeron turn immediately.');
+    assert.equal(after.phase, 'active');
+    assert.equal(after.winner, null);
+    assert.equal(step(after, { type: 'end-turn', playerId: 'P2' }).activePlayerId, 'P3');
+  } else {
+    assert.equal(after.phase, 'finished');
+    assert.equal(after.winner, 'P2');
+  }
+}
+
+console.log('Burning statistics passed: Dash/turn-end Attack credit, grouped Rage, prevention/actual HP loss, terrain/deferred/forced/absorbed provenance, undo, fatal Dash, other sources and self-damage.');

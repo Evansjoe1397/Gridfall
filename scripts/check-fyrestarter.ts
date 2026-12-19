@@ -203,7 +203,7 @@ assert.ok(renderer);
 const callbacks = new Map<string, () => void>(), submitted: GameCommand[] = [];
 const modal = { innerHTML: '', classList: { toggle() {} }, querySelector: (id: string) => ({ addEventListener: (_type: string, callback: () => void) => callbacks.set(id, callback) }) };
 state = setup(); burning(state); state = use(state, 1);
-const context: Record<string, any> = { gameState: state, byId: () => modal, canLocalAct: () => true, cardDefinition, isBurningCard,
+const context: Record<string, any> = { gameState: state, manaBlastOfferDeferred: false, byId: () => modal, canLocalAct: () => true, cardDefinition, isBurningCard,
   dispatch: (command: GameCommand) => submitted.push(command) };
 runInNewContext(ts.transpile(renderer.getText(parsed), { target: ts.ScriptTarget.ES2022 }), context);
 context.renderFlurryModal(); assert.equal(submitted.length, 0);

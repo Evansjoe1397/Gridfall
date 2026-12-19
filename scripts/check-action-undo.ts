@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, canUndoLastAction, canUndoMovement, createMultiplayerState, createTrenchTestState, movementPath, perkUseEventForTransition, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, canUndoLastAction, canUndoMovement, createMultiplayerState, createTrenchTestState, movementPath, perkUseEventForTransition, type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases } from '../shared/game.ts';
 
 function setup(cardId: CardTypeId = 'swiftform'): GameState {
   const state = createMultiplayerState({ P1: 'shinobi', P2: 'shinobi', P3: 'shinobi' });
@@ -19,6 +19,40 @@ function step(state: GameState, command: GameCommand): GameState {
   // Multiplayer transports history through JSON state snapshots.
   return JSON.parse(JSON.stringify(result.state)) as GameState;
 }
+for (const cardId of ['portal', 'boomerang', 'boomerang-draw', 'pinned', 'banner', 'oracle', 'attack-2'] as const) {
+  const initial = setup() as GameStateWithQuestPhases;
+  const player = initial.players.P1;
+  player.character = 'john-christ';
+  player.movementRemaining = player.johnCumulativeMovementRemaining = 3;
+  player.appleMovementRemaining = 1;
+  player.knownTopCardId = 'defend-1';
+  player.knownTopCardIds = ['defend-1'];
+  player.deck = [{ instanceId: 'known', cardId: 'defend-1' }];
+  player.challengeCards = { totals: { [cardId]: { used: 2, discarded: 1, focusPicks: 1, focusUsed: 1 } } };
+  player.pinnedStacks = Number(cardId === 'pinned');
+  player.hand.splice(1, 0, {
+    instanceId: 'dash-cost', cardId, revealedToPlayerIds: ['P2'], oracleValue: cardId === 'oracle' ? 3 : undefined,
+    oneTimeCopy: cardId === 'attack-2' || undefined,
+  });
+  initial.questPhases = {
+    actionDamageByPlayer: {}, progression: {}, phaseReward: null, usedQuestIds: ['the-gambler'], lastQuestWinners: [], turnStartedOnHighGround: {},
+    currentQuest: { id: 'the-gambler', announcedRound: 1, endsAfterRound: 3, winners: [], progress: { P2: 2 } },
+  };
+  const expectedPlayer = JSON.parse(JSON.stringify(player));
+  let state: GameState = initial;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    state = step(state, { type: 'dash', playerId: 'P1' });
+    if (state.phase === 'choosing-dash-discard') {
+      state = step(state, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'dash-cost' });
+    }
+    assert.equal(state.phase, 'dashing');
+    assert.equal((state as GameStateWithQuestPhases).questPhases?.currentQuest?.progress.P1, cardId === 'pinned' || cardId === 'oracle' ? 1 : undefined);
+    state = step(state, { type: 'cancel-dash', playerId: 'P1' });
+    assert.deepEqual(state.players.P1, expectedPlayer, `Cancellation restores the exact state after paying with ${cardId}.`);
+    assert.deepEqual((state as GameStateWithQuestPhases).questPhases?.currentQuest?.progress, { P2: 2 }, 'A refunded discard grants no Gambler progress.');
+  }
+}
+
 const perk: GameCommand = { type: 'play-perk', playerId: 'P1', cardInstanceId: 'perk', destination: 'direct' };
 const undo: GameCommand = { type: 'undo-last-action', playerId: 'P1' };
 const cancel: GameCommand = { type: 'cancel-movement', playerId: 'P1' };

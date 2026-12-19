@@ -7,7 +7,7 @@ import { createJohnSpiritIdle, setJohnSpiritTransparency, advanceSpiritBlend, ap
 import { JOHN_SPIRIT_ATTACK_CLIP, JOHN_SPIRIT_ATTACK_DAMAGE_FRAME, JOHN_SPIRIT_ATTACK_DAMAGE_SECONDS, johnAnimationAvailableInForm, johnSpiritMovementDuration, johnSpiritPlaybackRate } from '../src/johnChristLocomotion.ts';
 import { attachJohnHealthAnchor } from '../src/johnChristVisuals.ts';
 const bytes=fs.readFileSync(new URL('../public/models/john-christ-spirit.glb',import.meta.url));
-const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
+const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, emissive: 0x243546, emissiveIntensity: 0.4 });
 for (let i = 0; i < 3; i++) {
   setJohnSpiritTransparency(material, true);
   assert.equal(material.transparent, false);
@@ -15,11 +15,15 @@ for (let i = 0; i < 3; i++) {
   assert.equal(material.alphaToCoverage, true);
   assert.equal(material.depthWrite, true);
   assert.equal(material.opacity, 0.70);
+  assert.equal(material.emissive.getHex(), 0x243546);
+  assert.equal(material.emissiveIntensity, 0.4);
   setJohnSpiritTransparency(material, false);
   assert.equal(material.alphaHash, false);
   assert.equal(material.alphaToCoverage, false);
   assert.equal(material.opacity, 1);
   assert.equal(material.depthWrite, true);
+  assert.equal(material.emissive.getHex(), 0x243546);
+  assert.equal(material.emissiveIntensity, 0.4);
 }
 const len=bytes.readUInt32LE(12);
 assert.equal(advanceSpiritBlend(0, true, 0.425), 0.5);
@@ -34,13 +38,20 @@ assert.equal(spiritVisualDesired(false, false, 'attack-1', true, 'attack-1'), fa
 assert.equal(spiritVisualDesired(true, false, 'attack-1', true, 'attack-1'), true);
 assert.equal(spiritVisualDesired(false, true, 'attack-1', true, 'attack-1'), true);
 assert.equal(spiritVisualDesired(false, false, undefined, false, undefined, true), true, 'A Spirit attack holds Spirit Form until its complete clip finishes.');
-const normal=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
-const spirit=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial());
+const normal=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x123456,emissiveIntensity:0.25}));
+const spirit=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x456789,emissiveIntensity:0.5}));
 const body=new THREE.Group(); body.add(normal,spirit);
 assert(applySpiritBlend(normal,spirit,body,0.5)>0.99);
 assert(normal.visible && spirit.visible);
 applySpiritBlend(normal,spirit,body,1);assert(!normal.visible && spirit.visible);assert.equal(spirit.material.opacity,0.7);assert.equal(body.scale.x,1,'Spirit Form matches normal-form size.');
 applySpiritBlend(normal,spirit,body,0);assert(normal.visible && !spirit.visible);assert.equal(normal.material.opacity,1);
+for (const blend of [0, 0.5, 1, 0.5, 0]) {
+  applySpiritBlend(normal, spirit, body, blend);
+  assert.equal(normal.material.emissive.getHex(), 0x123456);
+  assert.equal(normal.material.emissiveIntensity, 0.25);
+  assert.equal(spirit.material.emissive.getHex(), 0x456789);
+  assert.equal(spirit.material.emissiveIntensity, 0.5);
+}
 const json=JSON.parse(bytes.subarray(20,20+len).toString());
 assert.equal(json.meshes.length,1); assert.equal(json.skins.length,1); assert.equal(json.animations.length,18);
 assert(json.images.every((i:any)=>i.bufferView!==undefined));

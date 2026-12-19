@@ -89,6 +89,23 @@ barrage = step(barrage, { type: 'blink-teleport', playerId: 'P2', to: { x: 5, y:
 barrage = step(step(barrage, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 assert.equal(barrage.players.P2.hp, barrageHp, 'Blink miss prevents guaranteed after-combat effect Damage.');
 
+for (const mode of ['generate', 'consume'] as const) {
+  let blast = setup();
+  Object.assign(blast.players.P1, {
+    character: 'magician', manaMode: mode, manaPoints: 0,
+    hand: [{ instanceId: 'attack', cardId: 'mana-blast' }],
+  });
+  blast.players.P2.hand.push({ instanceId: 'spare', cardId: 'arcane-bolt' });
+  blast = step(blast, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
+  blast = step(blast, { type: 'defend', playerId: 'P2', cardInstanceId: 'blink' });
+  blast = step(blast, { type: 'blink-teleport', playerId: 'P2', to: { x: 5, y: 4 } });
+  blast = step(step(blast, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
+  assert.equal(blast.phase, 'active', 'A missed Mana Blast skips the discard offer.');
+  assert.equal(blast.pendingAttack, null);
+  assert.deepEqual(blast.players.P2.hand.map((card) => card.instanceId), ['spare']);
+  assert.equal(blast.players.P1.manaPoints, mode === 'generate' ? 1 : 0, 'Only normal spell Mana applies on a miss.');
+}
+
 const noMana = setup(0);
 noMana.players.P2.hand.push({ instanceId: 'extra-cost', cardId: 'spellblock' });
 noMana.players.P2.deck = [{ instanceId: 'unspent-deck', cardId: 'arcane-bolt' }];
@@ -96,6 +113,8 @@ const attacked = step(noMana, { type: 'attack', playerId: 'P1', cardInstanceId: 
 let defended = step(attacked, { type: 'defend', playerId: 'P2', cardInstanceId: 'blink' });
 assert.equal(defended.phase, 'choosing-blink-discard');
 assert.equal(applyCommand(defended, { type: 'blink-discard', playerId: 'P2', cardInstanceId: 'blink' }).ok, false, 'Blink cannot pay its own extra cost');
+assert.equal(applyCommand(defended, { type: 'blink-discard', playerId: 'P2', cardInstanceId: null }).ok, false, 'Blink cannot be paid from the Deck');
+assert.equal(applyCommand(defended, { type: 'blink-discard', playerId: 'P2', cardInstanceId: 'unspent-deck' }).ok, false, 'The payment card must be in Hand');
 defended = step(defended, { type: 'blink-discard', playerId: 'P2', cardInstanceId: 'extra-cost' });
 assert.equal(defended.phase, 'choosing-blink-teleport');
 assert.equal(defended.players.P2.discard.some((card) => card.instanceId === 'extra-cost'), true);
@@ -107,9 +126,11 @@ assert.equal(defended.players.P2.hp, noMana.players.P2.hp, 'Blink without Mana s
 assert.deepEqual(defended.players.P2.position, { x: 5, y: 4 });
 
 const noExtraCard = setup(0);
+noExtraCard.players.P2.deck = [{ instanceId: 'deck-only-cost', cardId: 'arcane-bolt' }];
 const noExtraAttack = step(noExtraCard, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
 let noExtraDefense = step(noExtraAttack, { type: 'defend', playerId: 'P2', cardInstanceId: 'blink' });
-assert.ok(noExtraDefense.combatReveal, 'Blink still resolves combat with no extra cost available');
+assert.ok(noExtraDefense.combatReveal, 'A nonempty Deck does not make Blink payable');
+assert.equal(noExtraDefense.players.P2.deck.at(-1)?.instanceId, 'deck-only-cost');
 assert.equal(noExtraDefense.combatReveal.defendBase, 0);
 assert.equal(noExtraDefense.combatReveal.combatDamage, 3, 'Effect-less Blink does not negate damage');
 assert.equal((noExtraDefense.combatReveal as typeof noExtraDefense.combatReveal & { blinkTeleport?: unknown }).blinkTeleport, undefined);
@@ -145,6 +166,7 @@ for (const boost of ['consume', 'perk'] as const) {
   boosted.players.P2.knownTopCardId = 'arcane-bolt';
   boosted.players.P2.knownTopCardIds = ['arcane-bolt', 'snowball-effect'];
   if (boost === 'consume') {
+    boosted.players.P2.hand.push({ instanceId: 'boosted-cost', cardId: 'spellblock' });
     boosted.phase = 'choosing-mana-mode';
     boosted.pendingManaChoice = 'P2';
     boosted = step(boosted, { type: 'mana-choice', playerId: 'P2', consume: true });
@@ -157,11 +179,11 @@ for (const boost of ['consume', 'perk'] as const) {
   boosted = step(boosted, { type: 'defend', playerId: 'P2', cardInstanceId: 'blink' });
   if (boost === 'consume') {
     assert.equal(boosted.phase, 'choosing-blink-discard');
-    boosted = step(boosted, { type: 'blink-discard', playerId: 'P2', cardInstanceId: null });
-    assert.deepEqual(boosted.players.P2.discard.map(card => card.instanceId), ['top']);
-    assert.deepEqual(boosted.players.P2.deck.map(card => card.instanceId), ['next']);
-    assert.equal(boosted.players.P2.knownTopCardId, 'snowball-effect');
-    assert.deepEqual(boosted.players.P2.knownTopCardIds, ['snowball-effect']);
+    boosted = step(boosted, { type: 'blink-discard', playerId: 'P2', cardInstanceId: 'boosted-cost' });
+    assert.deepEqual(boosted.players.P2.discard.map(card => card.instanceId), ['boosted-cost']);
+    assert.deepEqual(boosted.players.P2.deck.map(card => card.instanceId), ['next', 'top']);
+    assert.equal(boosted.players.P2.knownTopCardId, 'arcane-bolt');
+    assert.deepEqual(boosted.players.P2.knownTopCardIds, ['arcane-bolt', 'snowball-effect']);
   }
   assert.equal(boosted.phase, 'choosing-blink-teleport');
   assert.equal(boosted.players.P2.manaPoints, 0);

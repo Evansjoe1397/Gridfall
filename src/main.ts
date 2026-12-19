@@ -118,7 +118,6 @@ import { JOHN_BLESSED_BEAM_FPS, JOHN_BLESSED_BEAM_HOLD_SECONDS, JOHN_BLESSED_BEA
 import { JohnBlessedBeam } from './johnBlessedBeam.ts';
 import { CombatVisualPool, withCombatVisualsForWarmup } from './combat-visual-pool.ts';
 import { createJohnSpiritIdle, setJohnSpiritTransparency, advanceSpiritBlend, applySpiritBlend, resolveSpiritVisualTarget, spiritVisualDesired } from './johnChristSpirit.ts';
-import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from './johnChristTransition.ts';
 import { OBI_WAN_MODEL_SCALE, prepareObiWanMeditation, interruptObiWanMeditation, resetObiWanMeditation, updateObiWanMeditation } from './obiWanMeditation.ts';
 import { splitObiWanLightsaberGeometry } from './obiWanLightsaberGeometry.ts';
 import {
@@ -2364,7 +2363,11 @@ function renderUI() {
     if (decay?.targetId) prompt.textContent = `${gameState.players[decay.targetId].name}: resolve Curse`;
   }
   if (gameState.phase === 'choosing-mind-tricks-discard') prompt.textContent = `Mind Tricks: reveal up to ${gameState.mindTricks!.maxDiscards} card${gameState.mindTricks!.maxDiscards === 1 ? '' : 's'} · Escape cancels before the first reveal`;
-  if (gameState.phase === 'choosing-mind-tricks-enemy-discard') prompt.textContent = `Mind Tricks: discard ${gameState.mindTricks!.enemyDiscardsRemaining} card${gameState.mindTricks!.enemyDiscardsRemaining === 1 ? '' : 's'}`;
+  if (gameState.phase === 'choosing-mind-tricks-enemy-discard') {
+    const { enemyId, enemyDiscardsRemaining } = gameState.mindTricks!;
+    const cards = `${enemyDiscardsRemaining} card${enemyDiscardsRemaining === 1 ? '' : 's'}`;
+    prompt.textContent = actingPlayer() === enemyId ? `Mind Tricks — Discard ${cards}` : `Mind Tricks — Waiting for ${gameState.players[enemyId].name} to discard ${cards}`;
+  }
   if (gameState.phase === 'choosing-preparation-teleport') prompt.textContent = 'Preparation: select a visible Object to swap places with · Escape to cancel';
   if (gameState.phase === 'choosing-blink-teleport') {
     const defender = gameState.players[gameState.pendingAttack!.defenderId];
@@ -3271,12 +3274,9 @@ function renderHand() {
       ? `<b class="exhaust-reduced-value" title="${baseValue} − 1 from Exhaust in Hand">${Math.max(0, baseValue - 1)}</b>`
       : `<b>${baseValue}</b>`;
   };
-  const blinkDeckPayment = gameState.phase === 'choosing-blink-discard' && gameState.pendingAttack?.defenderId === viewerId
-    && viewer.deck.length > 0 && canLocalAct(viewerId);
-  const handChoiceCount = viewer.hand.length + Number(blinkDeckPayment);
   handElement.classList.toggle('compact-hand', compactHandMode);
-  handElement.classList.toggle('hand-overflow', handChoiceCount > 5);
-  handElement.style.setProperty('--hand-count', String(Math.max(1, handChoiceCount)));
+  handElement.classList.toggle('hand-overflow', viewer.hand.length > 5);
+  handElement.style.setProperty('--hand-count', String(Math.max(1, viewer.hand.length)));
   const currentSelection = selection.getSnapshot().context.selection;
   if (!canLocalAct(interactionPlayer(gameState)) || hasPendingPerkChoice(gameState)) {
     // Keep Cards readable, but do not reuse the opponent's selection/discard UI.
@@ -3439,8 +3439,7 @@ function renderHand() {
     const typeLabel = instance.soulStrikeForcedUse === 'attack' ? 'SOUL STRIKE · MUST ATTACK WITH THIS FIRST' : soulStrikeAttackUnavailable ? 'SOUL STRIKE · ANOTHER ATTACK IS MARKED' : instance.oneTimeCopy ? 'ONE-TIME COPY · REMOVE ON USE OR DISCARD' : removeOnUseOrDiscard ? 'ATTACK · REMOVE ON USE OR DISCARD' : instance.cardId === 'blessing-prayer' ? 'BLESSING · FREE ACTION · LOSE 1 MOV' : rewardAction ? 'ACTION · REWARD CARD · REMOVE ON USE' : card.kind === 'combat' ? (card.narrative ? 'NARRATION · COMBAT CARD · REMOVE WHEN DISCARDED' : 'COMBAT CARD · REMOVE WHEN DISCARDED') : card.kind === 'status' ? (instance.cardId === 'grave-chill' ? 'STATUS · DOUBLE-CLICK TO REMOVE FOR 1 MOV' : card.canRemoveAsAction ? 'STATUS · CLICK TO REMOVE FOR 1 ACTION' : 'STATUS · ACTIVE IN HAND') : card.kind === 'attack' ? (card.narrative ? 'ACTION · NARRATION ATTACK · DISCARD ON USE' : 'ACTION · DISCARD ON USE') : card.kind === 'perk' ? (card.narrative ? 'ACTION: NARRATIVE PERK · ONCE PER TURN' : 'ACTION: PERK · ONCE PER TURN') : card.kind === 'free-action' ? 'FREE ACTION · CLICK TO TARGET' : 'REACTION · DISCARD ON USE';
     const discardLabel = mindTricksReveal ? (unavailableMindTricksReveal ? 'ALREADY REVEALED' : 'SELECT TO REVEAL') : cannotOverstackDiscard ? 'CANNOT BE DISCARDED' : 'SELECT TO DISCARD';
     return `<button class="card ${cardVisualClass(card)} ${instance.swampReward ? 'swamp-reward' : ''} ${selected ? 'selected' : ''} ${instance.soulStrikeForcedUse ? 'soul-strike-marked' : ''}" data-instance="${instance.instanceId}" ${disabled ? 'disabled' : ''}><span>${choosingDiscard ? discardLabel : typeLabel}</span><strong>${cardNameHtml(card, true)}</strong>${card.kind === 'combat' ? '' : `<div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div>`}<small>${cardRulesHtml(card)}${interactionCopy ? `<span class="card-interaction">${escapeHtml(interactionCopy)}</span>` : ''}</small></button>`;
-  }).join('') + (blinkDeckPayment ? '<button class="card defend" type="button" id="blinkDiscardTop"><span>BLINK</span><strong>Discard top of Deck</strong></button>' : '');
-  document.querySelector('#blinkDiscardTop')?.addEventListener('click', () => dispatch({ type: 'blink-discard', playerId: viewerId, cardInstanceId: null }));
+  }).join('');
   document.querySelectorAll<HTMLButtonElement>('[data-instance]:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
     if (gameState.phase === 'choosing-preparation-discard') dispatch({ type: 'preparation-discard', playerId: viewerId, cardInstanceId: button.dataset.instance! });
     else if (gameState.phase === 'choosing-blink-discard') dispatch({ type: 'blink-discard', playerId: viewerId, cardInstanceId: button.dataset.instance! });
@@ -10793,10 +10792,7 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
     const active = Boolean(group.userData.spiritVisualTarget);
     const blend = advanceSpiritBlend(group.userData.spiritVisualBlend ?? 0, active, deltaSeconds);
     group.userData.spiritVisualBlend = blend;
-    const pulse = applySpiritBlend(normal.model, spirit.model, normal.body, blend);
-    updateJohnSpiritTransition(group, blend);
-    const glow = group.getObjectByName('SpiritFormGlow') as THREE.PointLight | undefined;
-    if (glow) glow.intensity = 4.8 * blend + 4 * pulse * pulse;
+    applySpiritBlend(normal.model, spirit.model, normal.body, blend);
     // Keep the outgoing pose alive during the brief overlap.
     const outgoing = active ? normal : spirit;
     if (blend > 0 && blend < 1) outgoing.mixer.update(deltaSeconds);
@@ -10904,7 +10900,6 @@ function createJohnChrist(_playerColor = 0x169bd3) {
   add(new THREE.SphereGeometry(0.11, 14, 10), gold, [0.64, 1.91, 0]);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.88, 48), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.name = 'TargetRing'; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.visible = false; root.add(ring); root.userData.player = true;
-  prepareJohnSpiritTransition(root);
   void attachJohnModel(root, body);
   return root;
 }
@@ -13386,8 +13381,6 @@ function updateSpiritFormVisual(group: THREE.Group, active: boolean) {
     group.userData.johnAnimation = selected;
   }
   if (normal && spirit) {
-    let glow = group.getObjectByName('SpiritFormGlow') as THREE.PointLight | undefined;
-    if (!glow) { glow = new THREE.PointLight(0xffd84d, 0, 5); glow.name = 'SpiritFormGlow'; glow.position.set(0, 1.25, 0); group.add(glow); }
     applySpiritBlend(normal.model, spirit.model, body, group.userData.spiritVisualBlend ?? 0);
     return;
   }
@@ -13409,15 +13402,9 @@ function updateSpiritFormVisual(group: THREE.Group, active: boolean) {
     const materials = Array.isArray(child.material) ? child.material : [child.material];
     materials.forEach((material) => {
       if (!(material instanceof THREE.MeshStandardMaterial)) return;
-      if (!material.userData.spiritOriginal) material.userData.spiritOriginal = { transparent: material.transparent, opacity: material.opacity, depthWrite: material.depthWrite, emissive: material.emissive.getHex(), emissiveIntensity: material.emissiveIntensity };
-      const original = material.userData.spiritOriginal as { transparent: boolean; opacity: number; depthWrite: boolean; emissive: number; emissiveIntensity: number };
       setJohnSpiritTransparency(material, active);
-      material.emissive.setHex(active && !spirit ? 0xffd84d : original.emissive); material.emissiveIntensity = active && !spirit ? 1.25 : original.emissiveIntensity; material.needsUpdate = true;
     });
   });
-  let glow = group.getObjectByName('SpiritFormGlow') as THREE.PointLight | undefined;
-  if (!glow) { glow = new THREE.PointLight(0xffd84d, 0, 5); glow.name = 'SpiritFormGlow'; glow.position.set(0, 1.25, 0); group.add(glow); }
-  glow.intensity = active ? 4.8 : 0;
 }
 
 function syncFearSigilVisual(group: THREE.Group, active: boolean) {

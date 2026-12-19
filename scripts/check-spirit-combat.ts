@@ -48,14 +48,22 @@ let repent = acknowledge(defend(attack(repentInitial), null));
 assert.equal(repent.players.P1.hp, repentInitial.players.P1.hp - 1);
 assert.equal(repent.players.P1.spiritForm, false); noNewJudgement(repent);
 
-const flurryInitial = setup('judgement', 'flurry-defensive-strikes');
-flurryInitial.players.P1.hand.push({ instanceId: 'spare', cardId: 'attack-2' });
-let flurry = defend(attack(flurryInitial), 'flurry-defensive-strikes');
-flurry = acknowledge(flurry);
-assert.equal(flurry.phase, 'flurry-offer');
-assert.equal(flurry.players.P1.spiritForm, true, 'Defender post-combat choices must finish too');
-flurry = step(flurry, { type: 'flurry-decline', playerId: 'P2' });
-assert.equal(flurry.players.P1.spiritForm, false); noNewJudgement(flurry);
+for (const pay of [false, true]) {
+  const flurryInitial = setup('judgement', 'flurry-defensive-strikes');
+  flurryInitial.players.P1.hand.push({ instanceId: 'spare', cardId: 'attack-2' });
+  let flurry = defend(attack(flurryInitial), 'flurry-defensive-strikes');
+  assert.equal(flurry.phase, 'flurry-offer');
+  assert.equal(flurry.combatReveal, null, 'Flurry offers its HP payment before combat resolves.');
+  assert.equal(flurry.players.P1.spiritForm, true);
+  flurry = step(flurry, pay ? { type: 'flurry-pay', playerId: 'P2', cardInstanceId: '' } : { type: 'flurry-decline', playerId: 'P2' });
+  flurry = acknowledge(flurry);
+  if (pay) {
+    assert.equal(flurry.phase, 'choosing-flurry-enemy-discard');
+    assert.equal(flurry.players.P1.spiritForm, true, 'Spirit Form remains until the forced discard resolves.');
+    flurry = step(flurry, { type: 'flurry-enemy-discard', playerId: 'P1', cardInstanceId: 'spare' });
+  }
+  assert.equal(flurry.players.P1.spiritForm, false); noNewJudgement(flurry);
+}
 
 let frost = acknowledge(defend(attack(setup('frostmourne', null)), null));
 assert.equal(frost.phase, 'choosing-frostmourne');

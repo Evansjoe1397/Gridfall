@@ -42,6 +42,10 @@ for (const stack of [false, true]) for (const cardId of ['banner', 'banner-draw'
   assert.equal(state.phase, 'dashing', 'Banner can still pay for Dash automatically.');
   removed(state);
   state = step(state, { type: 'cancel-dash', playerId: 'P1' });
+  assert.deepEqual(state.players.P1.hand, [{ instanceId: 'reward', cardId }]);
+  assert.equal(state.players.P1.movementRemaining, 4);
+  state = step(state, { type: 'dash', playerId: 'P1' });
+  state = step(state, { type: 'end-turn', playerId: 'P1' });
   removed(state);
 
   state = setup(cardId, stack);

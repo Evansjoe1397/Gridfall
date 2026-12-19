@@ -33,13 +33,15 @@ for (const cardId of ['fireball', 'firebolt'] as const) {
   absent(discarded, cardId);
 
   const dash = setup(cardId);
-  dash.phase = 'choosing-dash-discard';
   dash.players.P1.freeMoveUsed = true;
-  dash.dashCancellation = { previousMovementRemaining: 0, discardedCard: null };
-  const dashDiscarded = step(dash, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'reward' });
+  const pending = step(dash, { type: 'dash', playerId: 'P1' });
+  const dashDiscarded = step(pending, { type: 'discard-card', playerId: 'P1', cardInstanceId: 'reward' });
   absent(dashDiscarded, cardId);
   const cancelled = step(dashDiscarded, { type: 'cancel-dash', playerId: 'P1' });
-  absent(cancelled, cardId);
+  assert.deepEqual(cancelled.players.P1.hand, dash.players.P1.hand);
+  const committed = step(dashDiscarded, { type: 'move', playerId: 'P1', to: { x: 2, y: 1 } });
+  absent(committed, cardId);
+  assert.equal(applyCommand(committed, { type: 'cancel-dash', playerId: 'P1' }).ok, false);
 }
 
-console.log('Firebolt and Fireball are removed after use, hand-limit discard, and Dash discard, including Dash cancellation.');
+console.log('Firebolt and Fireball are removed after use, hand-limit discard, and committed Dash. Cancelling Dash refunds the Card.');

@@ -377,10 +377,8 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     if (phase === 'choosing-bak-door') return [make('bak-door-choice', { to: null }), ...bakDoorDestinations(state).map(to => make('bak-door-choice', { to }))];
     if (phase === 'choosing-yamato-move') return [make('yamato-move', { to: null }), ...botArenaCells(state).filter((cell) => distance(cell, player.position) === 1).map((to) => make('yamato-move', { to }))];
     if (phase === 'flurry-offer') return [make('flurry-decline'), make('flurry-pay', { cardInstanceId: '' })];
-    if (phase === 'choosing-blink-discard') return [
-      ...player.hand.filter(card => blinkHandCostEligible(state, card)).map(card => make('blink-discard', { cardInstanceId: card.instanceId })),
-      ...(player.deck.length > 0 ? [make('blink-discard', { cardInstanceId: null })] : []),
-    ];
+    if (phase === 'choosing-blink-discard') return player.hand.filter(card => blinkHandCostEligible(state, card))
+      .map(card => make('blink-discard', { cardInstanceId: card.instanceId }));
     if (phase === 'choosing-blink-teleport') return botArenaCells(state).filter(to => blinkDestinationValid(state, player, to))
       .map(to => make('blink-teleport', { to }));
     if (phase === 'choosing-lightbringer-swap') return [make('lightbringer-swap-decision', { swap: false }), make('lightbringer-swap-decision', { swap: true })];

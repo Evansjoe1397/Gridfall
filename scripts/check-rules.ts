@@ -1065,7 +1065,7 @@ assert.deepEqual(LORDAERON_ARENA.pillars, ['B2', 'G10']);
 assert.deepEqual(LORDAERON_ARENA.boxes, ['B3', 'D10', 'F5']);
 assert.equal(LORDAERON_ARENA.highground.length, 8);
 assert.equal(LORDAERON_ARENA.highgroundProtected.length, 16);
-assert.deepEqual(LORDAERON_ARENA.bases.P1, ['B7', 'B8']);
+assert.deepEqual(LORDAERON_ARENA.bases.P1, ['A6', 'A7']);
 assert.deepEqual(LORDAERON_ARENA.bases.P2, ['F2', 'G2']);
 assert.deepEqual(LORDAERON_ARENA.bases.P3, ['G7', 'G8']);
 const lordMultiplayer = createLordaeronMultiplayerState({ P1: 'magician', P2: 'orkk', P3: 'shinobi' }) as LordaeronGameState;
@@ -1080,7 +1080,9 @@ if (independentFfaFocus.ok) {
 const lordOpeningOrder = lordMultiplayer.lordaeronPlacement!.order;
 const lordOpeningBoxes = lordMultiplayer.objects.filter((object) => object.kind === 'wooden-box').map((object) => cellLabel(object.position));
 assert.deepEqual(['B3', 'D10', 'F5'].filter((square) => lordOpeningBoxes.includes(square)), ['B3', 'D10', 'F5'], 'Three-player multiplayer loads every fixed Lordaeron box.');
-assert.equal(lordOpeningBoxes.length, 4, 'Three-player multiplayer also starts with one Highground Box.');
+assert.equal(lordOpeningBoxes.length, 6, 'Three-player multiplayer starts with three fixed, one High Ground, and two interior boxes.');
+assert.equal(new Set(lordOpeningBoxes).size, 6, 'Every starting box has its own Square.');
+assert.equal(lordOpeningBoxes.filter((square) => LORDAERON_ARENA.highground.includes(square)).length, 1, 'Exactly one starting box is on High Ground.');
 let lordReady = lordMultiplayer as any;
 for (const [playerId, cardId] of [['P1', 'mana-barrage'], ['P2', 'shield-bash'], ['P3', 'cut-them-legs']] as const) {
   const focusResult = applyCommand(lordReady, { type: 'choose-focus', playerId, focus: 'attack' });
@@ -1099,7 +1101,7 @@ assert.equal(
   'The selected Focus Card stays on top of P1\'s Deck regardless of opening turn order.',
 );
 const deploymentOrder = lordReady.lordaeronPlacement!.order;
-const firstPlacement = applyCommand(lordReady, { type: 'place-character', playerId: deploymentOrder[0], to: { x: 2, y: 6 } });
+const firstPlacement = applyCommand(lordReady, { type: 'place-character', playerId: deploymentOrder[0], to: { x: 1, y: 5 } });
 assert.equal(firstPlacement.ok, true);
 if (firstPlacement.ok) {
   const firstState = firstPlacement.state as LordaeronGameState;
@@ -3020,36 +3022,6 @@ if (afterFirstMove.ok) {
     const afterThirdMove = applyCommand(afterSecondMove.state, { type: 'end-turn', playerId: 'P3' });
     assert.equal(afterThirdMove.ok, true);
     if (afterThirdMove.ok) assert.equal(afterThirdMove.state.turn, 2);
-  }
-}
-
-const blinkDeckSearch = createHotseatTestState(true);
-blinkDeckSearch.activePlayerId = 'P2';
-blinkDeckSearch.objects = [];
-blinkDeckSearch.players.P1.position = { x: 1, y: 0 };
-blinkDeckSearch.players.P2.position = { x: 2, y: 0 };
-blinkDeckSearch.players.P1.manaPoints = 0;
-blinkDeckSearch.players.P1.hand = [{ instanceId: 'blink-defense', cardId: 'blink' }];
-blinkDeckSearch.players.P1.deck = [
-  { instanceId: 'blink-non-status-below', cardId: 'arcane-bolt' },
-  { instanceId: 'blink-status-on-top', cardId: 'headache' },
-];
-blinkDeckSearch.players.P1.discard = [];
-blinkDeckSearch.players.P2.hand = [{ instanceId: 'blink-test-attack', cardId: 'attack-2' }];
-const blinkAttack = applyCommand(blinkDeckSearch, { type: 'attack', playerId: 'P2', cardInstanceId: 'blink-test-attack', targetId: 'P1' });
-assert.equal(blinkAttack.ok, true);
-if (blinkAttack.ok) {
-  const blinkDefense = applyCommand(blinkAttack.state, { type: 'defend', playerId: 'P1', cardInstanceId: 'blink-defense' });
-  assert.equal(blinkDefense.ok, true);
-  if (blinkDefense.ok) {
-    assert.equal(blinkDefense.state.phase, 'choosing-blink-discard');
-    const paid = applyCommand(blinkDefense.state, { type: 'blink-discard', playerId: 'P1', cardInstanceId: null });
-    assert.equal(paid.ok, true);
-    if (paid.ok) {
-      assert.equal(paid.state.phase, 'choosing-blink-teleport');
-      assert.deepEqual(paid.state.players.P1.deck.map((card: { cardId: string }) => card.cardId), ['arcane-bolt']);
-      assert.equal(paid.state.players.P1.discard.at(-1)?.cardId, 'headache', 'The top-of-Deck cost takes the top Card without searching or drawing.');
-    }
   }
 }
 
