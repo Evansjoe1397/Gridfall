@@ -150,7 +150,8 @@ manaChoice.players.P2.freeMoveUsed = false;
 const generate = choose(manaChoice, 'mana-choice');
 assert.ok(generate.type === 'mana-choice' && !generate.consume, 'Keep Mana without a payoff.');
 manaChoice.players.P2.spellEcho = [card('arcane-missle'), null, null];
-manaChoice.players.P1.hp = 3;
+manaChoice.players.P1.hp = 2;
+manaChoice.players.P1.position = { x: 6, y: 3 };
 const consume = choose(manaChoice, 'mana-choice');
 assert.ok(consume.type === 'mana-choice' && consume.consume, 'Consume for a lethal Missile.');
 manaChoice = step(manaChoice, consume);
@@ -260,7 +261,7 @@ refillAndMissile = step(refillAndMissile, { type: 'mana-blast-refuse', playerId:
 const hpBeforeMissile = refillAndMissile.players.P1.hp;
 refillAndMissile = step(refillAndMissile, choose(refillAndMissile, 'use-echo-perk'));
 refillAndMissile = step(refillAndMissile, choose(refillAndMissile, 'arcane-missle-target'));
-assert.equal(refillAndMissile.players.P1.hp, hpBeforeMissile - 3);
+assert.equal(refillAndMissile.players.P1.hp, hpBeforeMissile - 2);
 assert.equal(refillAndMissile.players.P2.manaPoints, 3);
 
 // Nagrand, round 2, client event 88. Both Boxes are reachable, and Shinobi

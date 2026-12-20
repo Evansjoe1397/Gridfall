@@ -102,6 +102,23 @@ The latest three completed games featured Logan against human Merylin in The Pip
 
 The recent-match regression checks the two Orkk Perks and Logan's damage-and-escape line from the acting player's sanitized observations.
 
+## December 15, 2026 — Mortal Kombat ladder with human Shinobi
+
+The latest completed ladder ran through Da Orkk in The Pipe, Shinobi in Nagrand, John Christ and Long Hat Logan in The Trench, then champion Merylin in The Pipe. The human won the first four duels. All five offline client dumps reported dirty commit **0e02200** built at 10:18 UTC, with complete timelines and zero dropped events.
+
+- Shinobi mirror, **1797358976629-44s3kki**. The bot led 17?10 HP during Round 7. At 985?1024 it revealed Block and Calmness, walked from D5 to E8, spent its Level 3 Higround Advantage return on a Box, then Dashed back to D5. The human dealt 4 damage at 1037?1072 with Cut Them Legs and Force Throw. At event 998 the revised bot Guards in place and retains the return effect. At 2181?2212 the human revealed Force Disarm with Mind Tricks, then cleared the bot's remaining card. The planner now resolves the opponent's discard choices and scores the follow-up Attack and Guard. Event 2617 ended the duel by total damage, 20?17.
+- Logan duel, **1797363358809-pp0dkzn**. Logan led 14?5 HP after Round 5. At 948, 1022, and 1096 the revised planner steps away from the public Force Pull drop to B3. The earlier approach at 488 still uses C3 for combat pressure. At 1419 the recorded bot Slid from F2 to F1 before attacking. The revised planner casts Grimoire Cleanse from F3 and keeps 1 MOV, then takes the Slide to F5 against the recorded block. In the match, the human used a Slide collision, Fireball, and Cut Them Legs at 1466?1502 to win at 1 HP.
+
+The recent-match regression uses sanitized observations from the acting seat. Force Pull, combat replies, and retreat landings use the game rules to test the recorded or plausible responses.
+
+## December 18, 2026 — Mortal Kombat ladder with human Da Orkk
+
+The five offline recordings report dirty `0e02200` built December 17 at 21:18 UTC. Their client timelines are complete, with no drops or pauses. Da Orkk beat John Christ in The Pipe, Da Orkk in Nagrand, and Merylin and Shinobi in The Trench. Champion Logan won the final in The Pipe with 3 HP.
+
+- `1797604374660-6isb7eh` (1317–1332) and `1797606739901-io930en` (1525–1552). Human Orkk used one Action to clear a Box and the other to make a lethal ARKANE AROW throw. The Orkk planner now tests that follow-up after destroying a Box. At event 1540 it clears G6 with Knee Blast and finishes Shinobi at G8. At event 1513, G8 made Orkk clear a Box first. Other legal resting squares gave Orkk a lethal throw after ordinary movement. The shared planner now weighs a possible Box clear below a direct lethal throw so it keeps the protection G8 affords.
+- `1797603911765-826sx3p` (1375–1392) and `1797604785944-loog3z5` (2059–2117). John ended at H8 on a line to the E8 Box and lost his last HP to Kyk. At 1 HP, Merylin stopped at C3 after Boomerang and used Guard. The visible Level 3 ARKANE AROW from E1 ended the match before her Defend Cards could help.
+- `1797607299998-td7p44m` (880–953). Champion Logan answered Knee Blast with Counterspell, then used Consume, Arcane Bolt on the E6 Box and Mana Blast from D5 for the finish. In the sanitized Round 8 position the Orkk planner already prefers using the remaining MOV to approach from E7. Against the recorded Counterspell, the E7 attack takes Logan to 2 HP at B7 and adds Headache. From C7 in the match, Logan ended at G7 with 3 HP.
+
 ## Future bots
 
 Every new bot entry point must declare controller roles when calling `debugRecorder.start`. Hotseat passes the actual participant IDs and characters and marks P2 in duels and P2/P3 in solo Lordaeron as bots. Keep exactly one human for archive eligibility and use the same recording pipeline. Planner and Worker versions should remain identifiable through the existing build metadata.

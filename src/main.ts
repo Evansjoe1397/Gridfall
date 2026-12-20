@@ -3231,7 +3231,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const boomerangPenaltyIcon = boomerangAway ? `<div class="status-icon boomerang-penalty-status" tabindex="0">${gameIcon('boomerang')}<b>-1</b><span class="status-tooltip"><strong>Boomerang Away · -1 MOV</strong>Boomerang is outside this Player's Hand, decreasing MOV by 1. Drawing it removes this penalty; a Boomerang Removed from the game causes no penalty.</span></div>` : '';
     const curseIcon = player.traitBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">CURSE<span class="status-tooltip"><strong>Curse · Trait Blocked</strong>This character's unique passive Trait and its stat bonuses are disabled until the end of this character's turn. Card effects may still create associated statuses or resources where specified.</span></div>` : '';
     const lensBurningIcon = player.hp > 0 && player.lensBurningReady ? `<div class="status-icon" tabindex="0" aria-label="Summon Lens: next magnified Attack applies Burning">${gameIcon('lens-burning')}<span class="status-tooltip"><strong>Summon Lens · Burning Attack</strong>Your next Attack through Lens applies Burning to its target after both Cards’ post-combat effects finish. Independent of Attack Card effect cancellation. Remains until used.</span></div>` : '';
-    const shinobiProtectionIcon = player.hp > 0 && player.shinobiTurnProtection ? `<div class="status-icon shinobi-protection-status" tabindex="0" aria-label="Protected from effects until the next turn starts">${gameIcon('shield')}<span class="status-tooltip"><strong>Not a Shinobi You Looking For</strong>Effects cannot be applied to this character until the next turn starts. Ordinary combat Damage still applies.</span></div>` : '';
+    const shinobiProtectionIcon = player.hp > 0 && player.shinobiTurnProtection ? `<div class="status-icon shinobi-protection-status" tabindex="0" aria-label="Protected from negative statuses until the next turn starts">${gameIcon('shield')}<span class="status-tooltip"><strong>Not a Shinobi You Looking For</strong>Blocks negative statuses and negative Status Cards until the next turn starts. Damage, forced movement, and forced discards still resolve.</span></div>` : '';
     return championIcon + shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
 }
 
@@ -7217,9 +7217,9 @@ function syncSpellProjectiles() {
 
 function releaseCompletedEffectDamageVisuals() {
   for (const [animationId, damage] of [...pendingDamageVisuals]) {
-    if (!completedAttackEffectAnimations.has(animationId)) continue;
-    // Combat confirmation can defer ingestion until after the projectile's
-    // entire visual has finished. No active projectile remains to drain it.
+    if (!completedAttackEffectAnimations.has(animationId) && !completedObjectMovementAnimationIds.has(animationId)) continue;
+    // Combat presentation can defer damage until its projectile or Object
+    // has finished moving. Its animation can no longer drain the queue.
     // Delete first so presentation callbacks cannot release the batch twice.
     pendingDamageVisuals.delete(animationId);
     for (const entry of damage) spawnDamageVisual(entry.playerId, entry.amount, entry.collision, entry.fatal, entry.effect);
@@ -7677,6 +7677,12 @@ function updateObjectMovement(time: number) {
     if (!group) { objectMovementAnimations.delete(objectId); return; }
     const elapsed = time - animation.startedAt - (animation.delay ?? 0);
     if (elapsed < 0) { group.visible = !animation.releaseSource; return; }
+    // Combat can release damage after Shield movement has already started.
+    const lateDamage = animation.animationId ? pendingDamageVisuals.get(animation.animationId) : undefined;
+    if (lateDamage && animation.animationId) {
+      pendingDamageVisuals.delete(animation.animationId);
+      (animation.impactDamage ??= []).push(...lateDamage);
+    }
     if (animation.destroy && !animation.shadowDissolve && !animation.destructionPrepared) {
       animation.destructionPieces = prepareObjectDestructionPieces(group);
       animation.destructionPrepared = true;

@@ -89,4 +89,62 @@ context.pendingDamageVisuals.set('projectile', [{}]); assert.equal(context.botPr
 context.pendingDamageVisuals.clear(); context.impactTriggeredCharacterMovements.set('attack', [{}]); assert.equal(context.botPresentationBusy(now), true);
 context.gameState.combatReveal = {}; context.postCombatVisualNotBefore = Infinity;
 assert.equal(context.botPresentationBusy(now), false, 'Combat acknowledgements cannot deadlock on their own future impact');
-console.log('Bot pacing checks passed: minimum command gap, quiet window, visual queues, recorded 13-to-0 HP recovery, three callbacks/exactly-once release, slow authored impacts and match-end completion.');
+// December 18, client events 1044-1051. Mana Baryer's Shield had already
+// recalled when Frostmourne's impact allowed 2 Damage to enter the visual queue.
+const recallId = '10-mana-baryer-27';
+const recallImpacts: unknown[][] = [];
+Object.assign(context, {
+  THREE,
+  gameState: { phase: 'active', combatReveal: null, objectPushAnimations: [] },
+  postCombatVisualNotBefore: 0,
+  completedAttackEffectAnimations: new Set(),
+  completedObjectMovementAnimationIds: new Set(),
+  pendingDamageVisuals: new Map(),
+  impactTriggeredCharacterMovements: new Map(),
+  objectMovementAnimations: new Map(),
+  swampPickups: { update() {} },
+  objectGroups: new Map(),
+  lastObjectVisualCells: new Map(),
+  destructionRouteProgress: new Map(),
+  deferredOrkkCombatAttack: null,
+  moveAlongAnimationRoute: (position: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, _path: unknown, progress: number) =>
+    position.lerpVectors(from, to, progress),
+  removeArenaObjectVisual() {},
+  startImpactTriggeredCharacterMovement() {},
+  spawnDamageVisual: (...args: unknown[]) => { recallImpacts.push(args); },
+});
+runInNewContext(ts.transpile(['updateObjectMovement', 'releaseCompletedEffectDamageVisuals'].map(extract).join('\n'), { target: ts.ScriptTarget.ES2022 }), context);
+
+function startRecall(animationId: string) {
+  context.objectGroups.set('shield', new THREE.Group());
+  context.objectMovementAnimations.set('shield', {
+    animationId, from: new THREE.Vector3(), to: new THREE.Vector3(5, 0, 0), startedAt: now, duration: 1000,
+    preserveQuaternion: new THREE.Quaternion(), removeOnComplete: true,
+  });
+}
+const recallDamage = () => ({ playerId: 'P2', amount: 2, collision: true, fatal: false, effect: true, triggerRouteProgress: 0.8 });
+startRecall(recallId);
+context.updateObjectMovement(now + 1000);
+assert.ok(context.completedObjectMovementAnimationIds.has(recallId));
+context.pendingDamageVisuals.set(recallId, [recallDamage()]);
+assert.equal(context.botPresentationBusy(now + 1700), true);
+context.releaseCompletedEffectDamageVisuals();
+assert.equal(context.pendingDamageVisuals.size, 0);
+assert.deepEqual(recallImpacts, [['P2', 2, true, false, true]]);
+assert.equal(context.botPresentationBusy(now + 1700), false);
+context.releaseCompletedEffectDamageVisuals();
+assert.equal(recallImpacts.length, 1, 'The late hit releases exactly once.');
+
+startRecall('in-flight-recall');
+context.pendingDamageVisuals.set('in-flight-recall', [recallDamage()]);
+context.releaseCompletedEffectDamageVisuals();
+context.updateObjectMovement(now + 300);
+assert.equal(recallImpacts.length, 1, 'Damage waits for the Shield to reach the target.');
+context.updateObjectMovement(now + 450);
+assert.equal(recallImpacts.length, 2, 'Damage that arrives mid-flight uses the original route progress.');
+context.updateObjectMovement(now + 1000);
+context.releaseCompletedEffectDamageVisuals();
+assert.equal(recallImpacts.length, 2);
+assert.equal(context.pendingDamageVisuals.size, 0);
+
+console.log('Bot pacing checks passed: combat impact recovery, slow authored impacts, match-end completion, and late Shield recall damage.');

@@ -117,4 +117,22 @@ for (const forfeit of ['guard', 'end-turn'] as const) for (const lastOpponent of
   if (!lastOpponent) assert.equal(state.activePlayerId, 'P2');
 }
 
+let mindTricks = setup('shinobi');
+mindTricks.players.P1.spellEcho = [null, { instanceId: 'mind-tricks', cardId: 'mind-tricks' }, null];
+mindTricks.players.P1.hand = [{ instanceId: 'reveal', cardId: 'attack-2' }];
+mindTricks.players.P2.shinobiTurnProtection = { rewarded: false };
+mindTricks.players.P2.hand = [{ instanceId: 'protected-discard', cardId: 'defend-1' }];
+mindTricks.players.P3.hand = [{ instanceId: 'next-discard', cardId: 'attack-2' }];
+mindTricks = step(mindTricks, { type: 'use-echo-perk', playerId: 'P1', position: 2 });
+mindTricks = step(mindTricks, { type: 'mind-tricks-discard', playerId: 'P1', cardInstanceId: 'reveal' });
+assert.equal(mindTricks.phase, 'choosing-mind-tricks-enemy-discard');
+assert.equal(mindTricks.players.P2.deck.some(card => card.cardId === 'headache'), false, 'Shinobi protection blocks Headache.');
+assert.equal(mindTricks.players.P3.deck.some(card => card.cardId === 'headache'), true);
+assert.equal(mindTricks.mindTricks?.enemyId, 'P2', 'The protected player still has to discard.');
+mindTricks = step(mindTricks, { type: 'mind-tricks-enemy-discard', playerId: 'P2', cardInstanceId: 'protected-discard' });
+assert.equal(mindTricks.mindTricks?.enemyId, 'P3', 'Mind Tricks advances to the next opponent.');
+mindTricks = step(mindTricks, { type: 'mind-tricks-enemy-discard', playerId: 'P3', cardInstanceId: 'next-discard' });
+assert.equal(mindTricks.phase, 'active');
+assert.equal(mindTricks.mindTricks, null);
+
 console.log('Lordaeron FFA combat, movement boundaries, and discard forfeits passed.');

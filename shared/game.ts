@@ -153,7 +153,7 @@ export function isBurningCard(card: Pick<CardInstance, 'cardId'>): boolean { ret
 export const BURNING_CARD_EFFECT = 'Receive 1 Damage at the end of your turn if Burning remains in Hand. If you end your turn on Shallow Water, Burning is then Removed. Cannot be Discarded or Removed normally. Performing Dash deals this Damage first, then Removes Burning and spends all Dash movement through random legal adjacent empty Squares. Fyrebanks with an active Trait and at least 1 accumulated Pyro Charge also Removes Burning, gains +1 MOV per Card used for Dash, and controls Dash movement. Fyrestarter Dash is player-controlled regardless of Pyro Charges. Fyrebanks prevents Burning Card Damage up to his current Pyro Charges (maximum 2 total per Dash or turn-end resolution), without spending Charges. Trait blocking disables this resistance.';
 
 export const MAX_LIGHTSABER_STACKS = 2;
-export const LIGHTSABER_DESCRIPTION = 'While Shinobi has at least 1 Lightsaber stack, he gains +1 ATT, +1 DEF, and +1 MOV. His abilities that grant Lightsaber and ending his turn without moving each give 1 stack, up to 2. Movement from his own abilities or Portal is exempt. Spending MOV to move or being forcibly moved on his turn costs 1 stack at turn end. At the start of his turn, he loses 1 stack if he was forcibly moved since his last turn or if he has 2 stacks. These start-of-turn conditions remove at most 1 stack together.';
+export const LIGHTSABER_DESCRIPTION = 'While Shinobi has at least 1 Lightsaber stack, he gains +1 ATT, +1 DEF, and +1 MOV. His abilities that grant Lightsaber and ending his turn without moving each give 1 stack, up to 2. Movement from his own abilities or Portal is exempt. On his turn, spending MOV to move or being forcibly moved while holding a stack costs 1 stack at turn end. At the start of his turn, he loses 1 stack if he has 2 stacks or was forcibly moved while holding a stack between turns. These start-of-turn conditions remove at most 1 stack together.';
 
 export const BLESSING_HAND_LIMIT_DESCRIPTION = 'John may hold only one copy of each Blessing. Receiving another copy Removes the held copy and replaces it with a fresh one. Creating the new Blessing can grant Stoic Shell normally.';
 export const CARDS: readonly Card[] = [
@@ -256,7 +256,7 @@ export const CARDS: readonly Card[] = [
   { id: 'monarch-flush', name: 'Monarch Flush', kind: 'free-action', value: 0, effectText: 'Play as a Free Action. All opponents Reveal their Hands. Then Remove this Card from the game.' },
   { id: 'monarch-flush-perk', name: "Monarch's Flush", kind: 'perk', value: 0, effectText: 'Use as a Perk. All opponents Reveal their Hands. Then Remove this Card from the game.' },
   { id: 'preparation', name: 'Preparation', kind: 'perk', value: 1, levelEffects: ['Draw 1 Card', 'Gain 1 additional Mana Point', 'Draw 2 Cards, then discard 1 Card from your Hand'], effectText: 'Consume: Can swap places with a visible Object.' },
-  { id: 'arcane-missle', name: 'Arcane Missile', kind: 'perk', value: 1, levelEffects: ['Deal 1 Damage to an enemy within Range 3 and line of sight', 'Can maneuver around obstacles within Range 4', 'Global Range'], effectText: 'Consume: +2 Damage.' },
+  { id: 'arcane-missle', name: 'Arcane Missile', kind: 'perk', value: 1, levelEffects: ['Deal 1 Damage to an enemy within Range and line of sight', 'Can maneuver around obstacles within Range 4', 'Global Range'], effectText: 'Consume: +1 Damage.' },
   {
     id: 'chain-lightning', name: 'Chain Lightning', kind: 'perk', value: 1,
     levelEffects: [
@@ -287,7 +287,7 @@ export const CARDS: readonly Card[] = [
   { id: 'block', name: 'Block', kind: 'defend', value: 2, effectText: 'Before combat: cancel the Attack Card effect. Apply 1 -MOV stack to the attacker.' },
   { id: 'flurry-defensive-strikes', name: 'Flurry', kind: 'defend', value: 1, effectText: 'If the Attacker is on an adjacent Square, deal 1 Damage to them before combat. You may lose 1 HP to force the Attacker to Discard 1 Card.' },
   { id: 'calmness', name: 'Calmness', kind: 'defend', value: 1, effectText: 'During this combat negate all damage if the attacker has -MOV stacks.' },
-  { id: 'not-a-shinobi', name: 'Not a Shinobi You Looking For', kind: 'defend', value: 3, effectText: 'After combat: remove all negative effects from Shinobi and prevent any effects being applied during this turn. Restore 1 Hit Point if you removed or prevented any effects.' },
+  { id: 'not-a-shinobi', name: 'Not a Shinobi You Looking For', kind: 'defend', value: 3, effectText: 'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any were cleared, removed, or blocked.' },
   { id: 'double-jump', name: 'Double Jump', kind: 'defend', value: 2, effectText: 'Add 1 DEF per -MOV stack on the attacker. After combat, move Shinobi 1 Square twice. Can move through enemies, Objects, and Wall Objects; apply 1 -MOV stack to each enemy passed through. Must finish on an unoccupied Square.' },
   { id: 'higround-advantage', name: 'Higround Advantage', kind: 'perk', value: 1, levelEffects: ['Draw a Card from your Deck', 'Gain 1 Lightsaber stack', 'Return the next Attack Card played to your Hand'] },
   { id: 'force-throw', name: 'Force Throw', kind: 'perk', value: 1, levelEffects: ['Push an Object 3 Squares within Range 4. Deal 1 Damage if it collides with an enemy', 'Increase the push distance by 1 Square', 'Can push enemies. A pushed enemy takes 1 Damage when colliding with anything; if both colliding targets are enemies, both take 1 Damage'] },
@@ -416,6 +416,7 @@ export type PlayerState = {
   spellEcho: [CardInstance | null, CardInstance | null, CardInstance | null];
   actionsRemaining: number; perkUsed: boolean; freeMoveUsed: boolean; movementRemaining: number; movementSpentThisTurn?: number;
   movedThisTurn: boolean; lightsaberBuff: boolean; lightsaberStacks: number; highgroundAdvantageBuff: boolean;
+  movedWithLightsaber?: boolean;
   lightsaberMovementProtection?: boolean; // Present in saved states with the previous duration rules.
   appleMovementRemaining?: number;
   pinnedStacks: number; pinnedGainedThisTurn: number; turnEndPinnedRemoved: boolean; turnEndBurningResolved?: boolean; swiftformMoveBonus: number; grimoireMoveBonus: number; swiftformCanPassEnemies: boolean; swiftformPinsPassedEnemies: boolean; swiftformLightsaberAtTurnEnd: boolean; swiftformEnemyUnderfoot: PlayerId | null; swiftformPinnedEnemyIds: PlayerId[];
@@ -1178,7 +1179,6 @@ function enemyBodyAt(state: GameState, ownerId: PlayerId, cell: Cell): Character
 
 function damageCharacterBody(state: GameState, body: CharacterBody, amount: number, collision: boolean, sourceId: PlayerId, sourceKind: 'attack' | 'perk' | 'defense' | 'other', bypassTombProtection = false): number {
   const target = state.players[body.ownerId];
-  if (amount > 0 && sourceId !== target.id && preventShinobiCombatEffect(state, target, `${amount} effect Damage`, amount)) return 0;
   return dealDamage(state, target, amount, collision, sourceId, sourceKind, false, bypassTombProtection);
 }
 
@@ -1506,9 +1506,12 @@ function beginGuardianPerkDamageAction(state: GameState) {
   guardianState.currentGuardianPerkActionId = guardianState.guardianPerkActionSequence;
 }
 
+function inEnemyGuardianAura(state: GameState, player: PlayerState): boolean {
+  return !player.spectreShadowCloakActive && state.objects.some((object) => object.kind === 'spirit-guardian' && object.ownerId !== player.id && (object.guardianLevel ?? 1) >= 3 && distance(player.position, object.position) === 1);
+}
+
 export function spiritGuardianEnemyPenalty(state: GameState, player: PlayerState): number {
-  if (player.spectreShadowCloakActive) return 0;
-  return state.objects.some((object) => object.kind === 'spirit-guardian' && object.ownerId !== player.id && (object.guardianLevel ?? 1) >= 3 && distance(player.position, object.position) === 1) ? 1 : 0;
+  return Number(!player.shinobiTurnProtection && inEnemyGuardianAura(state, player));
 }
 
 function removeOwnedGuardian(state: GameState, playerId: PlayerId, reason: string): boolean {
@@ -2295,7 +2298,7 @@ function extinguishFlameSquares(state: GameState): void {
 
 function receiveFlamesBurning(state: GameState, player: PlayerState, count = 1, sources: PlayerId[] = []): void {
   if (player.hp <= 0) return;
-  if (count > 0 && preventShinobiCombatEffect(state, player, 'Burning from Patch of Flames')) return;
+  if (count > 0 && preventShinobiStatus(state, player, 'Burning from Patch of Flames')) return;
   // Terrain remains environmental, but retains its creator for later Damage statistics.
   for (let index = 0; index < count; index++) player.hand.push({ instanceId: `${player.id}-flames-burning-${++instanceSequence}`, cardId: 'burning', revealedToOpponent: true, sourcePlayerId: sources[index] && state.players[sources[index]] ? sources[index] : player.id, environmentalBurning: true });
   if (count > 0) state.log.unshift(`${player.name} received ${count} Burning Card${count === 1 ? '' : 's'} from Patch of Flames.`);
@@ -2446,12 +2449,12 @@ function resolveMoonlightWave(state: GameState, attacker: PlayerState, attackerP
       if (object.kind === 'spectre-replica' && object.ownerId) {
         const owner = state.players[object.ownerId];
         const damage = index === 0 ? 1 : 2;
-        if (!preventShinobiCombatEffect(state, owner, "Moonlight's moonwave", damage)) dealDamage(state, owner, damage, false, attacker.id, 'attack');
+        dealDamage(state, owner, damage, false, attacker.id, 'attack');
       } else destroyObject(state, object.id, attacker.id, 'with Moonlight\'s moonwave');
     }
     const squareDamage = index === 0 ? 1 : 2;
     for (const target of Object.values(state.players).filter((player) => player.hp > 0 && player.position.x === cell.x && player.position.y === cell.y)) {
-      if (!preventShinobiCombatEffect(state, target, "Moonlight's moonwave", squareDamage)) dealDamage(state, target, squareDamage, false, attacker.id, 'attack');
+      dealDamage(state, target, squareDamage, false, attacker.id, 'attack');
     }
     // Presentation follows the wave's position, not combat-summary closure.
     for (const event of state.objectPushAnimations.slice(firstEvent)) {
@@ -3223,7 +3226,6 @@ function beginBoomerang(state: GameState, player: PlayerState, cardInstanceId: s
     player.hand.splice(player.hand.indexOf(card), 1);
     for (const opponent of Object.values(state.players)) {
       if (opponent.id === player.id) continue;
-      if (opponent.hand.some((instance) => !instance.revealedToOpponent) && preventShinobiCombatEffect(state, opponent, "Monarch Flush's Hand reveal")) continue;
       opponent.hand.forEach((instance) => { instance.revealedToOpponent = true; });
     }
     state.log.unshift(`${player.name} played Monarch Flush as a Free Action and Removed it from the game.`);
@@ -3894,7 +3896,6 @@ export function absorbFlames(state: GameState, playerId: PlayerId, rangeOverride
   let absorbed: CardInstance;
   if (source.body) {
     const enemy = state.players[source.body.ownerId];
-    if (preventShinobiCombatEffect(state, enemy, 'Absorb Flames')) return false;
     const index = enemy.hand.findIndex(isBurningCard);
     const [card] = enemy.hand.splice(index, 1);
     card.revealedToOpponent = true; delete card.revealedToPlayerIds;
@@ -4150,8 +4151,6 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
     state.log.unshift(`${target.name}'s Shadow Cloak negated ${resolvedAmount} Perk Damage.`);
     return 0;
   }
-  if (target.shinobiTurnProtection && resolvedAmount > 0 && sourceId !== target.id && (sourceKind !== 'attack' || effect || collision)
-    && preventShinobiCombatEffect(state, target, `${resolvedAmount} effect Damage`, resolvedAmount)) return 0;
   if (attribution?.isPerkDamage ?? sourceKind === 'perk') resolvedAmount = absorbManaShieldDamage(state, target, resolvedAmount);
   if (resolvedAmount > 0 && tombCombatHit && state.objects.some((object) => object.id === pending!.defenderTombId && object.kind === 'tomb')) {
     destroyObject(state, pending!.defenderTombId!, sourceId, effect ? 'Attack Card effect Damage' : 'combat Damage');
@@ -4247,12 +4246,11 @@ function combatDefenderProtectedFromNegativeEffects(state: GameState, target: Pl
 function combatProtectionName(state: GameState): 'Blink' | 'Devour' {
   return (state.pendingAttack as BlinkPendingAttack | null)?.blinkMissed ? 'Blink' : 'Devour';
 }
-function preventShinobiCombatEffect(state: GameState, target: PlayerState, effect: string, damage = 0): boolean {
+function preventShinobiStatus(state: GameState, target: PlayerState, effect: string): boolean {
   const combat = state.pendingAttack;
   const protection = combat?.defenderId === target.id ? combat?.shinobiProtection : undefined;
   const ongoing = target.shinobiTurnProtection;
   if ((!ongoing && !protection) || target.hp <= 0) return false;
-  if (damage > 0 && combat) recordCombatDamageBlocked(state, target, damage);
   state.log.unshift(`Not a Shinobi You Looking For prevented ${effect} from affecting ${target.name}.`);
   if (ongoing) rewardShinobiCleanse(state, target, ongoing);
   else if (protection) protection.prevented = true;
@@ -4296,7 +4294,7 @@ export function addForcedStatusCard(state: GameState, target: PlayerState, cardI
     state.log.unshift(`${combatProtectionName(state)} prevented ${cardDefinition({ instanceId: '', cardId }).name} from affecting ${target.name}.`);
     return false;
   }
-  if (negative && sourceId !== target.id && preventShinobiCombatEffect(state, target, definition.name)) return false;
+  if (negative && sourceId !== target.id && preventShinobiStatus(state, target, definition.name)) return false;
   if (redirectCombatStatusEffect(state, target, cardDefinition({ instanceId: '', cardId }).name, sourceId)) return false;
   if (forcedStatusCount(target, cardId) >= 5) {
     const dealt = dealDamage(state, target, 1, false, sourceId, sourceKind);
@@ -4375,7 +4373,6 @@ function dealCombatCardEffectDamage(state: GameState, target: PlayerState, amoun
     state.log.unshift(`Immortality prevented ${adjusted} Damage from the enemy ${sourceKind === 'attack' ? 'Attack' : 'Defend'} Card effect.`);
     adjusted = 0;
   }
-  if (adjusted > 0 && sourceId !== target.id && preventShinobiCombatEffect(state, target, `${adjusted} Card effect Damage`, adjusted)) return 0;
   adjusted = absorbBlessingShieldDamage(state, target, adjusted, sourceId);
   if (adjusted > 0 && pending?.redirect && !pending.redirect.effectDamageRedirected && target.id === pending.defenderId && sourceId === pending.attackerId && sourceKind === 'attack') {
     const object = nextRedirectObject(state, target);
@@ -4569,10 +4566,6 @@ function resolveSoulStrikeAfterDefenseChosen(state: GameState, pending: PendingA
   const selectedDefenseId = command.type === 'defend' ? command.cardInstanceId : null;
   const remainingHand = defender.hand.filter((card) => card.instanceId !== selectedDefenseId);
   if (remainingHand.length === 0) {
-    if (preventShinobiCombatEffect(state, defender, "Soul Strike's additional Damage", 2)) {
-      pending.soulStrikeResult = { outcome: 'prevented' };
-      return;
-    }
     const dealt = dealDamage(state, defender, 2, false, attacker.id, 'attack');
     pending.soulStrikeResult = { outcome: 'damage', damage: dealt };
     state.log.unshift(`Soul Strike dealt ${dealt} additional Damage because ${defender.name} had no Cards left in Hand after choosing whether to Block.`);
@@ -4585,10 +4578,6 @@ function resolveSoulStrikeAfterDefenseChosen(state: GameState, pending: PendingA
   if (candidates.length === 0) {
     pending.soulStrikeResult = { outcome: 'no-eligible' };
     state.log.unshift(`Soul Strike found no Perk, Attack, or Block Card in ${defender.name}'s remaining Hand.`);
-    return;
-  }
-  if (preventShinobiCombatEffect(state, defender, "Soul Strike's forced Card effect")) {
-    pending.soulStrikeResult = { outcome: 'prevented' };
     return;
   }
   const revealed = candidates[Math.floor(rulesRandom() * candidates.length)];
@@ -5477,7 +5466,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
         if (player.spiritSiphonedEnemyIds.includes(enemy.id)) continue;
         if (enemy.wrecknaInsideTombId && state.objects.some((object) => object.id === enemy.wrecknaInsideTombId && object.kind === 'tomb')) continue;
         player.spiritSiphonedEnemyIds.push(enemy.id);
-        if (preventShinobiCombatEffect(state, enemy, "Spirit Form's MOV siphon")) continue;
+        if (preventShinobiStatus(state, enemy, "Spirit Form's MOV siphon")) continue;
         const previousMoveRange = movementRangeForAdjustment(enemy);
         enemy.spiritSiphonedMovement += 1;
         adjustUnspentMovementForRangeChange(enemy, previousMoveRange);
@@ -5921,7 +5910,6 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
   if (perk.id === 'monarch-flush-perk') {
     for (const opponent of Object.values(state.players)) {
       if (opponent.id === player.id) continue;
-      if (opponent.hand.some((instance) => !instance.revealedToOpponent) && preventShinobiCombatEffect(state, opponent, "Monarch Flush's Hand reveal")) continue;
       opponent.hand.forEach((instance) => { instance.revealedToOpponent = true; });
     }
     state.log.unshift(`${player.name} used Monarch's Flush as a Perk and Removed it from the game.`);
@@ -6189,7 +6177,7 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
     return;
   }
   if (perk.id === 'arcane-missle') {
-    state.arcaneMissle = { casterId: player.id, level, damage: player.manaMode === 'consume' ? 3 : 1, undo: null };
+    state.arcaneMissle = { casterId: player.id, level, damage: 1 + Number(player.manaMode === 'consume'), undo: null };
     state.phase = 'choosing-arcane-missle-target';
     state.log.unshift(`Arcane Missile level ${level}: select an enemy target.`);
     return;
@@ -6779,8 +6767,7 @@ function combatOptionalCardWouldHelp(state: GameState, playerId: PlayerId, cardI
   const valueModifier = ['blessing-light', 'banner', 'helmet', 'vicious-mockery', 'vicious-mockery-1'].includes(cardId);
   if (valueModifier && combatDamageNegated(state, command)) return false;
   const defender = state.players[pending.defenderId];
-  const shinobiProtected = pending.shinobiProtection || defender.shinobiTurnProtection;
-  if (cardId === 'blessing-light' && (shinobiProtected || combatDefenderProtectedFromNegativeEffects(state, defender))) return false;
+  if (cardId === 'blessing-light' && combatDefenderProtectedFromNegativeEffects(state, defender)) return false;
   preview.phase = 'defending';
   preview.combatReveal = null;
   pending.combatStackResolved = true;
@@ -6802,7 +6789,7 @@ function combatOptionalCardWouldHelp(state: GameState, playerId: PlayerId, cardI
       if (card.cardId === 'vicious-mockery' || card.cardId === 'vicious-mockery-1') return cardDefinition(card).value;
       if (card.cardId === 'blessing-might' && !attacker.spiritForm && !pending.attackerWasInSpiritForm) return 2;
       if (card.cardId === 'blessing-light' && command.type === 'defend' && !attacker.spiritForm && !pending.attackerWasInSpiritForm
-        && !shinobiProtected && !combatDefenderProtectedFromNegativeEffects(preview, preview.players[pending.defenderId])) return 1;
+        && !combatDefenderProtectedFromNegativeEffects(preview, preview.players[pending.defenderId])) return 1;
       return 0;
     });
     if (attacker.character === 'wreckna' && attacker.movementRemaining > 0 && activeWrecknaPhylactery(preview, attacker.id, 'might')) attackBonuses.push(1);
@@ -7216,16 +7203,12 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
   }
   if (cleanseCanDispel(state, pending, defenseCardId)) {
     const blessings = defender.hand.filter(isBlessingCard);
-    if (pending.shinobiProtection || defender.shinobiTurnProtection) {
-      if (blessings.length > 0 || dispelActiveBuffs(structuredClone(defender))) preventShinobiCombatEffect(state, defender, "Cleanse's dispel");
-    } else {
-      const buffsRemoved = dispelActiveBuffs(defender);
-      for (const card of blessings) removeCard(defender, card.instanceId);
-      if (pending.manaShieldCreated) delete pending.manaShieldCreated;
-      if (buffsRemoved || blessings.length) {
-        markCounterflameNegative(state, defender.id);
-        state.log.unshift(`Cleanse dispelled positive effects on ${defender.name} before combat.`);
-      }
+    const buffsRemoved = dispelActiveBuffs(defender);
+    for (const card of blessings) removeCard(defender, card.instanceId);
+    if (pending.manaShieldCreated) delete pending.manaShieldCreated;
+    if (buffsRemoved || blessings.length) {
+      markCounterflameNegative(state, defender.id);
+      state.log.unshift(`Cleanse dispelled positive effects on ${defender.name} before combat.`);
     }
   }
   if (pending.cardId === 'bone-chill') {
@@ -7292,8 +7275,7 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
     const lockedDefenseId = command.type === 'defend' ? command.cardInstanceId : null;
     const available = defender.hand.filter((card) => card.instanceId !== lockedDefenseId && cardDefinition(card).kind === 'defend' && !cardDefinition(card).cannotBeDiscarded);
     pending.attackPreCombatResolved = true;
-    if (!combatDefenderProtectedFromNegativeEffects(state, defender) && available.length > 0
-      && !preventShinobiCombatEffect(state, defender, "Drain Strength's forced discard")) {
+    if (!combatDefenderProtectedFromNegativeEffects(state, defender) && available.length > 0) {
       state.forceDisarm = { targetId: defender.id, cardKind: 'defend', source: 'drain-strength' } as unknown as typeof state.forceDisarm;
       state.phase = 'choosing-force-disarm-discard';
       state.log.unshift('Drain Strength: discard another Defend Card from Hand; the played Defend Card is already committed.');
@@ -7303,7 +7285,7 @@ function resolveOrderedPreCombat(state: GameState, command: Extract<GameCommand,
       pending.attackValue -= 2;
       (pending.attackModifiers ??= []).push({ value: -2, source: 'Drain Strength pre-combat: no remaining Defend Card' });
       if (!combatDefenderProtectedFromNegativeEffects(state, defender)
-        && !preventShinobiCombatEffect(state, defender, "Drain Strength's MOV theft")) {
+        && !preventShinobiStatus(state, defender, "Drain Strength's MOV theft")) {
         const previousRange = movementRangeForAdjustment(defender);
         defender.hexMovementPenalty = (defender.hexMovementPenalty ?? 0) + 2;
         defender.hexMovementStolenBy ??= {};
@@ -7634,7 +7616,7 @@ function resolveLightbringerSwapDecision(state: GameState, playerId: PlayerId, s
   const defender = state.players[pending.defenderId];
   const swapPreventedByDefense = swap && combatDefenderProtectedFromNegativeEffects(state, defender);
   if (swapPreventedByDefense) state.log.unshift(`${combatProtectionName(state)} prevented Lightbringer from moving ${defender.name}.`);
-  if (swap && !swapPreventedByDefense && !preventShinobiCombatEffect(state, defender, "Lightbringer's position swap")) {
+  if (swap && !swapPreventedByDefense) {
     const attackerReplica = attackingSpectreReplica(state, pending);
     const defenderReplica = pending.defenderTombId ? state.objects.find((object) => object.id === pending.defenderTombId) : attackedSpectreReplica(state, pending);
     if (pending.attackerBody === 'replica' && !attackerReplica) return fail(state, 'The attacking replica no longer exists.');
@@ -7716,8 +7698,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       pending.counterflameBefore = structuredClone(defender);
       pending.counterflameDefenseInstanceId = selectedDefense.instanceId;
     }
-    if (pending.cardId === 'mockingjay' && (attackEffectsBlockedBy(selectedDefense.cardId)
-      || (!pending.mockingjayResolved && preventShinobiCombatEffect(state, defender, "Mockingjay's Defend Card discard")))) pending.mockingjayResolved = true;
+    if (pending.cardId === 'mockingjay' && attackEffectsBlockedBy(selectedDefense.cardId)) pending.mockingjayResolved = true;
     if (pending.cardId === 'mockingjay' && !pending.mockingjayResolved && !attackEffectsBlockedBy(selectedDefense.cardId)) {
       pending.mockingjayDefenseCommand = command;
       state.phase = 'choosing-mockingjay-defense';
@@ -7813,9 +7794,10 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     }
     if (selectedDefense.cardId === 'blessed-swiftness' && !pending.blessedSwiftnessResolved) {
       const attacker = state.players[pending.attackerId];
-      const annulledMovement = attacker.movementRemaining;
-      if (!attacker.windwalkerUnrestrictedMovement) {
-        spendAppleMovement(attacker, attacker.movementRemaining);
+      const protectedFromAnnulment = !attacker.windwalkerUnrestrictedMovement && preventShinobiStatus(state, attacker, "Blessed Swiftness's MOV annulment");
+      const annulledMovement = attacker.windwalkerUnrestrictedMovement || protectedFromAnnulment ? 0 : attacker.movementRemaining;
+      if (!attacker.windwalkerUnrestrictedMovement && !protectedFromAnnulment) {
+        spendAppleMovement(attacker, annulledMovement);
         attacker.movementRemaining = 0;
         attacker.movementAnnulledByBlessedSwiftness = true;
       }
@@ -7823,22 +7805,30 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
         id: `${state.turn}-swiftness-${state.objectPushAnimations.length}-${state.log.length}`,
         objectId: '', from: { ...(pending.attackerPosition ?? attacker.position) }, to: { ...attacker.position },
         dx: 0, dy: 0, collided: false,
-        swiftness: { spirit: defender.spiritForm, targetId: attacker.id, annulledMovement: attacker.windwalkerUnrestrictedMovement ? 0 : annulledMovement },
+        swiftness: { spirit: defender.spiritForm, targetId: attacker.id, annulledMovement },
       });
       queueBlessingCard(defender, 'blessing-swiftness');
       pending.blessedSwiftnessResolved = true;
-      state.log.unshift(attacker.windwalkerUnrestrictedMovement ? `Windwalker Stance ignored Blessed Swiftness's MOV annulment; Blessing: Swiftness was still queued for ${defender.name}.` : `Blessed Swiftness annulled ${annulledMovement} unspent MOV from ${attacker.name} and queued Blessing: Swiftness for the beginning of ${defender.name}'s next eligible turn.`);
+      if (attacker.windwalkerUnrestrictedMovement) {
+        state.log.unshift(`Windwalker Stance ignored Blessed Swiftness's MOV annulment; Blessing: Swiftness was still queued for ${defender.name}.`);
+      } else if (protectedFromAnnulment) {
+        state.log.unshift(`Blessed Swiftness queued Blessing: Swiftness for the beginning of ${defender.name}'s next eligible turn.`);
+      } else {
+        state.log.unshift(`Blessed Swiftness annulled ${annulledMovement} unspent MOV from ${attacker.name} and queued Blessing: Swiftness for the beginning of ${defender.name}'s next eligible turn.`);
+      }
     }
     if (selectedDefense.cardId === 'brain-freeze' && !(pending as OrderedPreCombatAttack).defensePreCombatResolved && !blessedMightCancelsDefenseCard(pending, selectedDefense.cardId)) {
       const attacker = state.players[pending.attackerId];
-      attacker.brainFreezeCombatBlocked = true;
-      state.log.unshift(`Brain Freeze prevents ${attacker.name} from using Combat Cards and Combat Effects until the end of this turn.`);
+      if (!attacker.brainFreezeCombatBlocked && !preventShinobiStatus(state, attacker, 'Brain Freeze')) {
+        attacker.brainFreezeCombatBlocked = true;
+        state.log.unshift(`Brain Freeze prevents ${attacker.name} from using Combat Cards and Combat Effects until the end of this turn.`);
+      }
     }
   }
   if (!pending.blessingFaithApplied) {
     const decided = pending.blessingFaithDecidedPlayerIds ?? [];
     const defenseId = command.type === 'defend' ? defender.hand.find((card) => card.instanceId === command.cardInstanceId)!.cardId : null;
-    const defenderFaithDispelled = !pending.shinobiProtection && !defender.shinobiTurnProtection && cleanseCanDispel(state, pending, defenseId);
+    const defenderFaithDispelled = cleanseCanDispel(state, pending, defenseId);
     const faithPlayer = [state.players[pending.attackerId], defender].find((candidate) => !decided.includes(candidate.id)
       && !(candidate.id === pending.attackerId && (candidate.brainFreezeCombatBlocked || pending.mockingjayDefenseDiscarded))
       && !(candidate.id === defender.id && defenderFaithDispelled)
@@ -8138,7 +8128,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const body = pending.defenderBody === 'replica'
       ? characterBody(state, 'replica', pending.defenderReplicaId ?? '')
       : characterBody(state, 'player', pending.defenderId);
-    if (body && defender.hp > 0 && !preventShinobiCombatEffect(state, defender, 'Spellsinger Stance’s push')) resolveSmartPush(state, body, pending.attackerId);
+    if (body && defender.hp > 0) resolveSmartPush(state, body, pending.attackerId);
   }
   if (defenseCardId === 'resurrection' && !defensePostCombatEffectsCancelled) {
     const drawn = drawCards(defender, 1);
@@ -8351,7 +8341,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       state.objectPushAnimations.push({ id: `${state.turn}-displace-${targetObject.id}-${++instanceSequence}`, objectId: targetObject.id, from, to: destination, dx, dy, collided: false, path: [destination] });
       applyElevationDropDamage(state, { kind: 'object', id: targetObject.id, position: from }, from, destination, pending.attackerId, 'attack');
       state.log.unshift(`Displace pushed the replica 1 Square away from the attacking body.`);
-    } else if (!preventShinobiCombatEffect(state, defender, "Displace's push")) {
+    } else {
       const from = { ...defender.position };
       recordQuestMovement(state, defender.id, 1, false, destination);
       moveCharacterTo(state, defender, destination);
@@ -8452,14 +8442,11 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const isChipStatus = (card: CardInstance) => card.cardId === 'exhaust' || card.cardId === 'headache';
     const handStatuses = defender.hand.filter(isChipStatus);
     const discardStatuses = defender.discard.filter(isChipStatus);
-    if (!(handStatuses.length || discardStatuses.length || defender.deck.length > 1)
-      || !preventShinobiCombatEffect(state, defender, "Chip-cast's shuffle")) {
-      defender.hand = defender.hand.filter((card) => !isChipStatus(card));
-      defender.discard = defender.discard.filter((card) => !isChipStatus(card));
-      const shuffledStatuses = [...handStatuses, ...discardStatuses].map((card) => ({ ...card, revealedToOpponent: false }));
-      defender.deck = shuffle([...defender.deck, ...shuffledStatuses]); defender.knownTopCardId = null;
-      state.log.unshift(`Chip-cast added ${added} Headache Card${added === 1 ? '' : 's'} and shuffled ${shuffledStatuses.length} Exhaust and Headache Card${shuffledStatuses.length === 1 ? '' : 's'} into ${defender.name}'s Deck.`);
-    }
+    defender.hand = defender.hand.filter((card) => !isChipStatus(card));
+    defender.discard = defender.discard.filter((card) => !isChipStatus(card));
+    const shuffledStatuses = [...handStatuses, ...discardStatuses].map((card) => ({ ...card, revealedToOpponent: false }));
+    defender.deck = shuffle([...defender.deck, ...shuffledStatuses]); defender.knownTopCardId = null;
+    state.log.unshift(`Chip-cast added ${added} Headache Card${added === 1 ? '' : 's'} and shuffled ${shuffledStatuses.length} Exhaust and Headache Card${shuffledStatuses.length === 1 ? '' : 's'} into ${defender.name}'s Deck.`);
   }
   if (!attackPostCombatEffectsCancelled && pending.cardId === 'shield-bash' && !pending.shieldEquippedAtStart) {
     const orkk = state.players[pending.attackerId];
@@ -8500,12 +8487,11 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const dx = Math.sign(target.position.x - attackingBodyPosition.x);
     const dy = Math.sign(target.position.y - attackingBodyPosition.y);
     const pushAnimationStart = state.objectPushAnimations.length;
-    const pushPrevented = pushDistance > 0 && target.kind === 'player' && preventShinobiCombatEffect(state, defender, "Knee Blast's push");
-    const collided = pushDistance > 0 && !pushPrevented && pushEntity(state, target, dx, dy, pushDistance, 1, attacker.id, false, 'attack');
+    const collided = pushDistance > 0 && pushEntity(state, target, dx, dy, pushDistance, 1, attacker.id, false, 'attack');
     if (target.kind === 'player' && state.players[target.id as PlayerId].visualMovement) {
       state.players[target.id as PlayerId].visualMovement!.sourceCardId = 'knee-blast';
     }
-    if (!pushPrevented) state.log.unshift(`Knee Blast pushed ${targetReplica ? `${defender.name}'s attacked replica` : defender.name} ${pushDistance} Square${pushDistance === 1 ? '' : 's'} away from ${attacker.name}${collided ? ' until a collision' : ''}.`);
+    state.log.unshift(`Knee Blast pushed ${targetReplica ? `${defender.name}'s attacked replica` : defender.name} ${pushDistance} Square${pushDistance === 1 ? '' : 's'} away from ${attacker.name}${collided ? ' until a collision' : ''}.`);
     if (collided) {
       const damageDealt = dealCombatCardEffectDamage(state, defender, 1, attacker.id, 'attack', true);
       if (damageDealt > 0) state.log.unshift(`Knee Blast's collision dealt ${damageDealt} Damage to ${defender.name}.`);
@@ -8679,15 +8665,11 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     state.phase = 'active';
     const attackCards = defender.hand.filter((card) => cardDefinition(card).kind === 'attack');
     if (attackCards.length > 0) {
-      if (!preventShinobiCombatEffect(state, defender, "Force Disarm's forced discard")) {
-        state.phase = 'choosing-force-disarm-discard';
-        state.forceDisarm = { targetId: defender.id, cardKind: 'attack', source: 'force-disarm' };
-        state.log.unshift(`${defender.name} must discard 1 Attack card due to Force Disarm.`);
-      }
+      state.phase = 'choosing-force-disarm-discard';
+      state.forceDisarm = { targetId: defender.id, cardKind: 'attack', source: 'force-disarm' };
+      state.log.unshift(`${defender.name} must discard 1 Attack card due to Force Disarm.`);
     } else {
-      if (!defender.hand.some((card) => !card.revealedToOpponent) || !preventShinobiCombatEffect(state, defender, "Force Disarm's Hand reveal")) {
-        defender.hand.forEach((card) => { card.revealedToOpponent = true; });
-      }
+      defender.hand.forEach((card) => { card.revealedToOpponent = true; });
       if (!blessingShieldBlocksCombatStatus(state, defender, 'exhaust') && addForcedStatusCard(state, defender, 'exhaust', 'hand', pending.attackerId, 'attack', true)) {
         state.log.unshift(`${defender.name} had no Attack Card; Force Disarm added an Exhaust Card to their Hand.`);
       }
@@ -8696,7 +8678,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   else if (!attackPostCombatEffectsCancelled && !attackCardDebuffsPrevented && pending.cardId === 'teef-strike') {
     const defendCards = defender.hand.filter((card) => cardDefinition(card).kind === 'defend');
     state.phase = 'active';
-    if (defendCards.length > 0 && !preventShinobiCombatEffect(state, defender, "Teef Strike's forced discard")) {
+    if (defendCards.length > 0) {
       state.phase = 'choosing-force-disarm-discard';
       state.forceDisarm = { targetId: defender.id, cardKind: 'defend', source: 'teef-strike' };
       state.log.unshift(`${defender.name} must discard 1 Defend Card due to Teef Strike.`);
@@ -8720,7 +8702,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   }
   if (!attackPostCombatEffectsCancelled && !blinkMissed && pending.cardId === 'mana-blast' && defender.hp > 0 && state.phase !== 'finished') {
     const discardable = defender.hand.filter((card) => !cardDefinition(card).cannotBeDiscarded);
-    if (discardable.length > 0 && !preventShinobiCombatEffect(state, defender, "Mana Blast's forced choice")) {
+    if (discardable.length > 0) {
       state.phase = 'mana-blast-offer';
       postCombatChoicePending = true;
       state.log.unshift(`${defender.name} may discard 1 Card to prevent ${attacker.name} from gaining Mana from Mana Blast.`);
@@ -8731,7 +8713,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   if (!attackPostCombatEffectsCancelled && !attackCardDebuffsPrevented && pending.cardId === 'grimoire-cleanse' && defender.hp > 0 && state.phase !== 'finished') {
     const eligibleCount = defender.hand.filter((card) => !cardDefinition(card).cannotBeDiscarded).length;
     const removals = Math.min(2, combatDamageDealt, eligibleCount);
-    if (removals > 0 && !preventShinobiCombatEffect(state, defender, "Grimoire Cleanse's forced removal")) {
+    if (removals > 0) {
       pending.grimoireDiscardsRemaining = removals;
       state.phase = 'choosing-grimoire-discard';
       postCombatChoicePending = true;
@@ -8758,11 +8740,9 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     if (defender.hp <= 0) {
       state.log.unshift(`Enfeeble's remaining effects were skipped because ${defender.name} was defeated.`);
     } else if (attackCards.length > 0) {
-      if (!preventShinobiCombatEffect(state, defender, "Enfeeble's forced discard")) {
-        const discarded = attackCards[Math.floor(combatRandom() * attackCards.length)];
-        discardFromHand(defender, discarded.instanceId);
-        state.log.unshift(`Enfeeble forced ${defender.name} to randomly discard ${cardDefinition(discarded).name}.`);
-      }
+      const discarded = attackCards[Math.floor(combatRandom() * attackCards.length)];
+      discardFromHand(defender, discarded.instanceId);
+      state.log.unshift(`Enfeeble forced ${defender.name} to randomly discard ${cardDefinition(discarded).name}.`);
     } else {
       if (!blessingShieldBlocksCombatStatus(state, defender, 'grave-chill')
         && addForcedStatusCard(state, defender, 'grave-chill', 'hand', attacker.id, 'attack', true)) {
@@ -8777,8 +8757,8 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   if (!attackPostCombatEffectsCancelled && pending.cardId === 'shadow-barter' && state.phase !== 'finished') {
     const drawn = drawCards(attacker, 1);
     const discardable = defender.hand.filter((card) => !cardDefinition(card).cannotBeDiscarded);
-    if (attackCardDebuffsPrevented || (discardable.length > 0 && preventShinobiCombatEffect(state, defender, "Shadow Barter's forced discard"))) {
-      const protection = pending.shinobiProtection || defender.shinobiTurnProtection ? 'Not a Shinobi You Looking For' : pending.defenderTombId ? 'the Tomb' : blinkMissed ? 'Blink' : 'Devour';
+    if (attackCardDebuffsPrevented) {
+      const protection = pending.defenderTombId ? 'the Tomb' : blinkMissed ? 'Blink' : 'Devour';
       state.log.unshift(`Shadow Barter: ${attacker.name} drew ${drawn} Card; ${protection} prevented ${defender.name}'s forced discard.`);
       if (beginShadowBarterTombChoice(state, attacker.id)) postCombatChoicePending = true;
     } else if (discardable.length > 0) {
@@ -8824,9 +8804,9 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   if (defenseCardId === 'thorns' && !defensePostCombatEffectsCancelled && !defenderSpiritFormAtCombatStart && defender.spiritForm && state.phase !== 'finished') {
     if (attacker.windwalkerUnrestrictedMovement) {
       state.log.unshift(`Windwalker Stance ignored Thorns's MOV annulment after ${defender.name} entered Spirit Form.`);
-    } else {
+    } else if (!preventShinobiStatus(state, attacker, "Thorns's MOV annulment")) {
       const annulledMovement = attacker.movementRemaining;
-      spendAppleMovement(attacker, attacker.movementRemaining);
+      spendAppleMovement(attacker, annulledMovement);
       attacker.movementRemaining = 0;
       if (attacker.character === 'john-christ') attacker.johnCumulativeMovementRemaining = 0;
       attacker.movementAnnulledByBlessedSwiftness = true;
@@ -8889,13 +8869,13 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
   if (defenseCardId === 'counterflame' && !defensePostCombatEffectsCancelled && pending.counterflameBefore) {
     state.pendingCounterflame = { combat: structuredClone(pending), lost: !blinkMissed && pending.attackValue > defenseValue };
   }
-  if (pending.lensBurning && !preventShinobiCombatEffect(state, defender, 'Lens Burning')) state.pendingLensBurning = { casterId: attacker.id, targetId: defender.id };
+  if (pending.lensBurning && !preventShinobiStatus(state, defender, 'Lens Burning')) state.pendingLensBurning = { casterId: attacker.id, targetId: defender.id };
   if (pending.shinobiProtection && defender.hp > 0) {
     const removed = removeShinobiDebuffs(state, defender);
-    if (removed > 0) state.log.unshift(`Not a Shinobi You Looking For removed ${removed} negative effect${removed === 1 ? '' : 's'} from ${defender.name} after combat.`);
+    if (removed > 0) state.log.unshift(`Not a Shinobi You Looking For removed ${removed} negative status${removed === 1 ? '' : 'es'} from ${defender.name} after combat.`);
     if (removed > 0 || pending.shinobiProtection.prevented) rewardShinobiCleanse(state, defender, pending.shinobiProtection);
     defender.shinobiTurnProtection ??= { rewarded: Boolean(pending.shinobiProtection.rewarded) };
-    state.log.unshift(`${defender.name} is protected from effects until the next turn starts.`);
+    state.log.unshift(`${defender.name} is protected from negative statuses until the next turn starts.`);
   }
   if (carianReturnDefenseInstanceId && returnDiscardedCardToHand(defender, carianReturnDefenseInstanceId)) state.log.unshift(`Carian Stance returned ${cardDefinition({ instanceId: '', cardId: defenseCardId! }).name} to ${defender.name}'s Hand after combat.`);
   if (!postCombatChoicePending) state.pendingAttack = null;
@@ -9347,7 +9327,7 @@ function resolveDecayTarget(state: GameState, playerId: PlayerId, targetId: stri
   if (target.wrecknaInsideTombId && state.objects.some((object) => object.id === target.wrecknaInsideTombId && object.kind === 'tomb')) return fail(state, 'Curse cannot affect Wreckna inside a Tomb.');
   if (target.spectreShadowCloakActive) return fail(state, 'Shadow Cloak makes that character ineligible as a Perk target.');
   if (!wrecknaPerkTargetInRange(state, caster, body.position)) return fail(state, `Curse requires an enemy within Range ${effectiveAttackRange(state, caster)} and line of sight.`);
-  if (preventShinobiCombatEffect(state, target, 'Curse')) {
+  if (preventShinobiStatus(state, target, 'Curse')) {
     extended.decay = null;
     state.phase = 'active';
     return ok(state);
@@ -9599,7 +9579,7 @@ function advanceMindTricksDiscards(state: GameState, mind: NonNullable<GameState
     const enemy = state.players[enemyId];
     if (enemy.hp <= 0) continue;
     const count = Math.min(mind.discarded, enemy.hand.filter((card) => !cardDefinition(card).cannotBeDiscarded).length);
-    if (count === 0 || preventShinobiCombatEffect(state, enemy, "Mind Tricks' forced discard")) continue;
+    if (count === 0) continue;
     mind.enemyId = enemyId;
     mind.remainingEnemyIds = enemyIds.slice(index + 1);
     mind.enemyDiscardsRemaining = count;
@@ -9809,7 +9789,10 @@ function resolveSacrificeTombSquare(state: GameState, playerId: PlayerId, to: Ce
 
 export function arcaneMisslePath(state: GameState, caster: PlayerState, target: PlayerState, level: number): Cell[] | null {
   if (level >= 3) return [{ ...caster.position }, { ...target.position }];
-  if (level === 1) return distance(caster.position, target.position) <= 3 && hasLineOfSight(state, caster.position, target.position) ? [{ ...caster.position }, { ...target.position }] : null;
+  if (level === 1) {
+    return distance(caster.position, target.position) <= effectiveAttackRange(state, caster) && hasLineOfSight(state, caster.position, target.position)
+      ? [{ ...caster.position }, { ...target.position }] : null;
+  }
   const range = 4;
   const key = (cell: Cell) => `${cell.x},${cell.y}`;
   const blocked = new Set(state.objects.map((object) => key(object.position)));
@@ -9878,13 +9861,13 @@ function resolveArcaneMissleTarget(state: GameState, playerId: PlayerId, targetI
     return ok(state);
   }
   const path = arcaneMisslePath(state, caster, positionalTarget, missile.level);
-  if (!path) return fail(state, missile.level === 1 ? 'Target must be within Range 3 and direct line of sight.' : 'Target cannot be reached within Arcane Missile range.');
+  if (!path) return fail(state, missile.level === 1 ? `Target must be within Range ${effectiveAttackRange(state, caster)} and direct line of sight.` : 'Target cannot be reached within Arcane Missile range.');
   const dealt = damageCharacterBody(state, body, missile.damage, false, playerId, 'perk');
   state.spellProjectiles.push({ id: `${state.turn}-arcane-${++instanceSequence}`, casterId: playerId, targetId: body.id, from: { ...caster.position }, to: { ...body.position }, path, count: missile.level, damage: dealt });
   state.arcaneMissle = null;
   state.phase = 'active';
   gainManaFromResolvedSpell(state, caster);
-  state.log.unshift(`${caster.name} cast Arcane Missile level ${missile.level} at ${body.name} for ${dealt} Damage${missile.damage === 3 ? ' with Consume' : ''}.`);
+  state.log.unshift(`${caster.name} cast Arcane Missile level ${missile.level} at ${body.name} for ${dealt} Damage${missile.damage > 1 ? ' with Consume' : ''}.`);
   return ok(state);
 }
 
@@ -9997,11 +9980,6 @@ function selectForcePullTarget(state: GameState, playerId: PlayerId, targetKind:
   const path = shortestPullPath(state, target, caster.position);
   const pulledObject = target.kind === 'object' ? state.objects.find((object) => object.id === target.id) : null;
   let steps = Math.min(pulledObject?.heavy ? 1 : pull.distance, path.length);
-  if (steps > 0 && target.kind === 'player' && preventShinobiCombatEffect(state, state.players[target.id as PlayerId], 'Force Pull')) {
-    state.forcePull = null;
-    state.phase = 'active';
-    return ok(state);
-  }
   if (target.kind === 'player') {
     const moved = state.players[target.id as PlayerId];
     const origin = { ...moved.position };
@@ -10263,7 +10241,6 @@ function pullEnemiesAlongShieldRecall(state: GameState, shield: BoardObject, ork
       state.log.unshift(`${sourceName} could not pull ${enemy.name} closer because the next Square toward ${orkk.name} was blocked.`);
       continue;
     }
-    if (current.kind === 'player' && preventShinobiCombatEffect(state, state.players[current.id as PlayerId], `${sourceName}'s pull`)) continue;
     const from = { ...current.position };
     if (current.kind === 'player') {
       const moved = state.players[current.id as PlayerId];
@@ -10713,8 +10690,6 @@ function entityAt(state: GameState, cell: Cell, excluding: PushEntity): PushEnti
   return object ? { kind: 'object', id: object.id, position: object.position } : null;
 }
 function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number, movement: number, level: number, casterId: PlayerId, dealCollisionDamage = true, sourceKind: 'attack' | 'perk' | 'other' = 'other', dealElevationDamage = true, collisionDamageBonus = 0, destroyObjectOnPlayerCollision = false, transferRemainingMovement = true, lensDisplacesOnCollision = false, objectMomentumOnly = false): boolean {
-  if (movement > 0 && entity.kind === 'player' && entity.id !== casterId
-    && preventShinobiCombatEffect(state, state.players[entity.id as PlayerId], 'forced movement')) return false;
   const pushedObject = entity.kind === 'object' ? state.objects.find((candidate) => candidate.id === entity.id) : null;
   if (pushedObject && isFixedWallObject(pushedObject)) return true;
   const start = { ...entity.position };
@@ -10907,7 +10882,6 @@ function resolveSpectreReplicaSquare(state: GameState, playerId: PlayerId, to: C
       }
       if (enemy.kind === 'player') {
         const moved = state.players[enemy.ownerId];
-        if (preventShinobiCombatEffect(state, moved, "Replicate's pull")) continue;
         recordQuestMovement(state, moved.id, 1, false, destination);
         moveCharacterTo(state, moved, destination);
         moved.visualMovement = { from, path: [{ ...destination }], kind: 'replicate-pull', source: { ...replica.position }, tetherSource: { ...replica.position }, sourceObjectId: replica.id, sourcePlayerId: playerId, delayMs: 500, durationMs: 1000 };
@@ -11006,11 +10980,9 @@ function resolveSpectreHaunt(state: GameState, player: PlayerState, level: numbe
       const blocks = enemy.hand.filter((card) => cardDefinition(card).kind === 'defend');
       const revealed = blocks.length > 0 ? blocks[Math.floor(rulesRandom() * blocks.length)] : null;
       if (revealed) {
-        if (!preventShinobiCombatEffect(state, enemy, "Haunt's forced Block")) {
-          revealed.revealedToPlayerIds = [...new Set([...(revealed.revealedToPlayerIds ?? []), player.id])];
-          revealed.soulStrikeForcedUse = 'defend';
-          state.log.unshift(`Haunt privately revealed and marked ${cardDefinition(revealed).name} in ${enemy.name}'s Hand; that Block Card must be used first.`);
-        }
+        revealed.revealedToPlayerIds = [...new Set([...(revealed.revealedToPlayerIds ?? []), player.id])];
+        revealed.soulStrikeForcedUse = 'defend';
+        state.log.unshift(`Haunt privately revealed and marked ${cardDefinition(revealed).name} in ${enemy.name}'s Hand; that Block Card must be used first.`);
       } else state.log.unshift(`Haunt found no Block Card in ${enemy.name}'s Hand.`);
     }
   }
@@ -11112,7 +11084,7 @@ function resolveSpectreShadowDirection(state: GameState, playerId: PlayerId, to:
   const enemies = enemyBodies(state, playerId).filter((enemy) => !state.players[enemy.ownerId].spectreShadowCloakActive && trail.some((cell) => cell.x === enemy.position.x && cell.y === enemy.position.y));
   for (const enemy of enemies) {
     const owner = state.players[enemy.ownerId];
-    if (pending.level >= 3) {
+    if (pending.level >= 3 && !preventShinobiStatus(state, owner, "Shadow Dagger's DEF penalty")) {
       owner.spectreShadowDefensePenalty = (owner.spectreShadowDefensePenalty ?? 0) + 1;
       showStatEffect(state, owner, -1, 'DEF');
     }
@@ -11215,7 +11187,6 @@ function applyElevationDropDamage(state: GameState, entity: PushEntity, from: Ce
   if (elevation(from) <= elevation(to)) return;
   if (entity.kind === 'player') {
     const playerId = entity.id as PlayerId;
-    if (state.players[playerId].shinobiTurnProtection && preventShinobiCombatEffect(state, state.players[playerId], 'fall Damage', 1)) return;
     const dealt = dealDamage(state, state.players[playerId], 1, false, sourceId, sourceKind);
     if (dealt === 1) enqueueCharacterCallout(state, playerId, 'Fall');
   } else {
@@ -11712,6 +11683,7 @@ function endTurn(state: GameState): GameState {
     state.log.unshift(`Curse expired and restored ${current.name}'s Trait at the end of their turn.`);
   }
   current.movedThisTurn = false;
+  delete current.movedWithLightsaber;
   return finalizeTurn(state);
 }
 
@@ -11906,7 +11878,6 @@ function queueWeaverChoice(state: GameState): boolean {
   if (!target) return false;
   target.weaverRemovedAtLastChoice = target.removedDeck?.length ?? 0;
   state.weaverChoiceLastRound = state.turn;
-  if (preventShinobiCombatEffect(state, target, 'Weaver of Stories')) return false;
   state.weaverChoice = { targetId: target.id, kazkaId: kazka.id };
   state.phase = 'choosing-weaver-story';
   state.log.unshift(`Weaver of Stories: ${target.name} must choose how to pay for ${target.removedDeck?.length ?? 0} Removed negative Status Cards.`);
@@ -12290,7 +12261,9 @@ export function revealCardToOpponent(state: GameState, ownerId: PlayerId, instan
 }
 export function markCharacterMoved(player: PlayerState, cause: 'voluntary' | 'own-card' | 'enemy-ability') {
   player.visualMovementCause = cause;
-  if (cause !== 'own-card') player.movedThisTurn = true;
+  if (cause === 'own-card') return;
+  player.movedThisTurn = true;
+  if (player.character === 'shinobi' && lightsaberStackCount(player) > 0) player.movedWithLightsaber = true;
 }
 export function effectiveMoveRange(player: PlayerState): number {
   if (player.character === 'john-christ' && player.spiritForm && !player.traitBlocked) return 1;
@@ -12378,6 +12351,11 @@ export function lightsaberStackCount(player: PlayerState): number {
   return Math.min(MAX_LIGHTSABER_STACKS, Math.max(Number(player.lightsaberBuff), stacks));
 }
 
+export function lightsaberMovementPending(player: PlayerState): boolean {
+  // Saved matches without the new flag cannot recover the order of past moves and grants.
+  return player.movedWithLightsaber ?? (player.movedThisTurn && lightsaberStackCount(player) > 0);
+}
+
 function migrateLegacyLightsaber(state: GameState) {
   for (const player of Object.values(state.players)) {
     if (player.lightsaberMovementProtection === undefined) continue;
@@ -12391,6 +12369,9 @@ function gainLightsaberStack(state: GameState, player: PlayerState, source: stri
   if (player.character !== 'shinobi') return;
   const previous = lightsaberStackCount(player);
   const previousMoveRange = effectiveMoveRange(player);
+  // Movement before the first stack cannot spend it. A second stack can
+  // still cover movement that happened while the first stack was held.
+  if (previous === 0) player.movedWithLightsaber = false;
   player.lightsaberStacks = Math.min(previous + 1, MAX_LIGHTSABER_STACKS);
   player.lightsaberBuff = true;
   adjustUnspentMovementForRangeChange(player, previousMoveRange);
@@ -12411,8 +12392,8 @@ function loseLightsaberStack(state: GameState, player: PlayerState, reason: stri
 export function lightsaberTurnEndStacks(player: PlayerState) {
   if (player.character !== 'shinobi') return { afterMovement: 0, afterSwiftform: 0 };
   const current = lightsaberStackCount(player);
-  const afterMovement = player.movedThisTurn ? Math.max(0, current - 1)
-    : player.traitBlocked ? current : Math.min(MAX_LIGHTSABER_STACKS, current + 1);
+  const afterMovement = lightsaberMovementPending(player) ? Math.max(0, current - 1)
+    : player.movedThisTurn || player.traitBlocked ? current : Math.min(MAX_LIGHTSABER_STACKS, current + 1);
   const afterSwiftform = player.swiftformLightsaberAtTurnEnd ? Math.min(MAX_LIGHTSABER_STACKS, afterMovement + 1) : afterMovement;
   return { afterMovement, afterSwiftform };
 }
@@ -12425,7 +12406,7 @@ function updateLightsaberAtTurnEnd(state: GameState, player: PlayerState) {
   }
   const current = lightsaberStackCount(player);
   const { afterMovement, afterSwiftform } = lightsaberTurnEndStacks(player);
-  if (afterMovement < current) loseLightsaberStack(state, player, 'because they moved during their turn');
+  if (afterMovement < current) loseLightsaberStack(state, player, 'because they moved while holding Lightsaber');
   else if (afterMovement > current) gainLightsaberStack(state, player, 'Ending the turn without moving');
   if (afterSwiftform > afterMovement) gainLightsaberStack(state, player, 'Swiftform');
 }
@@ -12433,9 +12414,10 @@ function updateLightsaberAtTurnEnd(state: GameState, player: PlayerState) {
 function updateLightsaberAtTurnStart(state: GameState, player: PlayerState) {
   if (player.character !== 'shinobi') return;
   // Turn end clears movement. Any movement recorded since then was forced.
-  if (player.movedThisTurn) loseLightsaberStack(state, player, 'because they were forcibly moved between turns');
+  if (lightsaberMovementPending(player)) loseLightsaberStack(state, player, 'because they were forcibly moved between turns');
   else if (lightsaberStackCount(player) === MAX_LIGHTSABER_STACKS) loseLightsaberStack(state, player, 'at the start of their turn');
   player.movedThisTurn = false;
+  delete player.movedWithLightsaber;
 }
 
 function dispelActiveBuffs(player: PlayerState): boolean {
@@ -12512,13 +12494,7 @@ function removeShinobiDebuffs(state: GameState, player: PlayerState): number {
   player.pinnedGainedThisTurn = 0;
   if (cards.some((card) => card.cardId === 'panic')) delete player.panicAnimationSourceIds;
   adjustUnspentMovementForRangeChange(player, previousMoveRange);
-  let removed = cards.length + activeEffects.length;
-  for (const card of player.hand) {
-    if (!card.soulStrikeForcedUse) continue;
-    delete card.soulStrikeForcedUse;
-    removed++;
-  }
-  return removed;
+  return cards.length + activeEffects.length;
 }
 function advanceSpellEchoAtTurnEnd(state: GameState, player: PlayerState) {
   const [positionOne, positionTwo, positionThree] = player.spellEcho;
@@ -12744,7 +12720,12 @@ function ok(state: GameState): CommandResult {
   resolvePendingCountaSpell(state);
   resolvePendingBakDoor(state);
   scorePendingDiscards(state);
-  for (const player of Object.values(state.players)) if (player.hp <= 0 && !player.defeatedAnnounced) registerCharacterDefeat(state, player);
+  for (const player of Object.values(state.players)) {
+    if (player.hp <= 0 && !player.defeatedAnnounced) registerCharacterDefeat(state, player);
+    if (player.shinobiTurnProtection && !player.shinobiTurnProtection.rewarded && inEnemyGuardianAura(state, player)) {
+      preventShinobiStatus(state, player, "Spirit Guardian's Judgment");
+    }
+  }
   const living = (Object.keys(state.players) as PlayerId[]).filter((id) => state.players[id].hp > 0);
   if (living.length <= 1 && living.length < Object.keys(state.players).length) {
     state.phase = 'finished';

@@ -128,7 +128,7 @@ for (let n = 0; n < 11 && escaping.activePlayerId === 'P2'; n++) {
 }
 assert.ok(escapeLine.some(cmd => cmd.type === 'arcane-missle-target' && cmd.targetId === 'P1'),
   'Even at 1 HP, hit Orkk before leaving the lethal lane.');
-assert.equal(escaping.players.P1.hp, 8);
+assert.equal(escaping.players.P1.hp, arrowThreat.observation.state.players.P1.hp - 2);
 assert.equal(escaping.players.P2.hp, 1);
 assert.equal(escaping.activePlayerId, 'P1');
 assert.ok(escapeLine.some(cmd => cmd.type === 'dash'), 'Use the cleared route before handing off the turn.');
@@ -150,3 +150,115 @@ const immediateShot = simulateGameCommand(armedInPlace, { type: 'arkane-arow-tar
 assert.ok(!immediateShot.ok, 'The new landing is outside immediate throw range.');
 
 console.log('Recent bot matches passed: attack approaches, useful flooding, defense retention, Yellow finishes, Orkk perk pressure, and Logan hitting before leaving a lethal Shield lane.');
+
+const ladderFixtures = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-15.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
+function ladderPosition(event: number) {
+  const fixture = ladderFixtures.find(entry => entry.event === event);
+  assert.ok(fixture, `Missing Mortal Kombat client event ${event}`);
+  return structuredClone(fixture);
+}
+
+// The recorded detour used the level 3 return on a Box and ended back on D5.
+const mirror = ladderPosition(998).observation.state;
+assert.ok(mirror.players.P2.highgroundAdvantageBuff);
+assert.equal(choose(mirror).type, 'guard', 'Stay on D5 with the return effect available for a character Attack.');
+const alreadyAtBox = ladderPosition(1004).observation.state;
+assert.notEqual(choose(alreadyAtBox).type, 'attack', 'Keep the level 3 return effect instead of spending it on the Box.');
+
+const mindTricks = ladderPosition(2181).observation.state;
+const revealCard = choose(mindTricks, 'P1');
+assert.equal(revealCard.type, 'mind-tricks-discard', 'Mind Tricks sets up a follow-up by forcing the opponent to pay.');
+const reducedHand = step(mindTricks, revealCard);
+assert.equal(reducedHand.mindTricks?.enemyDiscardsRemaining, 1);
+const disarm = ladderPosition(2190).observation.state;
+assert.equal(disarm.players.P2.hand.filter(card => card.instanceId.startsWith('unknown-')).length, 1);
+const disarmCommand = choose(disarm, 'P1');
+assert.ok(disarmCommand.type === 'attack' && disarmCommand.targetId === 'P2');
+assert.equal(disarm.players.P1.hand.find(card => card.instanceId === disarmCommand.cardInstanceId)?.cardId, 'force-disarm');
+
+function pulledAfterHandoff(logan: GameState) {
+  let next = step(logan, { type: 'end-turn', playerId: 'P2' });
+  assert.equal(next.activePlayerId, 'P1');
+  if (next.phase === 'choosing-phase-card') {
+    next = step(next, { type: 'phase-card-choice', playerId: 'P2', cardId: 'arcane-missle' });
+    next = step(next, { type: 'phase-card-choice', playerId: 'P1', cardId: 'swiftform' });
+  }
+  const position = next.players.P1.spellEcho.findIndex(card => card?.cardId === 'force-pull') + 1;
+  assert.ok(position > 0);
+  next = step(next, { type: 'use-echo-perk', playerId: 'P1', position });
+  return step(next, { type: 'force-pull-target', playerId: 'P1', targetKind: 'player', targetId: 'P2' });
+}
+
+for (const event of [948, 1022, 1096]) {
+  const { observation: { state }, recorded } = ladderPosition(event);
+  const recordedSquare = recorded.type === 'move' ? step(state, recorded) : state;
+  assert.equal(cellLabel(recordedSquare.players.P2.position), 'C3');
+  assert.equal(pulledAfterHandoff(recordedSquare).players.P2.hp, state.players.P2.hp - 1);
+  const revised = choose(state);
+  assert.equal(revised.type, 'move');
+  const moved = step(state, revised);
+  assert.equal(pulledAfterHandoff(moved).players.P2.hp, moved.players.P2.hp, `Avoid the visible Force Pull drop at event ${event}.`);
+}
+const earlyPressure = ladderPosition(488).observation.state;
+const approach = choose(earlyPressure);
+assert.ok(approach.type === 'move' && cellLabel(approach.to) === 'C3', 'Keep the early C3 attack setup with two Actions and a stronger hand.');
+const openingSpell = choose(step(earlyPressure, approach));
+assert.equal(openingSpell.type, 'attack');
+
+const lastAttack = ladderPosition(1419).observation.state;
+const spell = choose(lastAttack);
+assert.ok(spell.type === 'attack' && spell.targetId === 'P1', 'Cast before stepping onto the Slide.');
+assert.equal(lastAttack.players.P2.hand.find(card => card.instanceId === spell.cardInstanceId)?.cardId, 'grimoire-cleanse');
+let blocked = step(lastAttack, spell);
+assert.equal(blocked.players.P2.movementRemaining, 1);
+// Sample the block observed in play after making the decision from the hidden Hand.
+blocked.players.P1.hand = [{ instanceId: 'sampled-defense', cardId: 'not-a-shinobi' }];
+blocked = step(blocked, { type: 'defend', playerId: 'P1', cardInstanceId: 'sampled-defense' });
+blocked = step(blocked, { type: 'ack-combat', playerId: 'P1' });
+blocked = step(blocked, { type: 'ack-combat', playerId: 'P2' });
+const retreat = choose(blocked);
+assert.equal(retreat.type, 'move');
+assert.equal(cellLabel(step(blocked, retreat).players.P2.position), 'F5');
+
+console.log('Mortal Kombat positions passed: Shinobi preserves his return effect and follows Mind Tricks with Force Disarm. Logan avoids repeated Force Pull drops and attacks before taking the retreat Slide.');
+
+const december18 = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-18.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
+
+const decemberDash = december18.find(fixture => fixture.event === 1513);
+assert.ok(decemberDash);
+const covered = choose(decemberDash.observation.state);
+assert.deepEqual(covered, decemberDash.recorded, 'Prefer the covered G8 landing to a direct Shield throw lane when all landings are threatened.');
+assert.equal(cellLabel(step(decemberDash.observation.state, covered).players.P2.position), 'G8');
+
+// Isolate a two-Action Shield lane at the same critical HP as the recorded Dash.
+const oneBox = structuredClone(decemberDash.observation.state);
+oneBox.objects = [{ id: 'one-box', kind: 'wooden-box', name: 'Wooden Box', hp: 2, maxHp: 2, position: { x: 3, y: 2 } }];
+oneBox.elevations = { C5: 1 };
+delete (oneBox as GameState & { questPhases?: unknown }).questPhases;
+Object.assign(oneBox.players.P2, { position: { x: 3, y: 4 }, movementRemaining: 1, actionsRemaining: 0 });
+Object.assign(oneBox.players.P1, { position: { x: 3, y: 1 }, moveRange: 0, deck: [], discard: [],
+  hand: [{ instanceId: 'unseen', cardId: 'fistbolt' }] });
+const leaveBoxLane = choose(oneBox);
+assert.ok(leaveBoxLane.type === 'move' && leaveBoxLane.to.y === 5, 'Retreat beyond Range 3 when an unknown Attack might clear the Box.');
+oneBox.players.P1.hand[0].cardId = 'double';
+assert.deepEqual(choose(oneBox), leaveBoxLane, 'The actual hidden Card cannot influence the forecast.');
+oneBox.players.P1.hand[0].revealedToOpponent = true;
+assert.equal(choose(oneBox).type, 'end-turn', 'Stay on High Ground when Orkk has no way to clear the Box.');
+
+const boxFinish = december18.find(fixture => fixture.event === 1540);
+assert.ok(boxFinish);
+let boxLine = boxFinish.observation.state;
+const clear = choose(boxLine, 'P1');
+assert.ok(clear.type === 'attack' && clear.targetKind === 'object' && clear.targetId === 'trench-box-4',
+  'Use an Attack to open the blocked Shield lane instead of spending the Perk first.');
+boxLine = step(boxLine, clear);
+assert.equal(boxLine.objects.some(object => object.id === clear.targetId), false);
+assert.equal(boxLine.players.P1.actionsRemaining, 1);
+const arm = choose(boxLine, 'P1');
+assert.deepEqual(arm, { type: 'use-echo-perk', playerId: 'P1', position: 2 });
+boxLine = step(boxLine, arm);
+const aim = choose(boxLine, 'P1');
+assert.ok(aim.type === 'arkane-arow-target' && cellLabel(aim.to) === 'G8');
+assert.equal(step(boxLine, aim).winner, 'P1', 'The Box clear leaves a legal, lethal Shield throw.');
+
+console.log('December 18 Mortal Kombat positions passed: covered Dash landing and Box clear into a finishing Shield throw.');
