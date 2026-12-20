@@ -20,7 +20,7 @@ export function mortalKombatLadderMarkup(run: MortalKombatRun, duel: MortalKomba
       <p class="ladder-progress">Duel ${duel.index + 1} of ${run.duels.length}</p>
       <h3>${opponent.name}</h3><p>${arena}</p>
       ${duel.final ? `<p class="ladder-champion"><strong>${FINAL_CHAMPION_STATUS}</strong> ${FINAL_CHAMPION_DESCRIPTION}</p>` : ''}
-      <div class="ladder-actions"><button type="button" data-ladder-fight>Fight</button><button type="button" data-ladder-back>Back</button></div>
+      <div class="ladder-actions"><button type="button" data-ladder-fight>Fight</button><button type="button" data-ladder-back>${previousIndex === undefined ? 'Back to Character Select' : 'Back to Results'}</button></div>
       <p class="ladder-loading" role="status" data-ladder-loading></p>
     </div>
     <div class="ladder-track">

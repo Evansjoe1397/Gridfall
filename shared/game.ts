@@ -5005,14 +5005,14 @@ function updateActionUndo(before: GameState, command: GameCommand, after: GameSt
 
 export type MovementPreviewCommand = Extract<GameCommand, { type: 'move' | 'yamato-move' | 'shizzle-destination' }>;
 /** Isolated, deterministic planning on an observation/hypothesis, never on secret live state. */
-export function simulateGameCommand(observation: GameState, command: GameCommand): CommandResult {
+export function simulateGameCommand(observation: GameState, command: GameCommand, seed?: number): CommandResult {
   return withForecastRules(() => {
     const result = applyCommand(observation, command);
     if (result.ok && result.state.phase === 'finishing-fyrebanks-dash') {
       return applyCommand(result.state, { type: 'finish-fyrebanks-dash', playerId: result.state.activePlayerId });
     }
     return result;
-  });
+  }, seed);
 }
 
 export function isFyrebanksPiloting(state: GameState, playerId: PlayerId): boolean {
@@ -5025,9 +5025,9 @@ export function hasUsedFyrestarterDash(player: PlayerState): boolean {
   return player.fyrestarterDashUsedThisTurn === true || player.fyrestarter?.stage === 'active';
 }
 
-function withForecastRules<T>(forecast: () => T): T {
+function withForecastRules<T>(forecast: () => T, seed = 0x4d455259): T {
   const saved = [instanceSequence, rulesRandomSequence, cardDrawSequence, combatForecastDepth, planningRandomState] as const;
-  planningRandomState = 0x4d455259; combatForecastDepth++;
+  planningRandomState = seed; combatForecastDepth++;
   try { return forecast(); }
   finally { [instanceSequence, rulesRandomSequence, cardDrawSequence, combatForecastDepth, planningRandomState] = saved; }
 }

@@ -216,7 +216,7 @@ const parsed = ts.createSourceFile('main.ts', main, ts.ScriptTarget.Latest, true
 const renderer = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'renderFlurryModal')!;
 const choices: GameCommand[] = []; let hidden = false;
 const modal = { innerHTML: 'old dialog', classList: { add(value: string) { hidden = value === 'hidden'; } } };
-const render = runInNewContext(ts.transpileModule(renderer.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nrenderFlurryModal;', { gameState: state, byId: () => modal });
+const render = runInNewContext(ts.transpileModule(renderer.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nrenderFlurryModal;', { gameState: state, manaBlastOfferDeferred: false, byId: () => modal });
 render(); assert.equal(modal.innerHTML, ''); assert.equal(hidden, true);
 assert.deepEqual(pyrodashDirectionAt(state, cell('C2')), { x: 1, y: 0 });
 assert.deepEqual(pyrodashDirectionAt(state, cell('F6')), { x: 1, y: 1 });

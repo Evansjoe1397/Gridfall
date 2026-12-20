@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardDefinition, cellLabel, isBonusDrawSquare, simulateGameCommand, type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
+import { baseSquareAt, canDrawSquareBonus, cardDefinition, cellLabel, directAttackReaches, isBonusDrawSquare, simulateGameCommand, type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
 import { observeMerylinMatch, type MerylinObservation } from '../src/merylin-bot-observation.ts';
 import { chooseNagrandCommand } from '../src/nagrand-bot.ts';
 
@@ -262,3 +262,120 @@ assert.ok(aim.type === 'arkane-arow-target' && cellLabel(aim.to) === 'G8');
 assert.equal(step(boxLine, aim).winner, 'P1', 'The Box clear leaves a legal, lethal Shield throw.');
 
 console.log('December 18 Mortal Kombat positions passed: covered Dash landing and Box clear into a finishing Shield throw.');
+
+const fyrebanksFixtures = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-20-fyrebanks.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
+
+function fyrebanksSnapshot(event: number) {
+  const fixture = fyrebanksFixtures.find(entry => entry.event === event);
+  assert.ok(fixture, `Missing Fyrebanks match event ${event}`);
+  return structuredClone(fixture);
+}
+
+const { observation: { state: pipeRetaliation }, recorded: grimoire } = fyrebanksSnapshot(530);
+const threatened = step(pipeRetaliation, grimoire);
+const hiddenSlot = threatened.players.P1.hand.findIndex(card => card.instanceId.startsWith('unknown-'));
+assert.ok(hiddenSlot >= 0);
+threatened.players.P1.hand[hiddenSlot] = { cardId: 'fire-shield', instanceId: 'test-fire-shield' };
+const retaliated = step(threatened, { type: 'defend', playerId: 'P1', cardInstanceId: 'test-fire-shield' });
+assert.equal(retaliated.players.P1.hp, pipeRetaliation.players.P1.hp + 1, 'The recorded Fire Shield reply heals Fyrebanks.');
+assert.equal(retaliated.players.P2.hp, pipeRetaliation.players.P2.hp - 2, 'The reply discharges the third Charge at Logan.');
+const leaveFireLane = choose(pipeRetaliation);
+assert.ok(leaveFireLane.type === 'move');
+assert.equal(cellLabel(step(pipeRetaliation, leaveFireLane).players.P2.position), 'E5');
+const lowerCharge = structuredClone(pipeRetaliation);
+lowerCharge.players.P1.pyroCharges = 1;
+assert.deepEqual(choose(lowerCharge), grimoire, 'Logan still attacks when the reply cannot discharge.');
+
+const lastLoganTurn = fyrebanksSnapshot(1406).observation.state;
+assert.equal(choose(lastLoganTurn).type, 'dash', 'Clearing Burning remains an option at critical HP.');
+
+const { observation: { state: lensCrossfire }, recorded: burningDash } = fyrebanksSnapshot(1127);
+assert.equal(burningDash.type, 'dash');
+const guard = choose(lensCrossfire);
+assert.equal(guard.type, 'guard');
+const guarded = step(lensCrossfire, guard);
+assert.equal(cellLabel(guarded.players.P2.position), 'E3', 'Keep a controlled landing outside the visible Lens relay.');
+assert.equal(guarded.activePlayerId, 'P1');
+assert.equal(guarded.players.P2.hp, 2);
+assert.ok(guarded.players.P2.hand.some(card => card.cardId === 'decisive-block'));
+const clearBoard = structuredClone(lensCrossfire);
+clearBoard.objects = clearBoard.objects.filter(object => object.kind !== 'lens');
+assert.equal(choose(clearBoard).type, 'move', 'Visible Lenses change the risk of the finishing position.');
+
+const { observation: { state: recall }, recorded: shieldBash } = fyrebanksSnapshot(1333);
+assert.deepEqual(choose(recall), shieldBash, 'Orkk still takes the winning Shield recall.');
+let counterattack = step(recall, shieldBash);
+assert.equal(counterattack.players.P1.hp, 1);
+for (const type of ['free-move', 'play-perk', 'kyk-target', 'kyk-direction']) {
+  const next = choose(counterattack);
+  assert.equal(next.type, type);
+  if (next.type === 'kyk-target') assert.equal(counterattack.objects.find(object => object.id === next.objectId)?.kind, 'lens');
+  counterattack = step(counterattack, next);
+}
+assert.equal(counterattack.winner, 'P2', 'The opponent Lens can finish the match as a Kyk projectile.');
+
+console.log('Fyrebanks ladder positions passed: charge retaliation, Burning Dash and Lens exposure, and the Shield Bash and Kyk finish.');
+
+const merylinLadder = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-20-merylin.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
+
+function merylinLadderPosition(event: number) {
+  const fixture = merylinLadder.find(entry => entry.event === event);
+  assert.ok(fixture, `Missing Merylin ladder event ${event}`);
+  return structuredClone(fixture);
+}
+
+const { observation: { state: drawnToYellow }, recorded: guardInReach } = merylinLadderPosition(397);
+assert.equal(guardInReach.type, 'guard');
+assert.ok(isBonusDrawSquare(drawnToYellow, drawnToYellow.players.P2.position));
+assert.equal(baseSquareAt(drawnToYellow, 'H5')?.value, 2);
+const steppedBack = step(drawnToYellow, choose(drawnToYellow));
+assert.equal(cellLabel(steppedBack.players.P2.position), 'G3');
+assert.equal(choose(steppedBack).type, 'guard', 'Guard from cover instead of turning back for the Yellow draw.');
+
+const { observation: { state: humanHold }, recorded: strengthen } = merylinLadderPosition(551);
+assert.deepEqual(choose(humanHold, 'P1'), strengthen, 'An owned Yellow can be fortified and still fund a Summoned Attack.');
+const reinforced = step(humanHold, strengthen);
+assert.deepEqual(baseSquareAt(reinforced, 'H5'), { label: 'H5', ownerId: 'P1', value: 3, ready: true });
+assert.ok(canDrawSquareBonus(reinforced, reinforced.players.P1));
+assert.ok(reinforced.players.P1.merylinSummonActive);
+assert.equal(choose(reinforced, 'P1').type, 'attack');
+
+const { observation: { state: fortifiedMirror }, recorded: walkIntoRange } = merylinLadderPosition(731);
+const inRange = step(fortifiedMirror, walkIntoRange);
+assert.equal(cellLabel(inRange.players.P2.position), 'F5');
+const excalibur = inRange.players.P2.hand.find(card => card.cardId === 'excalibur');
+assert.ok(excalibur);
+const directAttack = step(inRange, { type: 'attack', playerId: 'P2', cardInstanceId: excalibur.instanceId, targetId: 'P1', targetKind: 'player' });
+const blockSlot = directAttack.players.P1.hand.findIndex(card => card.instanceId.startsWith('unknown-'));
+assert.ok(blockSlot >= 0);
+directAttack.players.P1.hand[blockSlot] = { cardId: 'decisive-block', instanceId: 'mirror-block' };
+const blockedExcalibur = step(directAttack, { type: 'defend', playerId: 'P1', cardInstanceId: 'mirror-block' });
+assert.equal(blockedExcalibur.players.P1.hp, inRange.players.P1.hp);
+assert.equal(blockedExcalibur.combatReveal?.defendTotal, 6);
+
+let regroup = step(fortifiedMirror, choose(fortifiedMirror));
+assert.equal(cellLabel(regroup.players.P2.position), 'E7');
+const clearHeadache = choose(regroup);
+assert.equal(clearHeadache.type, 'remove-status');
+regroup = step(regroup, clearHeadache);
+const handoff = choose(regroup);
+assert.equal(handoff.type, 'end-turn');
+regroup = step(regroup, handoff);
+assert.equal(regroup.activePlayerId, 'P1');
+assert.ok(regroup.players.P2.hand.some(card => card.instanceId === excalibur.instanceId));
+assert.ok(!directAttackReaches(regroup, regroup.players.P1, 'excalibur', regroup.players.P2.position),
+  'The opponent has to give up H5 to attack from closer range.');
+assert.equal(choose(inRange).type, 'move', 'Reposition even if the bot has already moved into range.');
+const exposedMirror = structuredClone(inRange);
+exposedMirror.players.P1.position = { x: 7, y: 4 };
+assert.equal(choose(exposedMirror).type, 'attack', 'Resume pressure once the opponent steps off Kamelot.');
+
+const { observation: { state: levee }, recorded: flood } = merylinLadderPosition(1468);
+const floodRoute: GameCommand = { type: 'move', playerId: 'P2', to: { x: 4, y: 5 } };
+assert.equal(step(levee, floodRoute).winner, null, 'D6 does not deliver the final hit before flooding.');
+assert.deepEqual(choose(levee), flood, 'Keep the lethal board effect against the fortified defender.');
+const floodedRoute = step(levee, flood);
+assert.deepEqual(choose(floodedRoute), floodRoute);
+assert.equal(step(floodedRoute, floodRoute).winner, 'P2');
+
+console.log('Merylin ladder positions passed: hold a fortified Yellow, leave its attack range, resume pressure off base, and finish with the Pipe flood.');

@@ -368,8 +368,8 @@ app.innerHTML = `
     <div class="choice-modal combat-reveal-modal hidden" id="combatRevealModal"></div>
     <div class="match-results-modal hidden" id="matchResultsModal" role="dialog" aria-modal="true" aria-labelledby="matchResultsTitle"></div>
     <dialog class="mortal-kombat-modal" id="mortalKombatLadder" aria-labelledby="mortalKombatTitle"></dialog>
-    <div class="hints-modal hidden" id="hintsModal" role="dialog" aria-modal="true" aria-labelledby="hintsTitle"><section class="hints-window"><button class="hints-language" id="hintsLanguage" type="button">RU</button><nav class="hints-tabs" aria-label="Help sections"><button class="active" id="hintsTab" type="button">Hints</button><button id="characterTab" type="button">Character</button></nav><button class="hints-close" id="hintsClose" type="button" aria-label="Close hints">×</button><div class="hints-content" id="hintsContent"></div></section></div>
-    <div class="discard-modal hidden" id="discardModal" role="dialog" aria-modal="true" aria-labelledby="discardTitle"><section class="discard-window"><button class="hints-close" id="discardClose" type="button" aria-label="Close Discard Deck">×</button><div id="discardContent"></div></section></div>
+    <div class="hints-modal hidden" id="hintsModal" role="dialog" aria-modal="true" aria-labelledby="hintsTitle"><section class="hints-window"><button class="hints-language" id="hintsLanguage" type="button">RU</button><nav class="hints-tabs" aria-label="Help sections"><button class="active" id="hintsTab" type="button">Hints</button><button id="characterTab" type="button">Character</button></nav><button class="hints-close" id="hintsClose" type="button" aria-label="Back to match">Back</button><div class="hints-content" id="hintsContent"></div></section></div>
+    <div class="discard-modal hidden" id="discardModal" role="dialog" aria-modal="true" aria-labelledby="discardTitle"><section class="discard-window"><button class="hints-close" id="discardClose" type="button" aria-label="Back to match">Back</button><div id="discardContent"></div></section></div>
     <div class="card-hover-preview hidden" id="cardHoverPreview"></div>
     <div class="center-notice" id="centerNotice"></div>
     <div class="toast" id="toast"></div>
@@ -385,7 +385,8 @@ let replayRequestBusy = false;
 let playback: { cursor: ReplayCursor; nextAt: number; deadline: number;
   gap: number; quietSince?: number; boardPose: ReplayCameraPose; shot: boolean; finished: boolean } | undefined;
 let mode: 'hotseat' | 'online' = 'hotseat';
-let restartHotseat: (() => Promise<void>) | null = null;
+let restartHotseat: (() => Promise<boolean>) | null = null;
+let returnToHotseatSetup: (() => void) | null = null;
 type BotChallengeSession = { run: BotChallenge; duel: ChallengeDuel | null; starting: boolean;
   saveState: 'idle' | 'saving' | 'saved' | 'queued' | 'failed' };
 let botChallengeSession: BotChallengeSession | null = null;
@@ -474,7 +475,8 @@ let tournamentFirstChoice: OnlineCharacter | null = null;
 let roomIdAutoSelected = false;
 const ROOM_ID_QUERY_PARAM = 'roomId';
 const onlineSessions = new OnlineSessions(() => localStorage, () => sessionStorage);
-let onlineConnectionPending = false;
+let pendingOnlineConnection: symbol | null = null;
+let onlineLobbyBack: { label: string; open: () => void } | null = null;
 let combatStackSelectionKey = '';
 let selectedCombatCardIds = new Set<string>();
 let combatStackSubmittedPlayerIds: PlayerId[] = [];
@@ -664,12 +666,7 @@ document.querySelector('#openCharacterBrowser')!.addEventListener('click', () =>
     characterPreviewComposer?.render();
   });
 });
-document.querySelector('#closeCharacterBrowser')!.addEventListener('click', () => {
-  document.querySelector('.character-browser')?.classList.add('hidden');
-  document.querySelector('.lobby-copy')?.classList.remove('hidden');
-  document.querySelector('.mode-grid')?.classList.remove('hidden');
-  lobby.scrollIntoView({ block: 'start' });
-});
+document.querySelector('#closeCharacterBrowser')!.addEventListener('click', () => showMainMenu('openCharacterBrowser'));
 mountStatisticsPanel(document.querySelector<HTMLElement>('#openStatistics')!, DUEL_BOT_CHARACTERS);
 if (!isReplayViewer) void retryBotChallengeSaves();
 const replayLibrary = mountReplayLibrary(document.querySelector<HTMLButtonElement>('#openSavedReplays')!, updateMatchReplayButtons);
@@ -716,7 +713,7 @@ document.querySelector('#finishDanceButton')!.addEventListener('click', () => {
 document.querySelector('#cancelMovementButton')!.addEventListener('click', () => dispatch({ type: 'cancel-movement', playerId: actingPlayer() }));
 document.querySelector('#mindTricksFinishButton')!.addEventListener('click', () => dispatch({ type: 'mind-tricks-finish', playerId: actingPlayer() }));
 document.querySelector('#endTurn')!.addEventListener('click', requestEndTurn);
-document.querySelector('#leaveGame')!.addEventListener('click', () => void leaveMatch());
+document.querySelector('#leaveGame')!.addEventListener('click', returnFromMatchMenu);
 document.querySelector('#objectAttackConfirmYes')!.addEventListener('click', () => {
   const pending = pendingObjectAttackConfirmation;
   closeObjectAttackConfirmation();
@@ -1173,6 +1170,17 @@ window.setInterval(() => {
   else acknowledgeCombatReveal();
 }, 250);
 
+function showMainMenu(focusId: string) {
+  const panel = byId('onlineWaiting');
+  panel.classList.add('hidden');
+  panel.replaceChildren();
+  document.querySelector('.character-browser')?.classList.add('hidden');
+  document.querySelector('.lobby-copy')?.classList.remove('hidden');
+  document.querySelector('.mode-grid')?.classList.remove('hidden');
+  lobby.scrollIntoView({ block: 'start' });
+  byId(focusId).focus();
+}
+
 function showFormatSelect(flow: 'hotseat' | 'online') {
   const panel = byId('onlineWaiting');
   panel.classList.remove('hidden');
@@ -1181,7 +1189,9 @@ function showFormatSelect(flow: 'hotseat' | 'online') {
     ${flow === 'hotseat' ? `<div class="character-choices">
       <button type="button" id="openBotChallenge"><strong>Bot Challenge</strong><small>Team elimination against Tactical Bots</small></button>
       <button type="button" id="openMortalKombat"><strong>Mortal Kombat</strong><small>Solo ladder against every Tactical Bot</small></button>
-    </div>` : ''}`;
+    </div>` : ''}
+    <button class="lobby-back-button" id="backFromFormat" type="button">Back to Main Menu</button>`;
+  panel.querySelector<HTMLButtonElement>('#backFromFormat')!.onclick = () => showMainMenu(flow === 'hotseat' ? 'hotseat' : 'createRoom');
   panel.querySelector<HTMLButtonElement>('#openBotChallenge')?.addEventListener('click', showBotChallengeSize);
   panel.querySelector('#openMortalKombat')?.addEventListener('click', showMortalKombatCharacterSelect);
   panel.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((button) => button.addEventListener('click', () => {
@@ -1243,6 +1253,13 @@ function showHotseatCharacterSelect(format: GameFormat, arena: HotseatArena = 'n
   const panel = byId('onlineWaiting');
   const arenaName = seriesMode ? 'RANDOM ARENA ORDER' : format === 'ffa' ? 'LORDAERON ARENA' : DUEL_ARENAS[arena].name.toUpperCase();
   panel.innerHTML = `<p class="eyebrow">Hotseat · ${arenaName}</p><h2>Choose your Character</h2><p>${format === 'duel' ? 'Step 1 of 2 · Choose Player 1.' : 'Choose Player 1 for the three-player test.'}</p><div class="character-choices">${CHARACTER_BROWSER_ORDER.map((character) => characterSelectButton(character, 'data-hotseat-character')).join('')}</div>`;
+  const backLabel = seriesMode ? 'Back to Series Mode' : format === 'ffa' ? 'Back to Game Format' : 'Back to Arena Selection';
+  panel.insertAdjacentHTML('beforeend', `<button class="lobby-back-button" id="backFromCharacterSelect" type="button">${backLabel}</button>`);
+  panel.querySelector<HTMLButtonElement>('#backFromCharacterSelect')!.onclick = () => {
+    if (seriesMode) showBestOfThreeModeSelect('hotseat');
+    else if (format === 'ffa') showFormatSelect('hotseat');
+    else showHotseatArenaSelect();
+  };
   renderPerkModeSwitch(panel);
   panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach((button) => button.addEventListener('click', () => {
     const character = button.dataset.hotseatCharacter as HotseatCharacter;
@@ -1285,7 +1302,7 @@ function showHotseatOpponentSelect(playerCharacter: HotseatCharacter, arena: Hot
   }
   panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach((button) => button.addEventListener('click', () => {
     const opponent = button.dataset.hotseatCharacter as HotseatCharacter;
-    if (seriesMode) startHotseatSeries(seriesMode, { P1: [playerCharacter, playerCharacter], P2: [opponent, opponent] });
+    if (seriesMode) startHotseatSeries(seriesMode, { P1: [playerCharacter, playerCharacter], P2: [opponent, opponent] }, () => showHotseatOpponentSelect(playerCharacter, arena, seriesMode));
     else startHotseat(playerCharacter, 'duel', opponent, arena);
   }));
   panel.querySelector<HTMLButtonElement>('#backToPlayerCharacter')!.addEventListener('click', () => showHotseatCharacterSelect('duel', arena, seriesMode));
@@ -1300,7 +1317,7 @@ function showHotseatTournamentSelect(selected: HotseatCharacter[] = []) {
   panel.querySelectorAll<HTMLButtonElement>('[data-hotseat-character]').forEach((button) => button.addEventListener('click', () => {
     const next = [...selected, button.dataset.hotseatCharacter as HotseatCharacter];
     if (next.length < 4) showHotseatTournamentSelect(next);
-    else startHotseatSeries('tournament', { P1: [next[0], next[1]], P2: [next[2], next[3]] });
+    else startHotseatSeries('tournament', { P1: [next[0], next[1]], P2: [next[2], next[3]] }, () => showHotseatTournamentSelect(selected));
   }));
   panel.querySelector<HTMLButtonElement>('#backTournament')!.addEventListener('click', () => selected.length ? showHotseatTournamentSelect(selected.slice(0, -1)) : showBestOfThreeModeSelect('hotseat'));
 }
@@ -1332,8 +1349,10 @@ function showMortalKombatLadder(session: MortalKombatSession) {
   const fight = dialog.querySelector<HTMLButtonElement>('[data-ladder-fight]')!;
   const back = dialog.querySelector<HTMLButtonElement>('[data-ladder-back]')!;
   const label = dialog.querySelector<HTMLElement>('[data-ladder-loading]')!;
+  let cancelled = false;
   const close = () => {
-    if (session.starting) return;
+    cancelled = true;
+    session.starting = false;
     dialog.close();
     if (session.duel) {
       document.querySelector<HTMLButtonElement>('#nextMortalKombatDuel')?.focus();
@@ -1347,23 +1366,26 @@ function showMortalKombatLadder(session: MortalKombatSession) {
     if (session.starting || session.run.next !== duel) return;
     const restarting = Boolean(session.duel);
     session.starting = true;
-    fight.disabled = back.disabled = true;
+    fight.disabled = true;
     label.textContent = 'Preparing duel…';
     try {
-      await startHotseatState(() => createMortalKombatDuel(duel), true, restarting, () => {
-        if (mortalKombatSession !== session || session.run.next !== duel) return false;
-        botChallengeSession = null;
-        session.duel = duel;
-        dialog.close();
-        return true;
+      const started = await startHotseatState(() => createMortalKombatDuel(duel), true, restarting, {
+        inlineLoading: true, preserveRun: true, returnToSetup: showMortalKombatCharacterSelect,
+        beforeStart: () => {
+          if (cancelled || mortalKombatSession !== session || session.run.next !== duel) return false;
+          botChallengeSession = null;
+          session.duel = duel;
+          dialog.close();
+          return true;
+        },
       });
-      if (dialog.open) {
+      if (!started && !cancelled && dialog.open) {
         label.textContent = 'The duel could not load. Try again.';
-        fight.disabled = back.disabled = false;
+        fight.disabled = false;
         fight.focus();
       }
     } finally {
-      session.starting = false;
+      if (!cancelled) session.starting = false;
     }
   };
   dialog.showModal();
@@ -1375,35 +1397,52 @@ function showBotChallengeSize() {
     () => showFormatSelect('hotseat'), beginBotChallenge);
 }
 
-function beginBotChallenge(team: readonly HotseatCharacter[], tester: string) {
-  if (botChallengeSession?.starting) return;
-  const session: BotChallengeSession = { run: new BotChallenge(newChallengeId(), tester, team, Date.now()), duel: null, starting: false, saveState: 'idle' };
-  botChallengeSession = session;
+function showDuelPreparation(modeLabel: string, back: () => void, start: (isCurrent: () => boolean) => Promise<boolean>) {
   const panel = byId('onlineWaiting');
-  panel.innerHTML = '<p class="eyebrow">Bot Challenge</p><h2>Preparing first duel</h2><button type="button" id="retryChallengeStart" hidden>Retry</button>'
-    + '<button type="button" class="lobby-back-button" id="cancelChallengeStart" hidden>Back</button>';
-  const retry = panel.querySelector<HTMLButtonElement>('#retryChallengeStart')!;
-  const cancel = panel.querySelector<HTMLButtonElement>('#cancelChallengeStart')!;
+  panel.innerHTML = `<p class="eyebrow">${modeLabel}</p><h2>Preparing duel</h2><p role="status" id="duelPreparationStatus"></p>
+    <button type="button" id="retryDuelPreparation" hidden>Retry</button>
+    <button type="button" class="lobby-back-button" id="backFromDuelPreparation">Back</button>`;
+  const retry = panel.querySelector<HTMLButtonElement>('#retryDuelPreparation')!;
+  const cancel = panel.querySelector<HTMLButtonElement>('#backFromDuelPreparation')!;
+  const status = panel.querySelector<HTMLElement>('#duelPreparationStatus')!;
+  const isCurrent = () => panel.contains(cancel);
   async function prepare() {
-    retry.hidden = true; cancel.hidden = true;
-    await startChallengeDuel(session);
-    if (!session.duel) { retry.hidden = false; cancel.hidden = false; }
+    retry.hidden = true;
+    status.textContent = '';
+    if (!await start(isCurrent) && isCurrent()) {
+      status.textContent = 'The duel could not load. Try again.';
+      retry.hidden = false;
+      retry.focus();
+    }
   }
   retry.onclick = () => void prepare();
-  cancel.onclick = () => { botChallengeSession = null; showBotChallengeSize(); };
+  cancel.onclick = back;
+  cancel.focus();
   void prepare();
 }
 
-async function startChallengeDuel(session: BotChallengeSession) {
+function beginBotChallenge(team: readonly HotseatCharacter[], tester: string, back: () => void) {
+  const session: BotChallengeSession = { run: new BotChallenge(newChallengeId(), tester, team, Date.now()), duel: null, starting: false, saveState: 'idle' };
+  botChallengeSession = session;
+  showDuelPreparation('Bot Challenge', () => {
+    botChallengeSession = null;
+    back();
+  }, isCurrent => startChallengeDuel(session, isCurrent, back));
+}
+
+async function startChallengeDuel(session: BotChallengeSession, isCurrent?: () => boolean, returnToSetup?: () => void) {
   const duel = session.run.next;
-  if (!duel || session.starting || botChallengeSession !== session) return;
+  if (!duel || session.starting || botChallengeSession !== session) return false;
   session.starting = true;
   try {
-    await startHotseatState(() => createChallengeDuel(duel), true, Boolean(session.duel), () => {
-      if (botChallengeSession !== session || session.run.next !== duel) return false;
-      mortalKombatSession = null;
-      session.duel = duel;
-      return true;
+    return await startHotseatState(() => createChallengeDuel(duel), true, Boolean(session.duel), {
+      inlineLoading: Boolean(isCurrent), preserveRun: true, returnToSetup,
+      beforeStart: () => {
+        if (isCurrent?.() === false || botChallengeSession !== session || session.run.next !== duel) return false;
+        mortalKombatSession = null;
+        session.duel = duel;
+        return true;
+      },
     });
   } finally { session.starting = false; }
 }
@@ -1428,14 +1467,18 @@ function updateChallengeSaveStatus(session: BotChallengeSession) {
   if (retry) retry.hidden = session.saveState !== 'queued' && session.saveState !== 'failed';
 }
 
-function startHotseatSeries(seriesMode: BestOfThreeMode, characters: Record<'P1' | 'P2', readonly [HotseatCharacter, HotseatCharacter]>) {
+function startHotseatSeries(seriesMode: BestOfThreeMode, characters: Record<'P1' | 'P2', readonly [HotseatCharacter, HotseatCharacter]>, back: () => void) {
   const perkMode = selectedPerkMode;
-  void startHotseatState(() => createBestOfThreeState(seriesMode, characters, true, perkMode));
+  showDuelPreparation('Best-of-Three', back, isCurrent =>
+    startHotseatState(() => createBestOfThreeState(seriesMode, characters, true, perkMode), false, false, {
+      beforeStart: isCurrent, inlineLoading: true, returnToSetup: back,
+    }));
 }
 
 function startHotseat(character: HotseatCharacter, format: GameFormat, opponentCharacter: HotseatOpponent = 'dummy', arena: HotseatArena = 'nagrand', bot = false) {
   const perkMode = !bot && selectedPerkMode;
-  void startHotseatState(() => {
+  const back = () => format === 'ffa' ? showHotseatFreeForAllOpponents(character) : showHotseatOpponentSelect(character, arena);
+  showDuelPreparation('Hotseat', back, isCurrent => startHotseatState(() => {
     const state = format === 'duel' && arena === 'pipe'
       ? createPipeTestState(false, character, opponentCharacter)
       : format === 'duel' && arena === 'swamp'
@@ -1448,28 +1491,35 @@ function startHotseat(character: HotseatCharacter, format: GameFormat, opponentC
     }
     if (perkMode) enablePerkMode(state);
     return state;
-  }, bot);
+  }, bot, false, { beforeStart: isCurrent, inlineLoading: true, returnToSetup: back }));
 }
 
-function startHotseatState(createState: () => GameState, bot = false, restarting = false, acceptDuel?: () => boolean): Promise<void> {
+function startHotseatState(createState: () => GameState, bot = false, restarting = false,
+  options: { beforeStart?: () => boolean; inlineLoading?: boolean; preserveRun?: boolean; returnToSetup?: () => void } = {}): Promise<boolean> {
   const state = createState();
   return trackGameAssetPreparation(prepareGameResources(
     (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
     Object.values(state.players).map(player => player.character),
   ).then(() => {
-    if (acceptDuel) {
-      if (!acceptDuel()) return;
+    if (options.beforeStart?.() === false) return false;
+    if (options.preserveRun) {
       restartHotseat = null;
     } else {
       botChallengeSession = null;
       mortalKombatSession = null;
       restartHotseat = () => startHotseatState(createState, bot, true);
     }
+    if (options.returnToSetup) returnToHotseatSetup = options.returnToSetup;
     enterHotseatState(state, bot, restarting);
-  }), true).catch(error => reportDiagnosticError('Could not prepare match resources.', error));
+    return true;
+  }), !options.inlineLoading).catch(error => {
+    reportDiagnosticError('Could not prepare match resources.', error);
+    return false;
+  });
 }
 
 function enterHotseatState(state: GameState, bot: boolean, restarting: boolean) {
+  byId('leaveGame').textContent = returnToHotseatSetup ? 'Back to Match Setup' : 'Leave match';
   if (restarting) {
     resetSeriesMatchVisuals();
     selection.send({ type: 'CLEAR' });
@@ -1522,6 +1572,48 @@ function updateRoomUrl(roomId: string | null) {
   history.replaceState(null, '', url);
 }
 
+function returnFromMatchMenu() {
+  const back = mode === 'hotseat' ? returnToHotseatSetup : null;
+  if (!back) { void leaveMatch(); return; }
+  debugRecorder.event('match.leave-requested', { mode });
+  debugRecorder.state(gameState);
+  debugRecorder.finishBotGame('abandoned');
+  returnToHotseatSetup = null;
+  restartHotseat = null;
+  botChallengeSession = null;
+  mortalKombatSession = null;
+  hotseatBotSeats = [];
+  if (merylinBotTimer) clearTimeout(merylinBotTimer);
+  merylinBotWorker?.terminate();
+  merylinBotWorker = null;
+  merylinBotRevision++;
+  merylinBotBusy = false;
+  merylinBotRequestedState = null;
+  resetCombatSummary();
+  resetMatchEndPresentation();
+  announcedTurnKey = '';
+  cameraKeys.clear();
+  game.classList.add('hidden');
+  lobby.classList.remove('hidden');
+  app.querySelectorAll('.choice-modal, .match-results-modal, .turn-announcement').forEach(element => element.classList.add('hidden'));
+  back();
+}
+
+function matchMenuBackLabel() {
+  return mode === 'hotseat' && returnToHotseatSetup ? 'Back to Match Setup' : 'Back to Main Menu';
+}
+
+async function closeOnlineRoom(leavingRoom: Room) {
+  // The SDK's leave promise never resolves for an already closed socket.
+  leavingRoom.reconnection.maxRetries = 0;
+  if (!leavingRoom.connection.isOpen) return;
+  let leaveTimeout: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    leavingRoom.leave().catch(() => undefined),
+    new Promise<void>(resolve => { leaveTimeout = setTimeout(resolve, 1500); }),
+  ]).finally(() => clearTimeout(leaveTimeout));
+}
+
 async function leaveMatch() {
   disposeLobbyModelPreviews();
   debugRecorder.event('match.leave-requested', { mode });
@@ -1530,22 +1622,55 @@ async function leaveMatch() {
   if (room) {
     onlineSessions.forget(room.roomId, room.reconnectionToken);
     updateRoomUrl(null);
-    // The SDK's leave promise never resolves for an already closed socket.
-    // A half-open connection must not trap the player on this screen either.
-    if (room.connection.isOpen) {
-      let leaveTimeout: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        room.leave().catch(() => undefined),
-        new Promise<void>(resolve => { leaveTimeout = setTimeout(resolve, 1500); }),
-      ]).finally(() => clearTimeout(leaveTimeout));
-    }
+    await closeOnlineRoom(room);
   }
   location.reload();
 }
 
 async function connectOnline(action: 'create' | 'join', format: GameFormat = 'duel', arena: HotseatArena = 'nagrand', preferSavedSession = false, seriesMode: BestOfThreeMode = 'duel') {
-  if (onlineConnectionPending) return;
-  onlineConnectionPending = true;
+  if (pendingOnlineConnection || room) return;
+  const roomId = document.querySelector<HTMLInputElement>('#roomId')!.value.trim();
+  if (action === 'join' && !roomId) { notify('Enter a room ID first.'); return; }
+  const attempt = Symbol();
+  pendingOnlineConnection = attempt;
+  const previous = action === 'join' ? { label: 'Back to Main Menu', open: () => showMainMenu('joinRoom') }
+    : format === 'bo3' ? { label: 'Back to Series Mode', open: () => showBestOfThreeModeSelect('online') }
+    : format === 'duel' ? { label: 'Back to Arena Selection', open: showOnlineArenaSelect }
+    : { label: 'Back to Game Format', open: () => showFormatSelect('online') };
+  let connectedRoom: Room | undefined;
+  let releaseMatchWait: (() => void) | undefined;
+  const back = () => {
+    const currentRoom = connectedRoom && room === connectedRoom ? connectedRoom : null;
+    if (pendingOnlineConnection !== attempt && !currentRoom) return;
+    if (pendingOnlineConnection === attempt) pendingOnlineConnection = null;
+    room = null;
+    localSeat = null;
+    onlineLobbyState = null;
+    tournamentFirstChoice = null;
+    onlineLobbyBack = null;
+    mode = 'hotseat';
+    releaseMatchWait?.();
+    releaseMatchWait = undefined;
+    debugRecorder.attachRoom(null);
+    onlineReplayDownload.cancel();
+    disposeLobbyModelPreviews();
+    updateRoomUrl(null);
+    byId('connection').classList.remove('reconnecting', 'disconnected');
+    byId('connection').textContent = '';
+    if (currentRoom) {
+      onlineSessions.forget(currentRoom.roomId, currentRoom.reconnectionToken);
+      void closeOnlineRoom(currentRoom);
+    }
+    previous.open();
+  };
+  onlineLobbyBack = { label: previous.label, open: back };
+  const panel = byId('onlineWaiting');
+  panel.classList.remove('hidden');
+  document.querySelector('.mode-grid')?.classList.add('hidden');
+  panel.innerHTML = `<p class="eyebrow">Multiplayer</p><h2>Connecting to room</h2>
+    <button class="lobby-back-button" id="backFromOnlineConnection" type="button">${previous.label}</button>`;
+  panel.querySelector<HTMLButtonElement>('#backFromOnlineConnection')!.onclick = back;
+  panel.querySelector<HTMLButtonElement>('#backFromOnlineConnection')!.focus();
   debugRecorder.start({ mode: 'online', action, format, arena, seriesMode, build: __GRIDFALL_BUILD__ });
   resetDiagnosticObservations();
   debugRecorder.event('network.connect-requested', { action, preferSavedSession });
@@ -1556,15 +1681,12 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     const client = new Client(endpoint);
     const password = (document.querySelector<HTMLInputElement>('#password')!).value;
     if (action === 'create') {
-      room = await client.create('duel', { password, format, arena, seriesMode });
-      (document.querySelector<HTMLInputElement>('#roomId')!).value = room.roomId;
+      connectedRoom = await client.create('duel', { password, format, arena, seriesMode });
     } else {
-      const roomId = (document.querySelector<HTMLInputElement>('#roomId')!).value.trim();
-      if (!roomId) return notify('Enter a room ID first.');
       const savedToken = onlineSessions.read(roomId);
       if (savedToken) {
         try {
-          room = await client.reconnect(savedToken);
+          connectedRoom = await client.reconnect(savedToken);
         } catch (error) {
           debugRecorder.event('network.saved-session-rejected', { error: error instanceof Error ? error.message : String(error) });
           // A transient failure must not destroy the only proof of seat ownership
@@ -1572,63 +1694,73 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
           throw new Error('Could not restore your session. Try the room link again. Your saved session has been kept.', { cause: error });
         }
       } else {
-        room = await client.joinById(roomId, { password });
+        connectedRoom = await client.joinById(roomId, { password });
       }
     }
-    const connectedRoom = room;
+    if (pendingOnlineConnection !== attempt) {
+      await closeOnlineRoom(connectedRoom);
+      return;
+    }
+    room = connectedRoom;
+    if (action === 'create') document.querySelector<HTMLInputElement>('#roomId')!.value = connectedRoom.roomId;
+    function receive<Payload>(type: string, listener: (data: Payload) => void) {
+      connectedRoom?.onMessage<Payload>(type, data => {
+        if (room === connectedRoom) listener(data);
+      });
+    }
     mode = 'online';
+    byId('leaveGame').textContent = 'Leave match';
     onlineReplaySummary = undefined;
     cachedOnlineReplay = undefined;
     onlineReplayDownload.cancel();
-    room.onMessage('match-replay-ready', (summary: ReplaySummary) => {
+    receive('match-replay-ready', (summary: ReplaySummary) => {
       if (room !== connectedRoom) return;
       onlineReplaySummary = summary;
       if (cachedOnlineReplay?.summary.id !== summary.id) cachedOnlineReplay = undefined;
       if (gameState.phase === 'finished' && gameState.matchEndedAt === summary.endedAt
         && !byId('matchResultsModal').classList.contains('hidden')) renderMatchResults();
     });
-    room.onMessage('match-replay-chunk', (chunk: ReplayChunk) => {
+    receive('match-replay-chunk', (chunk: ReplayChunk) => {
       if (room === connectedRoom) onlineReplayDownload.receive(chunk);
     });
-    room.onMessage('match-replay-unavailable', ({ id }: { id: string }) => {
+    receive('match-replay-unavailable', ({ id }: { id: string }) => {
       if (room === connectedRoom) onlineReplayDownload.cancel(id);
     });
     debugRecorder.event('network.connected', { roomId: room.roomId, sessionId: room.sessionId });
     debugRecorder.attachRoom(room);
     resetCombatSummary();
     updateRoomUrl(room.roomId);
-    trackOnlineSession(room, onlineSessions);
-    room.onMessage('seat', (seat: PlayerId) => { debugRecorder.event('network.seat', seat); localSeat = seat; renderAll(); });
-    room.onMessage('character-activity', (event: { playerId: PlayerId }) => { debugRecorder.event('network.character-activity', event); noteObiWanActivity(event.playerId); });
-    room.onMessage('lobby-state', (state: OnlineLobbyState) => {
+    trackOnlineSession(room, onlineSessions, () => room === connectedRoom);
+    receive('seat', (seat: PlayerId) => { debugRecorder.event('network.seat', seat); localSeat = seat; renderAll(); });
+    receive('character-activity', (event: { playerId: PlayerId }) => { debugRecorder.event('network.character-activity', event); noteObiWanActivity(event.playerId); });
+    receive('lobby-state', (state: OnlineLobbyState) => {
       debugRecorder.event('network.lobby-state', state);
       const previousState = onlineLobbyState;
       onlineLobbyState = state;
       if (previousState && sameLobbyExceptSelections(previousState, state)) renderOnlineSelectionFrames();
       else renderOnlineLobby();
     });
-    room.onMessage('combat-stack-status', (state: { submittedPlayerIds: PlayerId[] }) => { debugRecorder.event('network.combat-stack-status', state); combatStackSubmittedPlayerIds = state.submittedPlayerIds; renderCombatReveal(); });
-    room.onMessage('orkk-action', (event: OrkkActionEvent) => {
+    receive('combat-stack-status', (state: { submittedPlayerIds: PlayerId[] }) => { debugRecorder.event('network.combat-stack-status', state); combatStackSubmittedPlayerIds = state.submittedPlayerIds; renderCombatReveal(); });
+    receive('orkk-action', (event: OrkkActionEvent) => {
       debugRecorder.event('network.orkk-action', event);
       pendingOnlineOrkkVisualIntent = orkkVisualIntentForAction(event);
     });
-    room.onMessage('wizard-action', (event: WizardActionEvent) => {
+    receive('wizard-action', (event: WizardActionEvent) => {
       debugRecorder.event('network.wizard-action', event);
       pendingOnlineWizardPowerVisualIntent = wizardPowerVisualIntentForAction(event);
     });
-    room.onMessage('force-power-action', (event: ForcePowerActionEvent) => {
+    receive('force-power-action', (event: ForcePowerActionEvent) => {
       debugRecorder.event('network.force-power-action', event);
       pendingOnlineObiWanPowerVisualIntents.push(obiWanPowerVisualIntentForAction(event));
     });
-    room.onMessage('spectre-action', (event: SpectreActionEvent) => {
+    receive('spectre-action', (event: SpectreActionEvent) => {
       debugRecorder.event('network.spectre-action', event);
       pendingOnlineSpectreVisualIntent = spectreVisualIntentForAction(event);
     });
-    room.onMessage('perk-used', (event: PerkUseEvent) => { debugRecorder.event('network.perk-used', event); spawnPerkUseLabel(event); });
+    receive('perk-used', (event: PerkUseEvent) => { debugRecorder.event('network.perk-used', event); spawnPerkUseLabel(event); });
     let matchLoadToken = 0;
     let acknowledgedLoadToken = 0;
-    let releaseMatchWait: (() => void) | undefined;
-    room.onMessage('match-loading', (loading: { token: number; pendingSeats: PlayerId[] }) => {
+    receive('match-loading', (loading: { token: number; pendingSeats: PlayerId[] }) => {
       if (loading.token < matchLoadToken) return;
       matchLoadToken = loading.token;
       if (loading.pendingSeats.length > 0 && !releaseMatchWait) {
@@ -1694,7 +1826,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     });
     let queuedState: GameState | undefined;
     let preparingState = false;
-    room.onMessage('state', (state: GameState) => {
+    receive('state', (state: GameState) => {
       if (preparingState) { queuedState = state; return; }
       const resources = resourceSelection(state);
       const previousResources = resourceSelection(gameState);
@@ -1716,11 +1848,11 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
           await prepareVisibleGameGraphics();
         }
         acknowledgedLoadToken = matchLoadToken;
-        if (matchLoadToken) connectedRoom.send('assets-ready', { token: matchLoadToken });
+        if (matchLoadToken && connectedRoom && room === connectedRoom) connectedRoom.send('assets-ready', { token: matchLoadToken });
         if (releaseMatchWait) setAssetPreparationStatus('Waiting for other Players to finish loading…');
       })(), true).catch(error => reportDiagnosticError('Could not prepare online match resources.', error)).finally(() => { preparingState = false; });
     });
-    room.onMessage('error', (message: string) => {
+    receive('error', (message: string) => {
       debugRecorder.event('network.command-rejected', { message });
       pendingOnlineWizardPowerVisualIntent = null;
       pendingOnlineObiWanPowerVisualIntents = [];
@@ -1730,10 +1862,11 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       if (localSeat && pendingOnlineDanceSteps.delete(localSeat)) renderUI();
       notify(message);
     });
-    room.onMessage('notice', (message: string) => { debugRecorder.event('network.notice', message); notify(message); });
+    receive('notice', (message: string) => { debugRecorder.event('network.notice', message); notify(message); });
     room.onError((code, message) => debugRecorder.event('network.error', { code, message }));
     room.onDrop((code, reason) => {
-      if (room === connectedRoom) onlineReplayDownload.cancel();
+      if (room !== connectedRoom) return;
+      onlineReplayDownload.cancel();
       pendingOnlineDanceSteps.clear();
       debugRecorder.event('network.drop', { code, reason });
       byId('connection').classList.add('reconnecting');
@@ -1741,15 +1874,16 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       notify('Connection lost. Reconnecting automatically…');
     });
     room.onReconnect(() => {
+      if (!room || room !== connectedRoom) return;
       debugRecorder.event('network.reconnected');
-      if (!room) return;
       byId('connection').classList.remove('reconnecting', 'disconnected');
       byId('connection').innerHTML = `<span></span> Room ${room.roomId}`;
       sendRoomMessage('ready');
       notify('Reconnected to the room.');
     });
     room.onLeave((code, reason) => {
-      if (room === connectedRoom) onlineReplayDownload.cancel();
+      if (room !== connectedRoom) return;
+      onlineReplayDownload.cancel();
       releaseMatchWait?.();
       releaseMatchWait = undefined;
       setAssetPreparationStatus();
@@ -1769,10 +1903,16 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     byId('connection').innerHTML = `<span></span> Room ${room.roomId}`;
     renderOnlineLobby();
   } catch (error) {
+    if (pendingOnlineConnection !== attempt) return;
     debugRecorder.event('network.connect-failed', { error: error instanceof Error ? error.message : String(error) });
+    if (connectedRoom && room === connectedRoom) back();
+    else {
+      onlineLobbyBack = null;
+      previous.open();
+    }
     notify(error instanceof Error ? error.message : 'Could not connect to the room.');
   } finally {
-    onlineConnectionPending = false;
+    if (pendingOnlineConnection === attempt) pendingOnlineConnection = null;
   }
 }
 
@@ -1868,11 +2008,14 @@ function renderOnlineLobby() {
     : state?.characters[localSeat] ? selectedTournamentPair ? `Match 1: ${CHARACTER_SELECT_INFO[selectedTournamentPair[0]].name}; Match 2: ${CHARACTER_SELECT_INFO[selectedTournamentPair[1]].name}. Waiting for the other Player.` : 'Character confirmed. Waiting for the other Players.'
       : 'Choose your Character. Everyone may select at the same time.';
   const roomLink = multiplayerRoomUrl(roomId);
+  const back = onlineLobbyBack;
   panel.innerHTML = `<div class="room-id-copy"><label for="displayedRoomId">ROOM LINK · CTRL+C TO COPY</label><input id="displayedRoomId" value="${escapeHtml(roomLink)}" readonly spellcheck="false" aria-label="Multiplayer Room link"><button id="copyRoomId" type="button">COPY LINK</button></div><h2>${tournament ? `The Tournament · ${tournamentFirstChoice ? 'Match 2 Character' : 'Match 1 Character'}` : 'Character Select'}</h2>
     <div class="match-rules"><span>ARENA<strong>${escapeHtml(state?.arena ?? 'Nagrand Arena')}</strong></span><span>MODE<strong>${escapeHtml(state?.mode ?? '1 versus 1')}</strong></span><span>PLAYERS<strong>${state?.playerCount ?? 1} / ${requiredPlayerCount}</strong></span></div>
     <p>${orderMessage}${tournament && mayChoose ? tournamentFirstChoice ? ` Match 1: ${CHARACTER_SELECT_INFO[tournamentFirstChoice].name}. Choose a different Match 2 Character.` : ' Choose your Match 1 Character, then your Match 2 Character.' : ''}</p><div class="character-choices">
       ${ONLINE_CHARACTER_ORDER.filter((character) => character !== 'spectre').map((character) => characterSelectButton(character, 'data-character', !mayChoose || tournament && tournamentFirstChoice === character, characterSelectionFrames(character, state))).join('')}
-    </div>${tournament && tournamentFirstChoice && mayChoose ? '<button class="lobby-back-button" id="backTournamentFirst" type="button">Change Match 1 Character</button>' : ''}`;
+    </div>${tournament && tournamentFirstChoice && mayChoose ? '<button class="lobby-back-button" id="backTournamentFirst" type="button">Back to Match 1 Character</button>' : ''}
+    ${back ? `<button class="lobby-back-button" id="backFromOnlineLobby" type="button">${back.label}</button>` : ''}`;
+  panel.querySelector<HTMLButtonElement>('#backFromOnlineLobby')?.addEventListener('click', () => back?.open());
   renderPerkModeSwitch(panel, true);
   panel.querySelector<HTMLButtonElement>('#backTournamentFirst')?.addEventListener('click', () => { tournamentFirstChoice = null; renderOnlineLobby(); });
   const roomIdField = panel.querySelector<HTMLInputElement>('#displayedRoomId')!;
@@ -2572,23 +2715,20 @@ function renderMatchResults() {
     ? `<div class="series-results-list">${series.results.map(seriesMatchResults).join('')}</div>`
     : matchStatsTable(gameState.players);
   const restart = mode === 'hotseat' ? restartHotseat : null;
+  const backControl = !isReplayViewer ? `<button type="button" id="backFromMatchMenu">${matchMenuBackLabel()}</button>` : '';
   const challengeControls = challenge ? (challenge.run.next
     ? '<button type="button" id="nextChallengeDuel">' + (gameState.winner ? 'Next Duel' : 'Replay Drawn Matchup') + '</button>'
-    : '<button type="button" id="retrySaveBotChallenge" hidden>Retry Save</button>')
-    + '<button type="button" id="backFromHotseatMatch">Back</button>' : '';
-  const ladderControls = ladder
-    ? (ladder.run.next ? `<button type="button" id="nextMortalKombatDuel">${winner ? 'Climb to Next Duel' : 'Replay Drawn Duel'}</button>` : '')
-      + '<button type="button" id="backFromHotseatMatch">Back to Main Menu</button>'
-    : '';
+    : '<button type="button" id="retrySaveBotChallenge" hidden>Retry Save</button>') : '';
+  const ladderControls = ladder?.run.next
+    ? `<button type="button" id="nextMortalKombatDuel">${winner ? 'Climb to Next Duel' : 'Replay Drawn Duel'}</button>` : '';
   const ladderTitle = ladder && !ladder.run.next ? ladder.run.wins === ladder.run.duels.length ? 'Ladder cleared' : 'Run ended' : '';
   const hotseatControls = ladder ? ladderControls : challenge ? challengeControls : restart
-    ? `<button type="button" id="restartHotseatMatch"${series ? ' title="Restart the series from Match 1"' : ''}>Restart</button><button type="button" id="backFromHotseatMatch">Back</button>`
-    : '';
+    ? `<button type="button" id="restartHotseatMatch"${series ? ' title="Restart the series from Match 1"' : ''}>Restart</button>` : '';
   const replay = currentReplaySummary();
   const replaySaved = Boolean(replay && replayLibrary.isSaved(replay.id));
   const replayControls = replay ? `<button type="button" id="playMatchReplay" ${replayRequestBusy ? 'disabled' : ''}>Play Replay</button>
     <button type="button" id="saveMatchReplay" ${replayRequestBusy || replaySaved ? 'disabled' : ''}>${replaySaved ? 'Replay Saved' : 'Save Replay'}</button>` : '';
-  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${ladderTitle || (completedChallenge ? (completedChallenge.winner === 'P1' ? 'Human team wins' : 'Bot team wins') : winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results')}</h2>${durationSummary}${ladder ? `<p>${ladder.run.wins} of ${ladder.run.duels.length} opponents defeated</p>` : ''}${resultTables}${challenge ? challengeResultsSummary(challenge) : ''}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}${seriesContinuing || challenge?.run.next || ladder?.run.next ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
+  modal.innerHTML = `<section class="match-results-window">${seriesHeading}<h2 id="matchResultsTitle">${ladderTitle || (completedChallenge ? (completedChallenge.winner === 'P1' ? 'Human team wins' : 'Bot team wins') : winner ? `${escapeHtml(winner.name)} wins${series && !seriesContinuing ? ' the series' : ''}` : 'Match results')}</h2>${durationSummary}${ladder ? `<p>${ladder.run.wins} of ${ladder.run.duels.length} opponents defeated</p>` : ''}${resultTables}${challenge ? challengeResultsSummary(challenge) : ''}<div class="match-results-actions">${replayControls}${readyControls}${hotseatControls}${backControl}${seriesContinuing || challenge?.run.next || ladder?.run.next ? '' : '<button type="button" id="closeMatchResults">Review battlefield</button>'}</div></section>`;
   modal.classList.remove('hidden');
   modal.querySelector('#playMatchReplay')?.addEventListener('click', () => void useCompletedReplay(false));
   modal.querySelector('#saveMatchReplay')?.addEventListener('click', () => void useCompletedReplay(true));
@@ -2610,7 +2750,7 @@ function renderMatchResults() {
     restartButton.disabled = true;
     void restart().finally(() => { restartButton.disabled = false; });
   });
-  modal.querySelector<HTMLButtonElement>('#backFromHotseatMatch')?.addEventListener('click', () => void leaveMatch());
+  modal.querySelector<HTMLButtonElement>('#backFromMatchMenu')?.addEventListener('click', returnFromMatchMenu);
   modal.querySelectorAll<HTMLButtonElement>('[data-series-ready]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'ready-series-match', playerId: button.dataset.seriesReady as PlayerId })));
   modal.querySelector<HTMLButtonElement>('#closeMatchResults')?.addEventListener('click', () => modal.classList.add('hidden'));
 }
@@ -3749,8 +3889,9 @@ function renderFocusModal() {
   const player = gameState.players[playerId];
   if (!opening.focusByPlayer[playerId]) {
     const definition = STARTING_DECKS[player.character as keyof typeof STARTING_DECKS];
-    modal.innerHTML = `<div class="choice-dialog focus-choice-dialog"><span>STARTING DECK · CHOOSE FOCUS CARD</span><h2>${escapeHtml(player.name)}</h2><p>Choose one of all four available Focus Cards. Its type becomes your initial Focus.</p><div class="focus-choice-groups"><section class="focus-choice-group attack-focus-group"><h3>Attack Focus</h3><div class="focus-card-pair">${definition.attackFocus.map((cardId) => focusSelectionCardHtml(cardId, 'data-opening-focus-card')).join('')}</div></section><section class="focus-choice-group defend-focus-group"><h3>Defend Focus</h3><div class="focus-card-pair">${definition.defendFocus.map((cardId) => focusSelectionCardHtml(cardId, 'data-opening-focus-card')).join('')}</div></section></div></div>`;
+    modal.innerHTML = `<div class="choice-dialog focus-choice-dialog"><span>STARTING DECK · CHOOSE FOCUS CARD</span><h2>${escapeHtml(player.name)}</h2><p>Choose one of all four available Focus Cards. Its type becomes your initial Focus.</p><div class="focus-choice-groups"><section class="focus-choice-group attack-focus-group"><h3>Attack Focus</h3><div class="focus-card-pair">${definition.attackFocus.map((cardId) => focusSelectionCardHtml(cardId, 'data-opening-focus-card')).join('')}</div></section><section class="focus-choice-group defend-focus-group"><h3>Defend Focus</h3><div class="focus-card-pair">${definition.defendFocus.map((cardId) => focusSelectionCardHtml(cardId, 'data-opening-focus-card')).join('')}</div></section></div><button class="focus-back-button" id="backFromOpeningFocus" type="button">${matchMenuBackLabel()}</button></div>`;
     modal.querySelectorAll<HTMLButtonElement>('[data-opening-focus-card]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'choose-focus-card', playerId, cardId: button.dataset.openingFocusCard as any })));
+    modal.querySelector('#backFromOpeningFocus')!.addEventListener('click', returnFromMatchMenu);
     return;
   }
   const focus = opening.focusByPlayer[playerId]!;
@@ -8152,7 +8293,7 @@ function createCell(cell: Cell) {
     : 0;
   if (arena.id === 'pipe') texturePipeTile(mesh, cell.x, cell.y, pipeTint, renderer.capabilities.getMaxAnisotropy(), pipeTerrain);
   if (arena.id === 'trench') {
-    const preserveColor = !trenchSquare && (ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null);
+    const preserveColor = kamelotPainted || !trenchSquare && (ownerOne || ownerTwo || ownerThree || drawSquare || unclaimedPlacementBase || claimedColor !== null);
     textureTrenchTile(mesh, label, renderer.capabilities.getMaxAnisotropy(), preserveColor);
   }
   if ((lordaeron || arena.id === 'swamp') && !highGround) {
@@ -8205,9 +8346,10 @@ function createCell(cell: Cell) {
           uv[i * 2 + 1] = (0.86 - positions.getZ(i)) / 1.72;
         }
         child.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-        child.material.emissive.setHex(0x000000);
+        child.material.emissive.setHex(kamelotPainted ? emissive : 0x000000);
+        if (kamelotPainted) child.material.emissiveIntensity = material.emissiveIntensity;
         child.userData.slideBaseEmissiveIntensity = child.material.emissiveIntensity;
-        textureTrenchTile(child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, label, renderer.capabilities.getMaxAnisotropy());
+        textureTrenchTile(child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, label, renderer.capabilities.getMaxAnisotropy(), kamelotPainted);
       });
     }
     ramp.userData.cell = cell;

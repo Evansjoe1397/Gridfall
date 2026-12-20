@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { STARTING_DECKS, applyCommand, baseSquareAt, cardDefinition, createHotseatTestState, kamelotChanges, type Cell, type GameState } from '../shared/game.ts';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import * as THREE from 'three';
+import ts from 'typescript';
+import { LORDAERON_ARENA, THE_TRENCH_ARENA } from '../shared/arenas.ts';
+import { STARTING_DECKS, applyCommand, baseSquareAt, cardDefinition, cellLabel, createHotseatTestState, createTrenchTestState, isBonusDrawSquare, kamelotChanges, type Cell, type GameState } from '../shared/game.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 const step = (state: GameState, command: Parameters<typeof applyCommand>[1]): GameState => {
@@ -254,4 +259,63 @@ assert.equal(rewarded.phase, 'active');
 assert.equal(rewarded.players.P1.hand.filter((card) => card.cardId === 'overpower').length, 2);
 assert.equal(new Set(rewarded.players.P1.hand.map((card) => card.instanceId)).size, 2);
 
-console.log('Kamelot Stance checks passed.');
+const trench = createTrenchTestState(false, 'fyrebanks', 'merylin');
+trench.objects = [];
+let paintedTrench = trench;
+for (const label of ['E5', 'F5']) {
+  paintedTrench.phase = 'active';
+  paintedTrench.activePlayerId = 'P2';
+  Object.assign(paintedTrench.players.P2, {
+    position: cell(label), perkUsed: false, actionsRemaining: 2,
+    hand: [{ instanceId: 'paint', cardId: 'kamelot-stance' }],
+  });
+  paintedTrench = step(paintedTrench, { type: 'play-perk', playerId: 'P2', cardInstanceId: 'paint', destination: 'direct' });
+}
+
+function tileFunction(path: string, name: string) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+  const fn = file.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+  assert.ok(fn, name);
+  return fn.getText(file);
+}
+const ownerColor = 0xff8296;
+const scene = new THREE.Scene();
+const tileMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
+const renderTile = runInNewContext(ts.transpile(
+  tileFunction('../src/trench-tile-textures.ts', 'textureTrenchTile')
+    .replace('export function', 'function')
+    .replace('import.meta.env.BASE_URL', '"/"')
+  + '\n' + tileFunction('../src/main.ts', 'createCell') + '\ncreateCell;',
+  { target: ts.ScriptTarget.ES2022 },
+), {
+  THREE, scene, cellMeshes: tileMeshes, gameState: paintedTrench,
+  visualArena: () => THE_TRENCH_ARENA, placementState: () => undefined,
+  LORDAERON_ARENA, cellLabel, baseSquareAt, kamelotChanges, isBonusDrawSquare,
+  playerUiColor: () => ownerColor, polishedNagrandTiles: () => false,
+  STANDARD_HIGHGROUND_HEIGHT: 0.5, STANDARD_HIGHGROUND_CENTER_Y: 0.2,
+  worldPosition: () => new THREE.Vector3(), trenchTileDepth: () => 0.2,
+  renderer: { capabilities: { getMaxAnisotropy: () => 1 } },
+  samples: new Map(), loadGameTexture: async () => new THREE.Texture(),
+  createSlideRamp: (_cell: Cell, color: number) => {
+    const ramp = new THREE.Group();
+    const surface = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color }));
+    surface.name = 'SlideRampSurface';
+    ramp.add(surface);
+    return ramp;
+  },
+}) as (position: Cell) => void;
+for (const label of ['E5', 'F5', 'C5']) renderTile(cell(label));
+await new Promise<void>(resolve => setImmediate(resolve));
+for (const [index, tint] of [ownerColor, ownerColor, 0xffffff].entries()) {
+  const tile = tileMeshes[index];
+  assert.ok(tile.material.map, 'The trench texture has loaded.');
+  assert.equal(tile.material.color.getHex(), tint, 'Painting retains the owner color after the trench texture loads.');
+  const ramp = tile.getObjectByName('SlideRampSurface') as typeof tile | undefined;
+  if (index > 0) {
+    assert.ok(ramp?.material.map);
+    assert.equal(ramp.material.color.getHex(), tint, 'Painted slide ramps retain the owner color too.');
+  }
+}
+
+console.log('Kamelot Stance rules and Trench paint checks passed.');

@@ -170,4 +170,4 @@ for (const bot of DUEL_BOT_CHARACTERS) {
   P1.hand[0].oracleValue = 3;
   assert.deepEqual(observeMerylinMatch(fight), hiddenCharge, bot + ' cannot see private Oracle DEF');
 }
-console.log('Oracle checks passed: charge, visibility, forced defense, painted Squares, simultaneous preview, random post-combat reveal, redraw reset, and counterplay across all five bots.');
+console.log('Oracle checks passed: charge, visibility, forced defense, painted Squares, simultaneous preview, random post-combat reveal, redraw reset, and counterplay across the duel bot roster.');

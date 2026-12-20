@@ -17,7 +17,7 @@ type Options = { characters: { character: string; name: string }[]; arenas: { ar
 export function mountStatisticsPanel(button: HTMLElement, challengeRoster: readonly HotseatCharacterId[]): HTMLDialogElement {
   const dialog = document.createElement('dialog'); dialog.id = 'statisticsDialog'; dialog.className = 'statistics-dialog';
   dialog.setAttribute('aria-labelledby', 'statisticsTitle');
-  dialog.innerHTML = `<header><h2 id="statisticsTitle">Statistics</h2><div class="statistics-header-actions"><button type="button" data-bot-challenge>Bot Challenge Stats</button><button type="button" data-close aria-label="Close statistics">Close</button></div></header>
+  dialog.innerHTML = `<header><h2 id="statisticsTitle">Statistics</h2><div class="statistics-header-actions"><button type="button" data-bot-challenge>Bot Challenge Stats</button><button type="button" data-close>Back to Main Menu</button></div></header>
     <nav class="statistics-tabs" aria-label="Statistics views"><button type="button" data-tab="overview" aria-current="page">Overview</button><button type="button" data-tab="matchups">Matchups</button><button type="button" data-tab="history">History <span data-total></span></button><button type="button" data-tab="import" hidden>Import</button></nav>
     <form class="statistics-filters">
       <label>Character<select name="character"><option value="">All characters</option></select></label>
