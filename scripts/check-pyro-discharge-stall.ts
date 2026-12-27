@@ -24,12 +24,13 @@ const context: Record<string, any> = {
   worldPosition: (cell: { x: number; y: number }) => new THREE.Vector3(cell.x, 0, cell.y),
   dummyGroups: new Map(), gameState: structuredClone(fixture.observation.state),
   fireboltAnimations: [], spellProjectileAnimations: [], moonwaveAnimations: [], repentFireAnimations: [], holyFireAnimations: [],
+  burningTransitionsPending: false,
   completedAttackEffectAnimations: new Set(), pendingDamageVisuals: new Map(),
   spawnDamageVisual: (...args: any[]) => { released.push(args); displayedHp -= args[1]; },
   debugRecorder: { event: (kind: string, data: unknown) => diagnostics.push({ kind, data }) },
   syncBoard() {}, combatAnimationImpactPending: () => false, postCombatVisualNotBefore: 0,
   finishingBlowVisualsActive: () => context.fireboltAnimations.length > 0,
-  spellblockVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
+  spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
   pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map(),
 };
 runInNewContext(ts.transpile(['startFireSpellVisual', 'releaseCompletedEffectDamageVisuals', 'updateSpellProjectiles', 'botPresentationBusy'].map(extract).join('\n'), { target: ts.ScriptTarget.ES2022 }), context);

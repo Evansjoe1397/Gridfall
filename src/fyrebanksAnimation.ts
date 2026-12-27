@@ -31,11 +31,11 @@ export const FYREBANKS_RELEASE_SECONDS = {
   [IMMOLATE_CLIP]: (35 - 1) / 30,
 } as const;
 export type FyrebanksCast = keyof typeof FYREBANKS_RELEASE_SECONDS;
-export const fyrebanksGait = (squares: number) => squares <= 2 ? 'Look_around_walk' : 'Running';
-export const fyrebanksMovementDuration = (squares: number, distance = squares * 1.92) =>
-  fyrebanksGait(squares) === 'Running' ? squares * 350 : distance * 870 / 1.92;
+export const fyrebanksGait = (squares: number, fastRun = false) => !fastRun && squares <= 2 ? 'Look_around_walk' : 'Running';
+export const fyrebanksMovementDuration = (squares: number, distance = squares * 1.92, fastRun = false) =>
+  fyrebanksGait(squares, fastRun) === 'Running' ? squares * 350 : distance * 870 / 1.92;
 
-export type FyrebanksMotion = { squares: number; travelledDistance: number };
+export type FyrebanksMotion = { squares: number; travelledDistance: number; fastRun?: boolean };
 
 export class FyrebanksAnimation {
   readonly wardAnchor?: THREE.Object3D;
@@ -230,7 +230,7 @@ export class FyrebanksAnimation {
     }
     if (this.cast && !this.current?.isRunning()) this.cast = undefined;
     if (!this.cast) {
-      let name = motion ? fyrebanksGait(motion.squares) : 'Idle';
+      let name = motion ? fyrebanksGait(motion.squares, motion.fastRun) : 'Idle';
       if (name === 'Idle' && !holdIdle && !busy) {
         if (this.playingFire && this.current?.isRunning()) name = playingClip;
         else if (this.current?.getClip().name === 'Idle') {

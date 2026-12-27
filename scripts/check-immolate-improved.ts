@@ -75,11 +75,7 @@ for (const stack of [false, true]) {
   // Lens uses captured magnified FP; absorption still uses caster Range, not the Lens.
   state = setup(stack); state.players.P2.position = cell(4); burn(state);
   assert.ok(summonLens(state, 'P1', cell(3)));
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id });
-  const selection = JSON.stringify(state);
-  const cancelled = step(state, { type: 'cancel-targeting', playerId: 'P1' });
-  assert.equal(gained(cancelled), 0); assert.equal(cancelled.players.P1.actionsRemaining, 2);
-  state = step(JSON.parse(selection), { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   assert.equal(state.pendingAttack?.fyrePoints, 3); state = defend(state);
   assert.equal(state.combatReveal?.attackTotal, 6); assert.equal(gained(state), 2);
   assert.equal(state.objects.filter((object) => object.kind === 'lens').length, 1);
@@ -108,8 +104,7 @@ for (const stack of [false, true]) {
 
   state = setup(stack); state.players.P1.attackRange = 1; state.players.P2.position = cell(5); burn(state);
   assert.ok(summonLens(state, 'P1', cell(3)));
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id });
-  state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = defend(state); assert.equal(gained(state), 0, 'Lens extends targeting, not caster absorption Range.');
   assert.equal(state.combatReveal?.attackTotal, 2); assert.equal(state.players.P2.hand.filter((card) => card.cardId === 'burning').length, 2);
 

@@ -30,8 +30,7 @@ function keep(state: GameState): GameState { return step(state, { type: 'lens-pu
 function fight(state: GameState, defense: CardTypeId = 'defend-1', through = true): GameState {
   state.players.P2.hand = [{ instanceId: 'defense', cardId: defense }];
   if (through) {
-    state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects.find((object) => object.kind === 'lens')!.id });
-    state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+    state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   } else state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = step(state, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' });
   while (state.phase === 'choosing-combat-stack') {
@@ -164,9 +163,6 @@ for (const stack of [false, true]) {
   state = acknowledge(fight(state, 'defend-1', false));
   assert.equal(state.players.P1.lensBurningReady, true, 'An ordinary Attack does not consume the Lens bonus.');
   assert.equal(burning(state, 'P2'), 0);
-  state = keep(place(use(setup(stack), 3)));
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id });
-  state = step(state, { type: 'cancel-targeting', playerId: 'P1' }); assert.equal(state.players.P1.lensBurningReady, true);
   state = keep(place(use(setup(stack), 3))); state.players.P1.hand[0].cardId = 'arch-beam';
   state = acknowledge(fight(state)); assert.equal(burning(state, 'P2'), 2, 'Arch Beam and Lens apply independently.');
   state = keep(place(use(setup(stack), 3))); state.players.P1.hand[0].cardId = 'pyrodash';

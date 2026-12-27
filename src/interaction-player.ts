@@ -9,7 +9,6 @@ export function interactionPlayer(state: GameState): PlayerId {
   }
   if (state.lensPerk) return state.lensPerk.casterId;
 
-  if (state.lensSelection) return state.lensSelection.playerId;
   if (state.phase === 'choosing-pyrodash-direction') return state.pyrodash?.playerId ?? state.activePlayerId;
   if (state.phase === 'choosing-mockingjay-defense') return state.pendingAttack?.defenderId ?? state.activePlayerId;
   if (state.phase === 'choosing-mockingjay-narrative') return (state as GameStateWithMockingjay).mockingjayNarrativeSpend?.playerId ?? state.activePlayerId;

@@ -152,14 +152,10 @@ state = setup(); ignite(state); state = choose(use(state, 1), true);
 state = step(state, { type: 'free-move', playerId: 'P1' }); assert.equal(state.players.P1.fyrestarter, undefined); assert.equal(state.players.P1.movementRemaining, 2);
 assert.equal(applyCommand(state, ordinaryDash).ok, false, 'Free Move cannot unlock ordinary Dash after interrupting Fyrestarter Dash.');
 
-// Invalid Actions and cancelled Lens targeting preserve the active Dash exactly.
+// Invalid Actions preserve the active Dash exactly.
 state = setup(); ignite(state); state = choose(use(state, 1), true);
 const invalid = applyCommand(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'missing', targetId: 'P2' });
 assert.equal(invalid.ok, false); assert.deepEqual(invalid.state, state);
-assert.ok(summonLens(state, 'P1', cell(3))); const beforeLens = JSON.stringify(state);
-state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id });
-assert.equal(state.players.P1.fyrestarter, undefined); state = step(state, { type: 'cancel-targeting', playerId: 'P1' });
-assert.equal(JSON.stringify(state), beforeLens);
 
 // Level 3 cap, departure placement, action interruption and exact movement undo.
 state = setup(); ignite(state); state.players.P1.moveRange = 5; state = choose(use(state, 3), true);

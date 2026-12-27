@@ -123,8 +123,7 @@ for (const stack of [false, true]) {
   state = acknowledge(fight(state)); assert.deepEqual(state.players.P1.position, cell('C4')); assert.deepEqual(lenses(state)[0].position, cell('D4'), 'A partial retreat still uses the vacated origin.');
   state = setup(stack); state.players.P2.position = cell('G4'); state.objects.push(object('Retreat Column', 'C4', 'wall-pillar'));
   assert.ok(summonLens(state, 'P1', cell('E4'))); const remoteTargetLens = lenses(state)[0].id;
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: remoteTargetLens });
-  state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = acknowledge(fight(state, 'defend-1', false, true));
   assert.equal(lenses(state)[0].id, remoteTargetLens, 'Use the actual magnified enemy, not the intermediary Lens, for common adjacency.');
   state = setup(stack); Object.assign(state, { arenaId: 'trench' }); state.elevations = { D4: 1 };
@@ -132,11 +131,10 @@ for (const stack of [false, true]) {
   state = setup(stack); state.players.P1.position = cell('E4'); state.players.P2.position = cell('F4'); state.players.P1.attackRange = 3;
   Object.assign(state, { arenaId: 'trench' }); state.elevations = { D4: 1 }; state.objects.push(object('Sliding Box', 'D4'));
   state = acknowledge(fight(state)); assert.deepEqual(state.players.P1.position, cell('E4')); assert.deepEqual(state.objects.find((entry) => entry.id === 'Sliding Box')?.position, cell('A4'), 'Transferred momentum also respects Object Slides.');
-  state = setup(stack); state.players.P2.position = cell('F5'); assert.ok(summonLens(state, 'P1', cell('E4')));
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: lenses(state)[0].id });
-  state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+  state = setup(stack); state.players.P2.position = cell('G5'); assert.ok(summonLens(state, 'P1', cell('E4')));
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = acknowledge(fight(state, 'defend-1', false, true));
-  assert.deepEqual(state.players.P1.position, cell('A4'), 'Magnified Attack retreats opposite the incoming Lens leg.'); assert.equal(lenses(state).length, 2); assert.deepEqual(lenses(state)[1].position, cell('D4'));
+  assert.deepEqual(state.players.P1.position, cell('B4'), 'Magnified Attack retreats opposite the incoming Lens leg.'); assert.equal(lenses(state).length, 2); assert.deepEqual(lenses(state)[1].position, cell('D4'));
   state = acknowledge(fight(setup(stack), 'fire-shield'));
   assert.equal(burning(state), 1); assert.equal(burning(state, 'P1'), 1, 'Pocket Lens Burning precedes Fire Shield retaliation.');
   state = setup(stack); assert.ok(modifySquare(state, cell('C4'), 'patch-of-flames'));

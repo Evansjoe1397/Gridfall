@@ -67,7 +67,7 @@ import { DragonClawsFire } from './dragonClawsFire.ts';
 import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, POCKET_LENS_HAND_YAW, POCKET_LENS_SLIDE_MS, pocketLensSlideStartSeconds, fyrebanksMovementDuration, type FyrebanksCast } from './fyrebanksAnimation.ts';
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
-import { canTargetObjectWithAttack, lensAttackTargets, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
+import { canTargetObjectWithAttack, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
 import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
@@ -707,7 +707,7 @@ document.querySelector('#finishDanceButton')!.addEventListener('click', () => {
   if (gameState.phase === 'choosing-ray-of-fire-square') { dispatch({ type: 'cancel-targeting', playerId: actingPlayer() }); return; }
   if (gameState.players[actingPlayer()].fyrestarter?.stage === 'active') { dispatch({ type: 'fyrestarter-dash', playerId: actingPlayer(), use: false }); return; }
   if (gameState.phase === 'choosing-lens-push') dispatch({ type: 'lens-push', playerId: actingPlayer(), to: null });
-  else if (gameState.lensPerk || gameState.lensSelection) dispatch({ type: 'cancel-targeting', playerId: actingPlayer() });
+  else if (gameState.lensPerk) dispatch({ type: 'cancel-targeting', playerId: actingPlayer() });
   else if ((gameState.phase as string) === 'choosing-yamato-move') dispatch({ type: 'yamato-move', playerId: actingPlayer(), to: null });
   else if (gameState.phase === 'choosing-lichdom-target') dispatch({ type: 'lichdom-decline-phylactery', playerId: actingPlayer() });
   else if ((gameState.phase as string) === 'choosing-dakkoth-phylactery-target' || (gameState.phase as string) === 'choosing-wreckna-phylactery-replace') dispatch({ type: 'wreckna-phylactery-decline', playerId: actingPlayer() });
@@ -954,7 +954,6 @@ window.addEventListener('keydown', (event) => {
 function isWaitingForResolvedCardTarget() {
   if (gameState.phase === 'choosing-ray-of-fire-square') return true;
   if (gameState.lensPerk) return true;
-  if (gameState.lensSelection && (gameState.phase === 'choosing-lens-target' || gameState.phase === 'confirming-lens-destruction')) return true;
   if (gameState.phase === 'choosing-spectre-perk-origin' && Boolean((gameState as any).spectrePerkOrigin)) return true;
   if (gameState.phase === 'choosing-spirit-guardian-square' && (Boolean((gameState as GameState & { spiritGuardian?: unknown }).spiritGuardian) || Boolean((gameState as any).spectreReplicaPlacement))) return true;
   if (gameState.phase === 'choosing-arkane-arow-target' && Boolean((gameState as any).spectreShadow)) return true;
@@ -2113,7 +2112,6 @@ function dispatch(command: GameCommand, fromBot = false) {
     spectre: spectreActionEventForCommand(previousGameState, command),
   })) ?? completedHotseatReplay;
   selection.send({ type: 'CLEAR' });
-  if (command.type === 'cancel-targeting' && previousGameState.lensSelection && gameState.phase === 'active') selection.send({ type: 'SELECT_ATTACK', cardInstanceId: previousGameState.lensSelection.cardInstanceId });
   if (orkkVisualIntent) applyOrkkVisualIntent(orkkVisualIntent);
   renderAll();
   if (perkUseEvent) spawnPerkUseLabel(perkUseEvent);
@@ -2376,11 +2374,9 @@ function renderUI() {
   if (gameState.phase === 'choosing-blink-discard') prompt.textContent = 'Blink · Discard a Card';
   if (gameState.phase === 'choosing-base-placement') prompt.textContent = `${gameState.players[gameState.activePlayerId].name}: choose a Square on a bright red unclaimed base`;
   if (gameState.phase === 'choosing-preparation-discard') prompt.textContent = 'Preparation: select any eligible Card from your Hand to discard';
-  if (gameState.phase === 'choosing-lens-target') prompt.textContent = gameState.lensSelection?.entryId ? 'Second Lens: select a highlighted enemy or Object within Range 2' : 'Lens: select a highlighted enemy, Object or second Lens within Range 2';
   if (gameState.phase === 'choosing-lens-square') prompt.textContent = 'Summon Lens: choose an adjacent Square · At two Lenses, replace your oldest · Esc to cancel';
   if (gameState.phase === 'choosing-ray-of-fire-square') prompt.textContent = `Ray of Fire: choose a Square within Range ${effectiveAttackRange(gameState, actor)} · Fire includes your Square and the target · Esc to cancel`;
   if (gameState.phase === 'choosing-lens-push') prompt.textContent = 'Summon Lens: choose a highlighted push direction, or Keep Lens here · Esc cancels the entire Perk';
-  if (gameState.phase === 'confirming-lens-destruction') prompt.textContent = 'Lens: confirm the Object Attack or cancel.';
   if (gameState.phase === 'choosing-pyrodash-direction') prompt.textContent = `Pyrodash: click a highlighted lane ${gameState.pyrodash?.lens ? 'from the Lens ' : ''}toward the target · ${(gameState.pyrodash?.fp ?? 0) + (gameState.pyrodash?.burningDiscarded ?? 0)} Squares (FP+X; X = ${gameState.pyrodash?.burningDiscarded ?? 0} Burning Cards spent) · Reflections are automatic`;
   if (gameState.phase === 'choosing-snowball-discard') prompt.textContent = 'Snowball Effect: select any eligible Card from your Hand to discard';
   if (gameState.phase === 'choosing-grimoire-discard') {
@@ -2439,11 +2435,6 @@ function renderUI() {
     cancelDanceButton.disabled = !canLocalAct(actingPlayer());
   }
   cancelDanceButton.title = canDeclineLichdom ? 'Keep your HP, draw Lichdom\'s Card, and continue with its Level 3 effect if available.' : choosingYamatoMove ? 'Resolve Yamato without moving.' : danceOccupied ? 'Shinobi must leave the occupied Square before cancelling.' : 'End Dance Through movement early.';
-  if (gameState.lensSelection) {
-    cancelDanceButton.classList.remove('hidden'); cancelDanceButton.textContent = 'Cancel Lens';
-    cancelDanceButton.disabled = !canLocalAct(gameState.lensSelection.playerId);
-    cancelDanceButton.title = 'Restore the Card, Action and selections from before targeting the Lens.';
-  }
   if (gameState.lensPerk) {
     cancelDanceButton.classList.remove('hidden');
     cancelDanceButton.textContent = gameState.phase === 'choosing-lens-push' ? 'Keep Lens here' : 'Cancel Summon Lens';
@@ -3501,15 +3492,6 @@ function renderFlurryModal() {
     modal.innerHTML = `<div class="choice-dialog"><span>FYRESTARTER</span><h2>Use Fyrestarter Dash?</h2><p>Choose your route regardless of Pyro Charges. Burning pays automatically. Otherwise, discard one eligible Card. Spending all Dash MOV or selecting End Turn ends your turn.</p><div class="choice-cards"><button id="fyrestarterDash" ${canPay ? '' : 'disabled'}><strong>Dash</strong></button><button id="fyrestarterSkip"><strong>Skip Dash</strong></button></div></div>`;
     modal.querySelector('#fyrestarterDash')?.addEventListener('click', () => dispatch({ type: 'fyrestarter-dash', playerId, use: true }));
     modal.querySelector('#fyrestarterSkip')?.addEventListener('click', () => dispatch({ type: 'fyrestarter-dash', playerId, use: false }));
-    return;
-  }
-  if (gameState.phase === 'confirming-lens-destruction' && gameState.lensSelection) {
-    const playerId = gameState.lensSelection.playerId;
-    modal.classList.toggle('hidden', !canLocalAct(playerId));
-    if (!canLocalAct(playerId)) { modal.innerHTML = ''; return; }
-    modal.innerHTML = '<div class="choice-dialog"><span>LENS</span><h2>Destroy the Lens?</h2><p>Continuing destroys the Lens and resolves the usual Object Attack effects.</p><div class="choice-cards"><button id="lensDestroy"><strong>Destroy Lens</strong></button><button id="lensCancel"><strong>Cancel</strong></button></div></div>';
-    modal.querySelector('#lensDestroy')?.addEventListener('click', () => dispatch({ type: 'lens-destroy', playerId }));
-    modal.querySelector('#lensCancel')?.addEventListener('click', () => dispatch({ type: 'cancel-targeting', playerId }));
     return;
   }
   if (gameState.phase === 'choosing-pyrodash-direction') {
@@ -5768,17 +5750,6 @@ function attackPlayerFromHits(hits: THREE.Intersection[]) {
   return directPlayerHit ?? playerOnClickedCell?.id;
 }
 
-function lensTargetFromHits(hits: THREE.Intersection[]) {
-  const targets = lensAttackTargets(gameState);
-  const playerTarget = hits.map(hit => hitUserData<PlayerId>(hit, 'playerId'))
-    .map(id => targets.find(body => body.kind === 'player' && body.id === id)).find(Boolean);
-  const objectTarget = hits.map(hit => hitUserData<string>(hit, 'objectId'))
-    .map(id => targets.find(body => body.kind !== 'player' && body.id === id)).find(Boolean);
-  const square = hits.find(hit => hit.object.userData.cell)?.object.userData.cell as Cell | undefined;
-  return playerTarget ?? objectTarget
-    ?? (square ? targets.find(body => cellLabel(body.position) === cellLabel(square)) : undefined);
-}
-
 function developerHoverTarget() {
   if (!boardPointerPosition || cameraGrab || touchCameraPan || game.classList.contains('hidden')) return '—';
   const { clientX, clientY } = boardPointerPosition;
@@ -6156,10 +6127,10 @@ renderer.setAnimationLoop((time) => {
       const squares = locomoting && !movement?.forced && !movement?.verticalOnly ? movement?.travelSquares : undefined;
       let motion;
       if (squares && movement) {
-        const travelledDistance = squares <= 2
+        const travelledDistance = !movement.fastRun && squares <= 2
           ? merylinRouteMotion([movement.from, ...(movement.path?.length ? movement.path : [movement.to])], movement.routeProgress ?? 0).travelledDistance
           : 0;
-        motion = { squares, travelledDistance };
+        motion = { squares, travelledDistance, fastRun: movement.fastRun };
       }
       if (!updateFyrebanksDash(id, group, time, deltaSeconds)) {
         updateFyrebanksAnimation(group, time, pose, deltaSeconds, false, motion, holdIdle, moving);
@@ -7213,6 +7184,25 @@ function syncSpellProjectiles() {
       });
     }
   }
+}
+
+function queueTriggeredDamageVisual(animationId: string, damage: PendingDamageVisual) {
+  // Combat impact can defer damage ingestion until an Object's movement is
+  // already playing (or even finished). Its initial queue has been consumed.
+  for (const animation of objectMovementAnimations.values()) {
+    if (animation.animationId !== animationId) continue;
+    if (animation.impactTriggered) {
+      spawnDamageVisual(damage.playerId, damage.amount, damage.collision, damage.fatal, damage.effect);
+    } else {
+      (animation.impactDamage ??= []).push(damage);
+    }
+    return;
+  }
+  if (completedObjectMovementAnimationIds.has(animationId)) {
+    spawnDamageVisual(damage.playerId, damage.amount, damage.collision, damage.fatal, damage.effect);
+    return;
+  }
+  pendingDamageVisuals.set(animationId, [...(pendingDamageVisuals.get(animationId) ?? []), damage]);
 }
 
 function releaseCompletedEffectDamageVisuals() {
@@ -12656,9 +12646,9 @@ function syncBoard() {
           : !forced && character === 'magician'
             ? archmageMovementDuration(travelSquares, fastRun)
           : !forced && character === 'fyrebanks'
-            ? fyrebanksMovementDuration(travelSquares, travelSquares <= 2
+            ? fyrebanksMovementDuration(travelSquares, !fastRun && travelSquares <= 2
               ? merylinRouteMotion([from, ...(visualPath.length ? visualPath : [target])], 1).travelledDistance
-              : undefined)
+              : undefined, fastRun)
           : !forced && character === 'orkk'
               ? orkkMovementDuration(travelSquares, fastRun)
               : !forced && character === 'spectre'
@@ -12925,7 +12915,7 @@ function syncBoard() {
       processedObjectPushAnimations.add(event.id);
       const pendingDamage = { playerId: event.damage.playerId, amount: event.damage.amount, collision: event.damage.collision, fatal: event.damage.fatal, effect: event.damage.effect, triggerRouteProgress: event.damage.triggerRouteProgress };
       if (event.damage.triggerAnimationId) {
-        pendingDamageVisuals.set(event.damage.triggerAnimationId, [...(pendingDamageVisuals.get(event.damage.triggerAnimationId) ?? []), pendingDamage]);
+        queueTriggeredDamageVisual(event.damage.triggerAnimationId, pendingDamage);
       } else spawnDamageVisual(event.damage.playerId, event.damage.amount, event.damage.collision, event.damage.fatal, event.damage.effect);
       return;
     }
@@ -13507,10 +13497,6 @@ function fyreCellAtPointer() {
   fyrePickPointer = boardPointerPosition;
   fyrePickState = gameState;
   const hits = boardHitsAt(boardPointerPosition.clientX, boardPointerPosition.clientY);
-  if (gameState.phase === 'choosing-lens-target') {
-    fyrePickedCell = lensTargetFromHits(hits)?.position;
-    return fyrePickedCell;
-  }
   const square = hits.find(hit => hit.object.userData.cell)?.object.userData.cell as Cell | undefined;
   const playerId = attackPlayerFromHits(hits);
   const objectId = hits.find(hit => hit.object.userData.objectId)?.object.userData.objectId;
@@ -13535,7 +13521,7 @@ function updateFyreAttackPreview(preview?: typeof fyreAttackPreview) {
 function updateFyrebanksPreview() {
   if (isReplayViewer) return;
   const player = gameState.players[actingPlayer()];
-  if (player.character !== 'fyrebanks' || !canLocalAct(player.id) || !['active', 'defending', 'choosing-ray-of-fire-square', 'choosing-lens-target'].includes(gameState.phase)
+  if (player.character !== 'fyrebanks' || !canLocalAct(player.id) || !['active', 'defending', 'choosing-ray-of-fire-square'].includes(gameState.phase)
     || (gameState.phase === 'defending' ? gameState.pendingAttack?.defenderId : gameState.activePlayerId) !== player.id) {
     fyrePointsLabel.hidden = true;
     lensPreviewRoute = undefined;
@@ -13546,7 +13532,7 @@ function updateFyrebanksPreview() {
     return;
   }
   const selectionValue = selection.getSnapshot().context.selection;
-  const selectedId = gameState.lensSelection?.cardInstanceId ?? ('cardInstanceId' in selectionValue ? selectionValue.cardInstanceId : undefined);
+  const selectedId = 'cardInstanceId' in selectionValue ? selectionValue.cardInstanceId : undefined;
   const selected = player.hand.find(card => card.instanceId === selectedId);
   const hovered = document.querySelector<HTMLButtonElement>('#hand button:hover, #spellEchoBars button:hover:not(.can-place)');
   const handId = hovered?.dataset.defend ?? hovered?.dataset.instance;
@@ -13577,20 +13563,14 @@ function updateFyrebanksPreview() {
   let target: { cell: Cell; ownerId?: PlayerId; fp: number } | undefined;
   let points: number | undefined;
   lensPreviewRoute = undefined;
-  const lens = gameState.objects.find(entry => entry.id === gameState.lensSelection?.lensId);
-  const entryLens = gameState.objects.find(entry => entry.id === gameState.lensSelection?.entryId);
   if (cell && pendingRay && rayOfFirePath(gameState, player.id, cell)) target = { cell, fp: 0 };
-  else if (cell && (gameState.phase === 'active' || gameState.lensSelection)) {
+  else if (cell && gameState.phase === 'active') {
     const enemy = Object.values(gameState.players).find(body => body.id !== player.id && body.hp > 0 && !body.wrecknaInsideTombId && cellLabel(body.position) === cellLabel(cell));
     const object = gameState.objects.find(entry => cellLabel(entry.position) === cellLabel(cell));
     const objectTarget = !enemy && object?.kind !== 'spectre-replica' ? object : undefined;
-    const lensBody = lens && lensAttackTargets(gameState).find(body => cellLabel(body.position) === cellLabel(cell));
     let relays: BoardObject[] = [];
-    if (lens && lensBody && lensBody.kind !== 'lens') {
-      relays = entryLens ? [entryLens, lens] : [lens];
-      target = { cell, ownerId: lensBody.ownerId, fp: lensAttackFyrePoints(gameState, player, relays[0].position, cell, lens.position) };
-    } else if (!lens && (enemy || (selected && objectTarget && canTargetObjectWithAttack(objectTarget, selected.cardId))
-      || (object?.kind === 'spectre-replica' && object.ownerId !== player.id))) {
+    if (enemy || (selected && objectTarget && canTargetObjectWithAttack(objectTarget, selected.cardId))
+      || (object?.kind === 'spectre-replica' && object.ownerId !== player.id)) {
       const cards = selected ? [selected] : enemy ? player.hand : [];
       const attack = cards.find(card => cardDefinition(card).kind === 'attack' && selectedAttackCanReach(player, card, cell, objectTarget));
       if (attack) {
@@ -13640,7 +13620,6 @@ function highlightCells() {
   fyrePreviewState = undefined;
   fyrePickState = undefined;
   targetHighlightsDirty = true;
-  const lensTargets = lensAttackTargets(gameState);
   movementPreviewRoutes.clear();
   shieldPreviewRoutes.clear();
   if (gameState.phase === 'choosing-arm-da-wiz-target' && gameState.armDaWiz && canLocalAct(gameState.armDaWiz.casterId)) {
@@ -13684,7 +13663,6 @@ function highlightCells() {
       return;
     }
     const pyrodashHeading = canLocalAct(actor.id) ? pyrodashDirectionAt(gameState, cell) : undefined;
-    const lensTargetValid = Boolean(gameState.lensSelection && canLocalAct(gameState.lensSelection.playerId) && lensTargets.some((body) => cellLabel(body.position) === cellLabel(cell)));
     const playerOnCell = Object.values(gameState.players).find((player) => player.hp > 0 && player.position.x === cell.x && player.position.y === cell.y);
     const objectsOnCell = gameState.objects.filter((object) => object.position.x === cell.x && object.position.y === cell.y);
     const objectOnCell = objectsOnCell[0];
@@ -13837,9 +13815,9 @@ function highlightCells() {
     const necronomiconExtraTombValid = gameState.phase === 'choosing-necronomicon-extra-tomb'
       && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
     const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
-    const valid = gameState.phase === 'choosing-lens-target' ? lensTargetValid : gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
+    const valid = gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
     const material = mesh.material as THREE.MeshStandardMaterial;
-    const highlightColor = gameState.phase === 'choosing-lens-target' ? (lensTargetValid ? 0xffd45a : 0x000000) : gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? 0x19d3a2 : 0x000000;
+    const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? 0x19d3a2 : 0x000000;
     const regularMovementPhase = gameState.phase === 'active' || gameState.phase === 'dashing';
     const stepMovementValid = danceValid || doubleJumpValid || shizzleStepValid || yamatoMoveValid;
     if (highlightColor === 0x19d3a2 && canLocalAct(actor.id)
@@ -13853,7 +13831,7 @@ function highlightCells() {
         command: { type: yamatoMoveValid ? 'yamato-move' : shizzleDestinationValid ? 'shizzle-destination' : 'move', playerId: actor.id, to: cell },
       });
     }
-    material.emissive.set(highlightColor); material.emissiveIntensity = gameState.phase === 'choosing-lens-target' ? (lensTargetValid ? .8 : 0) : gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? .8 : 0) : forceCollisionWarning ? 0.9 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0.72 : targetSquareValid ? 0.68 : kykDirectionValid ? 0.7 : arkaneValid || shadowDirectionValid ? 0.62 : teleportDestinationValid ? 0.72 : boxTeleportValid ? 0.7 : valid ? 0.38 : 0;
+    material.emissive.set(highlightColor); material.emissiveIntensity = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? .8 : 0) : forceCollisionWarning ? 0.9 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0.72 : targetSquareValid ? 0.68 : kykDirectionValid ? 0.7 : arkaneValid || shadowDirectionValid ? 0.62 : teleportDestinationValid ? 0.72 : boxTeleportValid ? 0.7 : valid ? 0.38 : 0;
     const slideRamp = mesh.getObjectByName('SlideDirectionArrow')?.parent;
     if (slideRamp) {
       slideRamp.traverse((child) => {
@@ -14050,7 +14028,6 @@ function updateTargetHighlights(time: number) {
   targetHighlightsDirty = false;
   targetHighlightState = gameState;
   targetHighlightSelection = selected;
-  const lensTargets = gameState.lensSelection ? lensAttackTargets(gameState) : [];
   const attacker = gameState.players[gameState.activePlayerId];
   const canTarget = selected.kind === 'attack' && gameState.phase === 'active' && canLocalAct(attacker.id);
   const narrative = (gameState as GameStateWithNarrative).narrativeChoice;
@@ -14115,11 +14092,10 @@ function updateTargetHighlights(time: number) {
     const validDecay = canDecayTarget && !perkProtected && playerId !== decay!.casterId && wrecknaPerkTargetInRange(gameState, decayCaster!, target.position);
     const validSpectreOrigin = canSpectreOriginChoice && spectreOriginChoice!.perkId === 'shadow-dagger' && playerId === spectreOriginChoice!.casterId;
     const validNarrative = narrativeTargetsOnBoard.includes(playerId);
-    const validLensTarget = Boolean(gameState.lensSelection && canLocalAct(gameState.lensSelection.playerId) && lensTargets.some((body) => body.kind === 'player' && body.ownerId === playerId));
-    const valid = validLensTarget || validAttack || validPull || validArcane || validChain || validMagic || validSap || validDecay || validSpectreOrigin || validNarrative;
+    const valid = validAttack || validPull || validArcane || validChain || validMagic || validSap || validDecay || validSpectreOrigin || validNarrative;
     const ring = group.getObjectByName('TargetRing') as THREE.Mesh | undefined;
     if (!ring) return;
-    const showRing = target.character === 'spectre' ? validLensTarget || validSpectreOrigin || validNarrative : valid;
+    const showRing = target.character === 'spectre' ? validSpectreOrigin || validNarrative : valid;
     ring.visible = showRing;
     if (showRing) {
       const pulse = 1 + Math.sin(time * 0.006) * 0.08;
@@ -14132,7 +14108,6 @@ function updateTargetHighlights(time: number) {
   });
   objectGroups.forEach((group, objectId) => {
     const object = gameState.objects.find((entry) => entry.id === objectId);
-    const validLensTarget = Boolean(gameState.lensSelection && canLocalAct(gameState.lensSelection.playerId) && lensTargets.some((body) => body.kind !== 'player' && body.id === objectId));
     const validAttackObject = canTarget && object && selectedAttack && (object.kind === 'spectre-replica'
       ? object.ownerId !== attacker.id : canTargetObjectWithAttack(object, selectedAttack.cardId))
       && selectedAttackCanReach(attacker, selectedAttack, object.position, object);
@@ -14164,7 +14139,7 @@ function updateTargetHighlights(time: number) {
     const selectedSpectreOriginObject = validSpectreOriginObject && spectreOriginChoice!.origin === 'replica' && spectreOriginChoice!.replicaId === objectId;
     const originRing = group.getObjectByName('TargetRing') as THREE.Mesh | undefined;
     if (originRing) {
-      originRing.visible = validSpectreOriginObject || validLensTarget;
+      originRing.visible = validSpectreOriginObject;
       if (validSpectreOriginObject) {
         (originRing.material as THREE.MeshBasicMaterial).opacity = selectedSpectreOriginObject ? 0.96 : 0.34;
         originRing.scale.setScalar(selectedSpectreOriginObject ? 1 + Math.sin(time * 0.006) * 0.08 : 1);
@@ -14172,8 +14147,8 @@ function updateTargetHighlights(time: number) {
     }
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.MeshStandardMaterial)) return;
-      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validLensTarget || validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0xffb52e : 0x000000);
-      child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validLensTarget || validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : 0;
+      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0xffb52e : 0x000000);
+      child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : 0;
     });
   });
   targetCursorCrosshair = canTarget || canPullTarget || canArmTarget || canTestPhylacteryTarget || canKykTarget || canArcaneTarget || canChainTarget || canFireballTarget || canMagicTarget || canShadowDirection || canSpectreOriginChoice || canSapTarget || canDecayTarget || narrativeTargetsOnBoard.length > 0;
@@ -14259,18 +14234,6 @@ function onBoardClick(event: MouseEvent) {
     const hit = hits.find((item) => item.object.userData.cell);
     const playerId = gameState.activePlayerId;
     if (hit && canLocalAct(playerId)) dispatch({ type: 'ray-of-fire-square', playerId, to: hit.object.userData.cell });
-    return;
-  }
-  if (gameState.phase === 'choosing-lens-target' && gameState.lensSelection) {
-    const target = lensTargetFromHits(hits);
-    const { playerId, cardInstanceId } = gameState.lensSelection;
-    if (!target || !canLocalAct(playerId)) return;
-    const attack = () => dispatch({ type: 'lens-target', playerId, targetId: target.id, targetKind: target.kind });
-    if (target.kind === 'object') {
-      const object = gameState.objects.find(entry => entry.id === target.id);
-      const card = gameState.players[playerId].hand.find(entry => entry.instanceId === cardInstanceId);
-      if (object && card) confirmAttackOnObject(event, object, card.cardId, attack);
-    } else attack();
     return;
   }
   if (gameState.lensPerk) {
@@ -14524,8 +14487,7 @@ function onBoardClick(event: MouseEvent) {
             const origin = spectreAttackOriginForTarget(attacker, object.position);
             if (origin) { selectedSpectreAttackOrigin = origin; dispatch({ type: 'spectre-attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, origin, targetId: object.id, targetKind: 'object' }); }
           }
-          else dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: object.id, targetKind: 'object',
-            ...(object.kind === 'lens' ? { destroyLens: true } : {}) });
+          else dispatch({ type: 'attack', playerId: attacker.id, cardInstanceId: selected.cardInstanceId, targetId: object.id, targetKind: 'object' });
         };
         confirmAttackOnObject(event, object, selectedAttackCard.cardId, attack);
       }

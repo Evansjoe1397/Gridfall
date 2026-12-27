@@ -88,8 +88,7 @@ for (const stack of [false, true]) {
   state = acknowledge(fight(state, 1)); assert.equal(burning(state), 0, 'Automatically consuming our own Banner does not count.');
   state = setup(stack, 'attack-2'); state.players.P2.position = { x: 4, y: 1 }; state.players.P1.lensBurningReady = true;
   assert.ok(summonLens(state, 'P1', { x: 3, y: 1 }));
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id });
-  state = step(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' });
+  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = step(state, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' });
   state = acknowledge(choices(state)); assert.equal(burning(state, 'P2'), 1);
   assert.equal(burning(state), 0, 'Summon Lens applies after both Card effects and cannot retroactively trigger Counterflame.');

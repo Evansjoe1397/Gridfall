@@ -207,7 +207,11 @@ animation.startCast('Fyrebanks Block');
 assert.ok(animation.reachedRelease('Fyrebanks Block'));
 assert.equal(animation.castTime, 0);
 animation.cancelCast();
-assert.deepEqual([1, 2, 3, 5].map(fyrebanksGait), ['Look_around_walk', 'Look_around_walk', 'Running', 'Running']);
+assert.deepEqual([1, 2, 3, 5].map(squares => fyrebanksGait(squares)), ['Look_around_walk', 'Look_around_walk', 'Running', 'Running']);
+for (const squares of [1, 2]) {
+  assert.equal(fyrebanksGait(squares, true), 'Running', 'Short Dash routes must run.');
+  assert.equal(fyrebanksMovementDuration(squares, undefined, true), squares * 350);
+}
 animation.update(.8, false, { squares: 1, travelledDistance: 1.92 });
 const hips = model.getObjectByName('mixamorigHips')!;
 assert.ok(Math.abs(hips.getWorldPosition(new THREE.Vector3()).z) < .3, 'Walking must not add its authored root travel to board movement.');
@@ -233,6 +237,12 @@ for (const [toeName, firstFrame, lastFrame] of [
   }
 }
 walker.position.z = 0;
+for (const squares of [1, 2]) {
+  animation.update(.15, false, { squares, travelledDistance: 0, fastRun: true });
+  assert.equal(animation['current']?.getClip().name, 'Running', 'Dash must play the running clip even on short routes.');
+}
+animation.update(.1, false, { squares: 1, travelledDistance: .2 });
+assert.equal(animation['current']?.getClip().name, 'Look_around_walk', 'Ordinary short movement still walks after Dash.');
 const immolateRelease = FYREBANKS_RELEASE_SECONDS[IMMOLATE_CLIP];
 assert.equal(immolateRelease, 34 / 30);
 assert.equal(IMMOLATE_BEAM_END_SECONDS, 79 / 30);

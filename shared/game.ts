@@ -22,7 +22,7 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancel-movement'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('undo-last-action'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('combat-stack-choice'), playerId: PlayerIdSchema, cardInstanceId: z.string().nullable() }),
-  z.object({ type: z.literal('attack'), playerId: PlayerIdSchema, cardInstanceId: z.string(), targetId: z.string(), targetKind: z.enum(['player', 'object']).optional(), swapBeforeCombat: z.boolean().optional(), destroyLens: z.boolean().optional() }),
+  z.object({ type: z.literal('attack'), playerId: PlayerIdSchema, cardInstanceId: z.string(), targetId: z.string(), targetKind: z.enum(['player', 'object']).optional(), swapBeforeCombat: z.boolean().optional() }),
   z.object({ type: z.literal('spectre-attack'), playerId: PlayerIdSchema, cardInstanceId: z.string(), origin: z.enum(['spectre', 'replica']), targetId: z.string(), targetKind: z.enum(['player', 'replica', 'object']) }),
   z.object({ type: z.literal('play-free-action'), playerId: PlayerIdSchema, cardInstanceId: z.string() }),
   z.object({ type: z.literal('sweet-potato-choice'), playerId: PlayerIdSchema, choice: z.enum(['heal', 'cleanse', 'cancel']) }),
@@ -51,8 +51,6 @@ export const GameCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('end-dance'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('ack-combat'), playerId: PlayerIdSchema, combatExpiresAt: z.number().optional() }),
   z.object({ type: z.literal('pyrodash-direction'), playerId: PlayerIdSchema, dx: z.number().int().min(-1).max(1), dy: z.number().int().min(-1).max(1) }),
-  z.object({ type: z.literal('lens-target'), playerId: PlayerIdSchema, targetId: z.string(), targetKind: z.enum(['player', 'replica', 'lens', 'object']).default('player') }),
-  z.object({ type: z.literal('lens-destroy'), playerId: PlayerIdSchema }),
   z.object({ type: z.literal('force-throw-target'), playerId: PlayerIdSchema, targetKind: z.enum(['player', 'object']), targetId: z.string() }),
   z.object({ type: z.literal('lens-square'), playerId: PlayerIdSchema, to: CellSchema }),
   z.object({ type: z.literal('ray-of-fire-square'), playerId: PlayerIdSchema, to: CellSchema }),
@@ -161,7 +159,7 @@ export const CARDS: readonly Card[] = [
   { id: 'immolate-improved', name: 'Immolate Improved', kind: 'attack', value: 1, effectText: 'Attack Value equals 1 + FP + Pyro Charges gained this turn. Before combat: Absorb Flames in Range, apply Burning to the target, then Absorb Flames again.' },
   { id: 'fyrestarter', name: 'Fyrestarter', kind: 'perk', value: 1, levelEffects: ['Absorb Flames in Range, then you may Dash. Pay the usual Dash cost and choose your route regardless of Pyro Charges. Ignore MOV penalties if Burning paid for Dash. Spending all Dash MOV or selecting End Turn ends your turn.', 'Prevent Burning Damage through the end of this turn.', 'Leave up to 3 Patches of Flames behind as you Dash.'] },
   { id: 'ray-of-fire', name: 'Ray of Fire', kind: 'perk', value: 1, levelEffects: ['Select a Square in Range. Place Patch of Flames on each Square along the direct path to it, including your Square.', 'Absorb Flames in Range.', 'An enemy on the targeted Square also receives 1 Damage and Burning.'] },
-  { id: 'dragon-claws', name: 'Dragon Claws', kind: 'attack', value: 2, effectText: 'Attack in melee Range or through a Lens you own within your Attack Range. Before combat: Deal 1 Damage if target is Burning. After combat: Absorb flames in FP Range.' },
+  { id: 'dragon-claws', name: 'Dragon Claws', kind: 'attack', value: 2, effectText: 'Attack in melee Range or through a Lens you own adjacent to you. Before combat: Deal 1 Damage if target is Burning. After combat: Absorb flames in FP Range.' },
   { id: 'block-with-flames', name: 'Block with Flames', kind: 'defend', value: 1, effectText: 'Before combat: cancel the Attack card effect. After combat: gain 1 Pyro Charge if the Attacker is Burning; otherwise, apply Burning to the Attacker.' },
   { id: 'fire-shield', name: 'Fire Shield', kind: 'defend', value: 1, effectText: 'If you are Burning, Fire Shield has Value 3. Before combat: Absorb Flames. After combat: if you are Burning, apply Burning to the Attacker.' },
   { id: 'pyrodash', name: 'Pyrodash', kind: 'attack', value: 1, effectText: 'After combat: Dash towards the target in a straight line for FP+X Squares, where X is the Burning Cards you Discard. Discarding Burning Cards does not deal Damage during Pyrodash. Reflect from Objects, higher ground and board edges. Passing through an enemy is free: apply Burning, or deal 1 Damage if already Burning.' },
@@ -466,7 +464,7 @@ export type ObjectPushAnimation = { swampCardCrushIds?: string[]; sweetPotato?: 
 export type BlessingAnimationSource = 'attack' | 'block' | 'perk';
 export type BlessingAnimation = { id: string; playerId: PlayerId; cardId: CardTypeId; cardInstanceId: string; source: BlessingAnimationSource; playAttackFirst: boolean; revealStoicShell: boolean };
 export type SpellProjectile = { flameWardLevel?: number; afterProjectileId?: string; id: string; casterId: PlayerId; targetId: string; from: Cell; to: Cell; path: Cell[]; count: number; damage: number; style?: 'fireball' | 'firebolt' | 'absorb-flames' | 'pyro-discharge' | 'flame-ward' | 'flame-ward-cast' | 'evocation-cast' | 'ray-of-fire' | 'pocket-lens' | 'missile' | 'lightning' | 'boomerang' | 'holy-fire' | 'repent-fire' | 'cleanse-immolate' | 'burning-ignite' | 'burning-extinguish' | 'moonwave' | 'mind-blast' };
-export type GamePhase = 'choosing-necronomicon-extra-tomb' | 'choosing-ray-of-fire-square' | 'choosing-fyrestarter-dash' | 'choosing-lens-square' | 'choosing-lens-push' | 'choosing-lens-target' | 'confirming-lens-destruction' | 'choosing-pyrodash-direction' | 'active' | 'choosing-spellsinger-discard' | 'choosing-mockingjay-defense' | 'choosing-mockingjay-narrative' | 'choosing-narrative' | 'choosing-narrative-target' | 'choosing-kamelot-removal' | 'choosing-weaver-story' | 'choosing-frostmourne' | 'choosing-spectre-perk-origin' | 'choosing-spirit-guardian-square' | 'choosing-boomerang-target' | 'choosing-focus' | 'choosing-focus-card' | 'choosing-phase-card' | 'choosing-phase-three-card' | 'choosing-phase-destination' | 'choosing-base-placement' | 'choosing-mana-mode' | 'choosing-preparation-teleport' | 'choosing-bak-door' | 'choosing-blink-teleport' | 'choosing-blink-discard' | 'choosing-preparation-discard' | 'choosing-blessed-prayer-discard' | 'choosing-arcane-missle-target' | 'choosing-chain-lightning-target' | 'choosing-magic-hand-target' | 'choosing-magic-hand-direction' | 'choosing-shizzle-destination' | 'shizzle-move' | 'choosing-fireball-target' | 'choosing-portal-target' | 'choosing-snowball-discard' | 'mana-blast-offer' | 'choosing-grimoire-discard' | 'wreckna-wisdom-offer' | 'wreckna-wisdom-discard' | 'choosing-shadow-barter-discard' | 'shadow-barter-tomb-offer' | 'choosing-shadow-barter-tomb-square' | 'choosing-test-phylactery-target' | 'choosing-sacrifice-tomb-square' | 'choosing-lichdom-target' | 'choosing-lichdom-copy' | 'choosing-wreckna-phylactery' | 'choosing-immortality-phylactery' | 'choosing-graveyard-tomb' | 'choosing-sap-defend' | 'defending' | 'choosing-combat-stack' | 'choosing-exhaust' | 'choosing-vicious-mockery' | 'choosing-blessing-light' | 'choosing-blessing-might' | 'choosing-blessing-faith' | 'choosing-mythril-helmet' | 'choosing-mana-barrage' | 'choosing-guard-discard' | 'choosing-dash-discard' | 'choosing-end-discard' | 'choosing-force-disarm-discard' | 'choosing-force-throw-target' | 'choosing-force-throw-direction' | 'choosing-force-pull-target' | 'choosing-arkane-arow-target' | 'choosing-arm-da-wiz-choice' | 'choosing-arm-da-wiz-create-payment' | 'choosing-arm-da-wiz-target' | 'choosing-kyk-target' | 'choosing-kyk-direction' | 'choosing-mind-tricks-discard' | 'choosing-mind-tricks-enemy-discard' | 'flurry-offer' | 'choosing-flurry-enemy-discard' | 'dashing' | 'finishing-fyrebanks-dash' | 'dance-through' | 'double-jump' | 'choosing-once-upon-return' | 'finished';
+export type GamePhase = 'choosing-necronomicon-extra-tomb' | 'choosing-ray-of-fire-square' | 'choosing-fyrestarter-dash' | 'choosing-lens-square' | 'choosing-lens-push' | 'choosing-pyrodash-direction' | 'active' | 'choosing-spellsinger-discard' | 'choosing-mockingjay-defense' | 'choosing-mockingjay-narrative' | 'choosing-narrative' | 'choosing-narrative-target' | 'choosing-kamelot-removal' | 'choosing-weaver-story' | 'choosing-frostmourne' | 'choosing-spectre-perk-origin' | 'choosing-spirit-guardian-square' | 'choosing-boomerang-target' | 'choosing-focus' | 'choosing-focus-card' | 'choosing-phase-card' | 'choosing-phase-three-card' | 'choosing-phase-destination' | 'choosing-base-placement' | 'choosing-mana-mode' | 'choosing-preparation-teleport' | 'choosing-bak-door' | 'choosing-blink-teleport' | 'choosing-blink-discard' | 'choosing-preparation-discard' | 'choosing-blessed-prayer-discard' | 'choosing-arcane-missle-target' | 'choosing-chain-lightning-target' | 'choosing-magic-hand-target' | 'choosing-magic-hand-direction' | 'choosing-shizzle-destination' | 'shizzle-move' | 'choosing-fireball-target' | 'choosing-portal-target' | 'choosing-snowball-discard' | 'mana-blast-offer' | 'choosing-grimoire-discard' | 'wreckna-wisdom-offer' | 'wreckna-wisdom-discard' | 'choosing-shadow-barter-discard' | 'shadow-barter-tomb-offer' | 'choosing-shadow-barter-tomb-square' | 'choosing-test-phylactery-target' | 'choosing-sacrifice-tomb-square' | 'choosing-lichdom-target' | 'choosing-lichdom-copy' | 'choosing-wreckna-phylactery' | 'choosing-immortality-phylactery' | 'choosing-graveyard-tomb' | 'choosing-sap-defend' | 'defending' | 'choosing-combat-stack' | 'choosing-exhaust' | 'choosing-vicious-mockery' | 'choosing-blessing-light' | 'choosing-blessing-might' | 'choosing-blessing-faith' | 'choosing-mythril-helmet' | 'choosing-mana-barrage' | 'choosing-guard-discard' | 'choosing-dash-discard' | 'choosing-end-discard' | 'choosing-force-disarm-discard' | 'choosing-force-throw-target' | 'choosing-force-throw-direction' | 'choosing-force-pull-target' | 'choosing-arkane-arow-target' | 'choosing-arm-da-wiz-choice' | 'choosing-arm-da-wiz-create-payment' | 'choosing-arm-da-wiz-target' | 'choosing-kyk-target' | 'choosing-kyk-direction' | 'choosing-mind-tricks-discard' | 'choosing-mind-tricks-enemy-discard' | 'flurry-offer' | 'choosing-flurry-enemy-discard' | 'dashing' | 'finishing-fyrebanks-dash' | 'dance-through' | 'double-jump' | 'choosing-once-upon-return' | 'finished';
 export type CombatReveal = { counterspell?: { empowered: boolean }; attackCardId: CardTypeId; defendCardId: CardTypeId | null; attackBase: number; attackTotal: number; defendBase: number; defendTotal: number; attackModifiers?: CombatModifier[]; defendModifiers?: CombatModifier[]; combatWinnerId?: PlayerId; combatDamage?: number; afterCombatAttackDamage?: number; combatStackApplied?: Partial<Record<PlayerId, CardTypeId[]>>; soulStrikeResult?: SoulStrikeResult; expiresAt: number; acknowledged: PlayerId[]; deferredAfterCombatState?: string; exhaust?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; attached: PlayerId[]; defenderMockery: number }; viciousMockery?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; eligible: PlayerId[]; decided: PlayerId[]; applied: PlayerId[]; appliedValues: Partial<Record<PlayerId, number>> }; manaBarrage?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingLight?: { defenseCommand: Extract<GameCommand, { type: 'defend' }>; playerId: PlayerId }; blessingMight?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; blessingFaith?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId }; mythrilHelmet?: { defenseCommand: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; playerId: PlayerId } };
 export type DamageLogEntry = { eventType: 'damage' | 'healing'; turn: number; targetId: PlayerId; sourceId: PlayerId; sourceKind: 'attack' | 'perk' | 'defense' | 'other'; amount: number; hpAfter: number; collision: boolean };
 type DashCancellation = {
@@ -482,7 +480,7 @@ type DashCancellation = {
   };
 };
 export type PerkTargetingUndo = { challengeCards?: ChallengeTrackedCards; deck: CardInstance[]; hand: CardInstance[]; discard: CardInstance[]; spellEcho: [CardInstance | null, CardInstance | null, CardInstance | null]; actionsRemaining: number; perkUsed: boolean; manaPoints: number; dakkothRangeBonus?: number; spellsingerExtraPerkUses?: number };
-export type GameState = SquareModificationState & { fyrebanksShovedDelayMs?: number; fyrebanksControlledBurningDash?: boolean } & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack }; bakDoor?: { combat: PendingAttack } } & { swampPickups?: SwampPickup[]; appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; lensSelection?: LensAttackSelection; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; pendingArcaneBarrier?: { combat: PendingAttack; afterPyrodash?: PlayerState['visualMovement'] }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean; route?: Cell[] } | null; dashCancellation: DashCancellation | null; danceThrough: { combat?: PendingAttack; breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; remainingEnemyIds?: PlayerId[]; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
+export type GameState = SquareModificationState & { fyrebanksShovedDelayMs?: number; fyrebanksControlledBurningDash?: boolean } & { countaSpell?: { playerId: PlayerId; attackerId: PlayerId; combat: PendingAttack }; bakDoor?: { combat: PendingAttack } } & { swampPickups?: SwampPickup[]; appleObjects?: { id: string; kind: 'apple'; position: Cell }[]; pendingCounterflame?: { combat: PendingAttack; lost: boolean }; lensPerk?: { casterId: PlayerId; level: number; lensId?: string }; pendingLensBurning?: { casterId: PlayerId; targetId: PlayerId }; pyrodash?: { playerId: PlayerId; fp: number; burningDiscarded?: number; target: Cell; returnTo?: Cell; lens?: LensAttackRoute; combat?: PendingAttack }; pendingArcaneBarrier?: { combat: PendingAttack; afterPyrodash?: PlayerState['visualMovement'] }; perkMode?: boolean; matchStartedAt?: number; matchEndedAt?: number; boardSize: number; turn: number; activePlayerId: PlayerId; phase: GamePhase; players: Record<PlayerId, PlayerState>; objects: BoardObject[]; elevations: Record<string, number>; series?: BestOfThreeState; pipeTurnIndex?: number; pipeFloodUntil?: Partial<Record<1 | 2, number>>; objectPushAnimations: ObjectPushAnimation[]; spellProjectiles: SpellProjectile[]; blessingAnimations: BlessingAnimation[]; pendingAttack: PendingAttack | null; weaverChoice?: { targetId: PlayerId; kazkaId: PlayerId }; weaverChoiceLastRound?: number; combatReveal: CombatReveal | null; pendingPerkUseEvent?: PerkUseEvent | null; boomerang?: { casterId: PlayerId; cardInstanceId: string } | null; perkUndo?: { playerId: PlayerId; stateJson: string } | null; perkUndoRevision?: number; movementUndo?: { playerId: PlayerId; stateJson: string; actionsRemaining: number; perkUsed: boolean; route?: Cell[] } | null; dashCancellation: DashCancellation | null; danceThrough: { combat?: PendingAttack; breezyCombat?: PendingAttack; playerId?: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; damagePrevented: boolean } | null; doubleJump: { playerId: PlayerId; stepsRemaining: number; enemyUnderfoot: PlayerId | null; resumePhase: GamePhase } | null; forceThrow: { casterId: PlayerId; level: number; distance: number; targetRange: number; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; forcePull: { casterId: PlayerId; level: number; distance: number; targetRange: number; undo: PerkTargetingUndo | null } | null; arkaneArow: { casterId: PlayerId; level: number; range: number; undo: PerkTargetingUndo | null } | null; armDaWiz: { casterId: PlayerId; level: number; range: number; canCreate: boolean; canRecall: boolean; undo: PerkTargetingUndo | null } | null; preparation: { casterId: PlayerId; consume: boolean; undo: PerkTargetingUndo | null } | null; arcaneMissle: { casterId: PlayerId; level: number; damage: number; undo: PerkTargetingUndo | null } | null; chainLightning: { casterId: PlayerId; level: number; bounces: number; bounceRange: number; undo: PerkTargetingUndo | null } | null; magicHand: { casterId: PlayerId; level: number; distance: number; consume: boolean; targetKind: 'player' | 'object' | null; targetId: string | null; undo: PerkTargetingUndo | null } | null; shizzle: { casterId: PlayerId; level: number; stepsRemaining: number; consume: boolean; enemyUnderfoot: PlayerId | null; started: boolean; undo: PerkTargetingUndo | null } | null; mindTricks: { casterId: PlayerId; level: number; maxDiscards: number; discarded: number; revealedInstanceIds: string[]; enemyId: PlayerId; remainingEnemyIds?: PlayerId[]; enemyDiscardsRemaining: number; undo: PerkTargetingUndo | null } | null; forceDisarm: { targetId: PlayerId; cardKind?: 'attack' | 'defend'; source?: 'force-disarm' | 'teef-strike' } | null; flurry: { defenderId: PlayerId; attackerId: PlayerId; resumePhase: GamePhase; resumeDefenseCommand?: Extract<GameCommand, { type: 'defend' | 'pass-defense' }>; remainingEnemyDiscards: number } | null; pendingManaChoice: PlayerId | null; winner: PlayerId | null; log: string[] };
 
 // Keep ready for saved-state compatibility; Base DEF depends only on ownership and position.
 export type KamelotChange = { label: string; ownerId: PlayerId; value: 1 | 2 | 3; ready: boolean };
@@ -2541,7 +2539,6 @@ export type ObjectLightbringerState = GameState & { objectLightbringer?: { playe
 
 export type LensWaypoint = { lensId: string; position: Cell };
 export type LensAttackRoute = { entry?: LensWaypoint; lensId: string; position: Cell; target: Cell; fyrePoints: number; origin: Cell; exitDirection?: Cell };
-export type LensAttackSelection = { entryId?: string; playerId: PlayerId; cardInstanceId: string; lensId: string; undo: { stateJson: string } };
 
 /** The same rounded direct line used by line-of-sight checks, including both ends. */
 export function rayOfFirePath(state: GameState, playerId: PlayerId, to: Cell): Cell[] | null {
@@ -2796,9 +2793,11 @@ export function directAttackReaches(state: GameState, player: PlayerState, cardI
     && canAttackTargetSquare(state, player.position, target);
 }
 
-function lensReaches(state: GameState, lens: BoardObject, target: Cell): boolean {
+/** A Lens magnifies forward along the incoming line: straight ahead at Range 1, or that line plus one Square to either side at Range 2. */
+function lensReaches(state: GameState, from: Cell, lens: BoardObject, target: Cell): boolean {
   const range = distance(lens.position, target);
-  return range >= 1 && range <= 2 && hasLineOfSight(state, lens.position, target) && canAttackTargetSquare(state, lens.position, target);
+  const ahead = { x: lens.position.x + Math.sign(lens.position.x - from.x) * range, y: lens.position.y + Math.sign(lens.position.y - from.y) * range };
+  return range >= 1 && range <= 2 && distance(ahead, target) < range && hasLineOfSight(state, lens.position, target) && canAttackTargetSquare(state, lens.position, target);
 }
 
 function attackCanUseLens(player: PlayerState, lens: BoardObject): boolean {
@@ -2807,14 +2806,13 @@ function attackCanUseLens(player: PlayerState, lens: BoardObject): boolean {
 
 function canEnterAttackLens(state: GameState, player: PlayerState, cardId: CardTypeId, lens: BoardObject): boolean {
   if (!attackCanUseLens(player, lens) || !isStraightAttackLine(player.position, lens.position)) return false;
-  if (cardId !== 'dragon-claws') return directAttackReaches(state, player, cardId, lens.position);
-  return distance(player.position, lens.position) <= effectiveAttackRange(state, player)
-    && hasLineOfSight(state, player.position, lens.position) && canAttackTargetSquare(state, player.position, lens.position);
+  // Dragon Claws stays a melee Card: it only enters a Lens right next to Fyrebanks.
+  return directAttackReaches(state, player, cardId, lens.position) && (cardId !== 'dragon-claws' || distance(player.position, lens.position) === 1);
 }
 
-function lensCanRelay(state: GameState, from: BoardObject, to: BoardObject): boolean {
+function lensCanRelay(state: GameState, origin: Cell, from: BoardObject, to: BoardObject): boolean {
   return to.kind === 'lens' && to.ownerId === from.ownerId
-    && isStraightAttackLine(from.position, to.position) && lensReaches(state, from, to.position);
+    && isStraightAttackLine(from.position, to.position) && lensReaches(state, origin, from, to.position);
 }
 
 export function canTargetObjectWithAttack(object: BoardObject, cardId: CardTypeId): boolean {
@@ -2828,49 +2826,21 @@ export function attackLensesForTarget(state: GameState, player: PlayerState, car
     if (!canTargetObjectWithAttack(object, cardId) || directAttackReaches(state, player, cardId, target)) return [];
   } else if (!enemyBodyAt(state, player.id, target)) return [];
   const entries = state.objects.filter(lens => lens.id !== object?.id && canEnterAttackLens(state, player, cardId, lens));
-  const singleRoutes = entries.filter(lens => lensReaches(state, lens, target));
+  const singleRoutes = entries.filter(lens => lensReaches(state, player.position, lens, target));
   const single = singleRoutes.find(lens => isStraightAttackLine(lens.position, target)) ?? singleRoutes[0];
   if (single) return [single];
   for (const entry of entries) {
-    const exit = state.objects.find(next => next.id !== object?.id && lensCanRelay(state, entry, next) && lensReaches(state, next, target));
+    const exit = state.objects.find(next => next.id !== object?.id && lensCanRelay(state, player.position, entry, next) && lensReaches(state, entry.position, next, target));
     if (exit) return [entry, exit];
   }
   return [];
 }
 
-function beginLensAttack(state: GameState, player: PlayerState, instance: CardInstance, lens: BoardObject, canRelay: boolean): CommandResult {
-  const snapshot = structuredClone(state); delete snapshot.lensSelection;
-  state.lensSelection = { playerId: player.id, cardInstanceId: instance.instanceId, lensId: lens.id, undo: { stateJson: JSON.stringify(snapshot) } };
-  state.phase = canRelay ? 'choosing-lens-target' : 'confirming-lens-destruction';
-  return ok(state);
-}
-
-export function lensAttackTargets(state: GameState): (CharacterBody | { kind: 'lens' | 'object'; id: string; position: Cell; ownerId?: PlayerId })[] {
-  const selection = state.lensSelection;
-  if (!selection || state.phase !== 'choosing-lens-target') return [];
-  const lens = state.objects.find((object) => object.id === selection.lensId && object.kind === 'lens');
-  const player = state.players[selection.playerId];
-  const card = player?.hand.find(entry => entry.instanceId === selection.cardInstanceId);
-  if (!lens || !card || !attackCanUseLens(player, lens)) return [];
-  if (selection.entryId) {
-    const entry = state.objects.find(object => object.id === selection.entryId);
-    if (!entry || !attackCanUseLens(player, entry) || !lensCanRelay(state, entry, lens)) return [];
-  }
-  const enemies = enemyBodies(state, selection.playerId).filter(body => lensReaches(state, lens, body.position));
-  const relays = selection.entryId ? [] : state.objects.filter(next => lensCanRelay(state, lens, next))
-    .map(next => ({ kind: 'lens' as const, id: next.id, position: next.position }));
-  const objects = state.objects.filter(object => object.id !== selection.entryId && object.kind !== 'spectre-replica'
-    && canTargetObjectWithAttack(object, card.cardId) && lensReaches(state, lens, object.position)
-    && !relays.some(relay => relay.id === object.id))
-    .map(object => ({ kind: 'object' as const, id: object.id, position: object.position }));
-  return [...enemies, ...relays, ...objects];
-}
-
 export function lensAttackFyrePoints(state: GameState, player: PlayerState, lens: Cell, target: Cell, exit: Cell = lens): number {
   if (player.character !== 'fyrebanks' || player.traitBlocked) return 0;
   if (distance(player.position, lens) < 1 || distance(player.position, lens) > effectiveAttackRange(state, player) || distance(exit, target) < 1 || distance(exit, target) > 2) return 0;
-  if (distance(exit, target) === 1) return Math.min(3, focusLensFyrePoints(state, player, lens) + 1);
-  return 1;
+  const incoming = focusLensFyrePoints(state, player, lens);
+  return distance(exit, target) === 1 ? Math.min(3, incoming + 1) : incoming;
 }
 
 function faceAttackLenses(state: GameState, route: LensAttackRoute): void {
@@ -2878,39 +2848,6 @@ function faceAttackLenses(state: GameState, route: LensAttackRoute): void {
   const entry = route.entry && state.objects.find(object => object.id === route.entry?.lensId);
   if (entry) entry.lensFacing = { x: route.position.x - entry.position.x, y: route.position.y - entry.position.y };
   if (lens) lens.lensFacing = { x: route.target.x - lens.position.x, y: route.target.y - lens.position.y };
-}
-
-function resolveLensTarget(state: GameState, playerId: PlayerId, targetId: string, targetKind: 'player' | 'replica' | 'lens' | 'object'): CommandResult {
-  const selection = state.lensSelection;
-  if (!selection || selection.playerId !== playerId || state.phase !== 'choosing-lens-target') return fail(state, 'This Player is not choosing a Lens target.');
-  const target = lensAttackTargets(state).find((body) => body.id === targetId && body.kind === targetKind);
-  const lens = state.objects.find((object) => object.id === selection.lensId && object.kind === 'lens');
-  if (!lens || !target) return fail(state, 'Choose a visible enemy or attackable Object within Range 2 of the Lens.');
-  if (targetKind === 'lens') {
-    selection.entryId = lens.id;
-    selection.lensId = target.id;
-    return ok(state);
-  }
-  const staged = structuredClone(state); delete staged.lensSelection; staged.phase = 'active';
-  const entry = staged.objects.find(object => object.id === selection.entryId);
-  const result = resolveSpectreAttack(staged, { type: 'spectre-attack', playerId, cardInstanceId: selection.cardInstanceId, origin: 'spectre', targetId, targetKind }, entry ? [entry, lens] : [lens]);
-  return result.ok ? result : fail(state, result.error);
-}
-
-function confirmLensDestruction(state: GameState, playerId: PlayerId): CommandResult {
-  const selection = state.lensSelection;
-  if (!selection || selection.playerId !== playerId || state.phase !== 'confirming-lens-destruction') return fail(state, 'No Lens destruction confirmation is available.');
-  const player = state.players[playerId], card = player.hand.find((entry) => entry.instanceId === selection.cardInstanceId);
-  if (!card) return fail(state, 'The reserved Attack Card is no longer in Hand.');
-  const staged = structuredClone(state); delete staged.lensSelection; staged.phase = 'active';
-  const result = resolveObjectAttack(staged, staged.players[playerId], card, selection.lensId);
-  return result.ok ? result : fail(state, result.error);
-}
-
-function cancelLensAttack(state: GameState, playerId: PlayerId): CommandResult {
-  if (!state.lensSelection || state.lensSelection.playerId !== playerId) return fail(state, 'This Player has no Lens selection to cancel.');
-  const restored = JSON.parse(state.lensSelection.undo.stateJson) as GameState;
-  return ok(restored);
 }
 
 function resolveObjectAttack(state: GameState, player: PlayerState, instance: CardInstance, objectId: string, attackOrigin: Cell = player.position, attackRange = effectiveAttackRange(state, player), lightbringerSwap?: boolean, lensAttack?: LensAttackRoute): CommandResult {
@@ -4982,7 +4919,6 @@ function newlyRevealedInformation(before: GameState, after: GameState, actorId: 
 }
 
 function updateActionUndo(before: GameState, command: GameCommand, after: GameState, learnedRandomResult: boolean) {
-  if (after.lensSelection || (command.type === 'cancel-targeting' && before.lensSelection)) return;
   if (command.type === 'undo-last-action' || command.type === 'cancel-movement') return;
   const startsPerk = command.type === 'play-perk' || command.type === 'use-echo-perk';
   const continuesPerk = before.perkUndo?.playerId === command.playerId && perkUndoContinuations.has(command.type)
@@ -5120,9 +5056,6 @@ export function applyCommand(source: GameState, rawCommand: unknown): CommandRes
   const drawsBefore = cardDrawSequence;
   let result = applyCommandInternal(source, rawCommand);
   if (!result.ok && source.players[source.activePlayerId].fyrestarter?.stage === 'active') return fail(source, result.error);
-  if (result.ok && result.state.lensSelection && !source.lensSelection && source.players[source.activePlayerId].fyrestarter?.stage === 'active') {
-    result.state.lensSelection.undo.stateJson = JSON.stringify(source);
-  }
   for (let automaticDiscard = automaticDiscardCommand(result); automaticDiscard; automaticDiscard = automaticDiscardCommand(result)) {
     const next = applyCommandInternal(result.state, automaticDiscard);
     if (!next.ok) break;
@@ -5224,9 +5157,6 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
   if (command.type === 'ready-series-match') return readySeriesMatch(state, command.playerId);
   discardBaselineByCommand.set(state, Object.fromEntries((Object.keys(state.players) as PlayerId[]).map((id) => [id, new Set(state.players[id].discard.map((card) => card.instanceId))])));
   if (command.type === 'cancel-movement') return cancelMovement(state, command.playerId);
-  if (command.type === 'lens-target') return resolveLensTarget(state, command.playerId, command.targetId, command.targetKind);
-  if (command.type === 'lens-destroy') return confirmLensDestruction(state, command.playerId);
-  if (command.type === 'cancel-targeting' && state.lensSelection) return cancelLensAttack(state, command.playerId);
   if (command.type === 'cancel-targeting' && state.lensPerk) return undoLastAction(state, command.playerId);
   if (command.type === 'lens-square') return resolveLensSquare(state, command.playerId, command.to);
   if (command.type === 'lens-push') return resolveLensPush(state, command.playerId, command.to);
@@ -5515,14 +5445,9 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     if (forcedAttacks.length > 0 && !forcedAttacks.some((card) => card.instanceId === instance.instanceId)) return fail(source, 'Soul Strike requires a marked Attack Card to be used first.');
     const card = cardDefinition(instance);
     if (spiritFormBlocksCard(player, card)) return fail(source, 'John Christ cannot use Cards containing “Bless” while in Spirit Form.');
-    const lens = command.targetKind === 'object' ? state.objects.find((object) => object.id === command.targetId && object.kind === 'lens') : undefined;
-    if (lens && player.character === 'fyrebanks' && !command.destroyLens) {
-      const canRelay = canEnterAttackLens(state, player, card.id, lens);
-      if (canRelay || directAttackReaches(state, player, card.id, lens.position)) return beginLensAttack(state, player, instance, lens, canRelay);
-    }
     state.movementUndo = null;
     if (command.targetKind === 'object') {
-      const object = lens ?? state.objects.find(entry => entry.id === command.targetId);
+      const object = state.objects.find(entry => entry.id === command.targetId);
       const relay = object ? attackLensesForTarget(state, player, card.id, object.position, object) : [];
       if (relay.length) return resolveSpectreAttack(state, { type: 'spectre-attack', playerId: player.id, cardInstanceId: instance.instanceId, origin: 'spectre', targetId: command.targetId, targetKind: 'object' }, relay);
       return resolveObjectAttack(state, player, instance, command.targetId);

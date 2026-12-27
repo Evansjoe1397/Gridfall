@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
-import ts from 'typescript';
-import { applyCommand, attackLensesForTarget, cellLabel, createHotseatTestState, directAttackReaches, isStraightAttackLine, lensAttackFyrePoints, lensAttackTargets, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, attackLensesForTarget, cellLabel, createHotseatTestState, directAttackReaches, isStraightAttackLine, lensAttackFyrePoints, pyrodashDirectionAt, summonLens, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 import { DragonClawsFire } from '../src/dragonClawsFire.ts';
 import { FyrebanksFireBeam } from '../src/fyrebanksFireBeam.ts';
 import { createLens, disposeLens, orientLens } from '../src/lens-model.ts';
@@ -28,11 +25,12 @@ function place(state: GameState, label = 'C2'): string {
   assert.ok(summonLens(state, 'P1', cell(label)));
   return state.objects.at(-1)!.id;
 }
-function select(state: GameState): GameState {
+function clickLens(state: GameState): GameState {
   return step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects.find((object) => object.kind === 'lens')!.id });
 }
-function target(state: GameState, targetId = 'P2', targetKind: 'player' | 'replica' = 'player'): GameState {
-  return step(state, { type: 'lens-target', playerId: 'P1', targetId, targetKind });
+function attackThroughLens(state: GameState, targetId = 'P2', targetKind: 'player' | 'replica' = 'player'): GameState {
+  return step(state, targetKind === 'player' ? { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId, targetKind }
+    : { type: 'spectre-attack', playerId: 'P1', cardInstanceId: 'attack', origin: 'spectre', targetId, targetKind });
 }
 function defend(state: GameState, card: CardTypeId = 'defend-1'): GameState {
   state.players.P2.hand = [{ instanceId: 'defense', cardId: card }];
@@ -46,7 +44,6 @@ function defend(state: GameState, card: CardTypeId = 'defend-1'): GameState {
 const acknowledge = (state: GameState) => step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 const labels = (state: GameState) => state.players.P1.visualMovement?.path.map((at) => String.fromCharCode(64 + at.x) + (at.y + 1));
 const attackEnemy = { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2', targetKind: 'player' } as const;
-const selectEnemyThroughLens = { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' } as const;
 let state = setup();
 assert.equal(state.objects.some((object) => object.kind === 'lens'), false, 'No Card or default board summons Lens yet.');
 assert.equal(summonLens(state, 'P2', cell('C2')), false);
@@ -78,7 +75,6 @@ assert.equal(step(state, attackEnemy).pendingAttack?.fyrePoints, 1, 'Without a L
 const preferredLens = place(state);
 assert.ok(directAttackReaches(state, state.players.P1, 'arch-beam', state.players.P2.position));
 const magnified = step(state, attackEnemy);
-assert.deepEqual(magnified.pendingAttack, target(select(state)).pendingAttack);
 assert.equal(magnified.pendingAttack?.lensAttack?.lensId, preferredLens);
 assert.equal(magnified.pendingAttack?.fyrePoints, 3, 'Prefer a Lens even when a direct attack is available.');
 
@@ -98,53 +94,54 @@ const alignedLens = place(state, 'C4');
 assert.deepEqual(attackLensesForTarget(state, state.players.P1, 'immolate-improved', state.players.P2.position).map(lens => lens.id), [alignedLens],
   'The route preview prefers the aligned exit even when the off-axis Lens was summoned first.');
 assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack?.lensId, alignedLens, 'Combat uses the same Lens as the preview.');
-state.objects = state.objects.filter(object => object.id !== alignedLens);
-assert.equal(step(state, attackEnemy).pendingAttack?.lensAttack?.lensId, offAxisLens, 'An off-axis exit remains legal when the aligned route is unavailable.');
 
-// Adjacent outgoing targets magnify incoming FP; outgoing Range 2 always grants 1 FP.
+// Past the Lens: straight ahead at Range 1; ahead or one Square beside at Range 2.
+for (const [from, lens, legal] of [
+  ['B4', 'C4', ['D4', 'E3', 'E4', 'E5']],
+  ['B2', 'C3', ['D4', 'D5', 'E4', 'E5']],
+] as const) {
+  for (let x = 1; x <= 5; x++) for (let y = 1; y <= 5; y++) {
+    const at = String.fromCharCode(64 + x + 1) + (y + 1);
+    state = setup(); state.players.P1.position = cell(from); state.players.P2.position = cell(at);
+    if (at === from || at === lens) continue;
+    place(state, lens);
+    assert.equal(attackLensesForTarget(state, state.players.P1, 'arch-beam', cell(at)).length === 1, (legal as readonly string[]).includes(at), `${from} through ${lens} to ${at}`);
+  }
+}
+
+// FP come from the distance to the Lens; a target adjacent to the Lens adds 1.
 for (let range = 1; range <= 5; range++) for (let lensDistance = 1; lensDistance <= Math.min(range, 4); lensDistance++) {
   state = setup(); state.players.P1.position = cell('A2'); state.players.P1.attackRange = range;
   const lens = { x: 1 + lensDistance, y: 1 };
   assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 1, y: 1 }), Math.min(3, range - lensDistance + 2));
-  assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 2, y: 1 }), 1);
+  assert.equal(lensAttackFyrePoints(state, state.players.P1, lens, { x: lens.x + 2, y: 1 }), Math.min(3, range - lensDistance + 1));
 }
 for (const stack of [false, true]) for (const [range, incoming, outgoing, fp] of [
-  [2, 1, 1, 3], [2, 2, 1, 2], [3, 2, 1, 3], [3, 1, 2, 1], [3, 2, 2, 1],
+  [2, 1, 1, 3], [2, 2, 1, 2], [3, 2, 1, 3], [3, 1, 2, 3], [3, 2, 2, 2],
 ] as const) {
   state = setup('arch-beam', stack);
   state.players.P1.position = cell('A2'); state.players.P1.attackRange = range;
   state.players.P2.position = { x: 1 + incoming + outgoing, y: 1 };
   place(state, `${String.fromCharCode(65 + incoming)}2`);
-  state = target(select(state));
+  state = attackThroughLens(state);
   assert.equal(state.pendingAttack?.fyrePoints, fp, `Range ${range}, incoming ${incoming}, outgoing ${outgoing}`);
   state = defend(state); assert.equal(state.combatReveal?.attackTotal, fp, 'Arch Beam uses the captured Lens FP');
 }
 for (const stack of [false, true]) {
   state = setup('arch-beam', stack); place(state);
-  const before = JSON.stringify(state); state = select(state);
-  assert.equal(state.phase, 'choosing-lens-target'); assert.equal(state.players.P1.actionsRemaining, 2);
-  assert.equal(state.players.P1.hand[0].instanceId, 'attack'); assert.equal(state.players.P1.discard.length, 0);
-  assert.equal(lensAttackTargets(state)[0]?.id, 'P2');
-  assert.equal(applyCommand(state, { type: 'lens-target', playerId: 'P2', targetId: 'P1', targetKind: 'player' }).ok, false);
-  assert.equal(applyCommand(state, { type: 'end-turn', playerId: 'P1' }).ok, false);
-  assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), before, 'Cancel restores the exact prior game state.');
-  state = target(state);
+  state = attackThroughLens(state);
   assert.equal(state.phase, 'defending'); assert.equal(state.players.P1.actionsRemaining, 1);
-  assert.equal(state.players.P1.discard[0].cardId, 'arch-beam'); assert.equal(state.pendingAttack?.fyrePoints, 1);
+  assert.equal(state.players.P1.discard[0].cardId, 'arch-beam'); assert.equal(state.pendingAttack?.fyrePoints, 2);
   assert.deepEqual(state.players.P1.position, cell('B2')); assert.deepEqual(state.pendingAttack?.attackerPosition, cell('B2'));
   assert.equal(state.objects.some((object) => object.kind === 'lens'), true);
   assert.deepEqual(state.objects.find((object) => object.kind === 'lens')?.lensFacing, { x: 2, y: 0 });
-  state = defend(state); assert.equal(state.combatReveal?.attackTotal, 1);
+  state = defend(state); assert.equal(state.combatReveal?.attackTotal, 2);
   state = acknowledge(state); assert.ok(state.players.P2.hand.some((card) => card.cardId === 'burning'));
   assert.equal(state.objects.some((object) => object.kind === 'lens'), true);
 
   state = setup('arch-beam', stack); state.players.P2.position = cell('D2'); place(state);
-  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 3);
+  state = attackThroughLens(state); assert.equal(state.pendingAttack?.fyrePoints, 3);
   state = defend(state); assert.equal(state.combatReveal?.attackTotal, 3);
-  state = setup('arch-beam', stack); state.players.P1.attackRange = 3; place(state);
-  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1);
-  state = setup('arch-beam', stack); state.players.P1.attackRange = 4; place(state);
-  state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 1, 'Outgoing Range 2 stays at 1 FP even with increased maximum Range.');
 
   state = setup('dragon-claws', stack);
   state.players.P1.position = cell('D4');
@@ -153,135 +150,109 @@ for (const stack of [false, true]) {
   const clawsLens = place(state, 'D3');
   const clawsPreview = attackLensesForTarget(state, state.players.P1, 'dragon-claws', cell('D2'));
   assert.deepEqual(clawsPreview.map(lens => lens.id), [clawsLens]);
-  const manualClaws = select(state);
-  assert.equal(manualClaws.phase, 'choosing-lens-target');
-  assert.ok(lensAttackTargets(manualClaws).some(body => body.id === 'P2'));
   const automaticClaws = step(state, attackEnemy);
   assert.deepEqual(automaticClaws.pendingAttack?.lensAttack, {
     lensId: clawsLens, position: cell('D3'), target: cell('D2'), origin: cell('D4'), fyrePoints: 3,
   });
-  assert.deepEqual(target(manualClaws).pendingAttack?.lensAttack, automaticClaws.pendingAttack?.lensAttack);
   assert.equal(defend(automaticClaws).combatReveal?.attackTotal, 2);
-  state = step(state, { ...attackEnemy, targetKind: 'object', targetId: clawsLens, destroyLens: true });
+  state = step(state, { ...attackEnemy, targetKind: 'object', targetId: clawsLens });
   assert.equal(state.objects.length, 0, 'Dragon Claws can still destroy an adjacent Lens directly.');
 
   state = setup('dragon-claws', stack);
-  state.players.P2.position = cell('H2');
-  const firstClawsLens = place(state, 'D2');
-  const secondClawsLens = place(state, 'F2');
-  assert.deepEqual(attackLensesForTarget(state, state.players.P1, 'dragon-claws', cell('H2')).map(lens => lens.id),
+  state.players.P2.position = cell('G2');
+  const firstClawsLens = place(state, 'C2');
+  const secondClawsLens = place(state, 'E2');
+  assert.deepEqual(attackLensesForTarget(state, state.players.P1, 'dragon-claws', cell('G2')).map(lens => lens.id),
     [firstClawsLens, secondClawsLens]);
   const twoLensClaws = step(state, attackEnemy);
   assert.deepEqual(twoLensClaws.pendingAttack?.lensAttack, {
-    entry: { lensId: firstClawsLens, position: cell('D2') }, lensId: secondClawsLens, position: cell('F2'),
-    target: cell('H2'), origin: cell('B2'), fyrePoints: 1,
+    entry: { lensId: firstClawsLens, position: cell('C2') }, lensId: secondClawsLens, position: cell('E2'),
+    target: cell('G2'), origin: cell('B2'), fyrePoints: 2,
   });
-  const selectedClawsLenses = step(select(state), { ...selectEnemyThroughLens, targetKind: 'lens', targetId: secondClawsLens });
-  assert.deepEqual(target(selectedClawsLenses).pendingAttack?.lensAttack, twoLensClaws.pendingAttack?.lensAttack);
-  state.players.P1.attackRange = 1;
-  assert.equal(applyCommand(state, attackEnemy).ok, false, 'The first Lens must be within Fyrebanks’ Attack Range.');
+  state.players.P1.position = cell('A2');
+  assert.equal(applyCommand(state, attackEnemy).ok, false, 'Dragon Claws needs Fyrebanks adjacent to the first Lens.');
 
-  state = setup('arch-beam', stack); state.players.P1.attackRange = 3; place(state, 'D3');
-  const offAxis = JSON.stringify(state); state = select(state); assert.equal(state.phase, 'confirming-lens-destruction');
-  assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), offAxis);
-  state = step(state, { type: 'lens-destroy', playerId: 'P1' });
-  assert.equal(state.objects.some((object) => object.kind === 'lens'), false); assert.equal(state.players.P1.actionsRemaining, 1);
-  state = setup('arch-beam', stack);
-  const aligned = place(state);
-  state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: aligned, destroyLens: true });
-  assert.equal(state.objects.some(object => object.id === aligned), false, 'A confirmed Object Attack destroys even an aligned Lens.');
-  assert.equal(state.lensSelection, undefined);
+  for (const label of ['C2', 'D3']) {
+    state = setup('arch-beam', stack); state.players.P1.attackRange = 3;
+    const clicked = place(state, label);
+    state = clickLens(state);
+    assert.equal(state.objects.some(object => object.id === clicked), false, 'Clicking a Lens is always an ordinary Object Attack.');
+    assert.equal(state.players.P1.actionsRemaining, 1); assert.equal(state.phase, 'active');
+  }
 
-  for (const [count, expected] of [[0, ['C2', 'D2']], [2, ['C2', 'D2', 'E2', 'F2', 'G2']], [4, ['C2', 'D2', 'E2', 'F2', 'G2', 'H2', 'G2']]] as const) {
+  for (const [count, expected] of [[0, ['C2', 'D2', 'E2', 'F2']], [2, ['C2', 'D2', 'E2', 'F2', 'G2', 'H2']], [4, ['C2', 'D2', 'E2', 'F2', 'G2', 'H2', 'G2', 'F2']]] as const) {
     state = setup('pyrodash', stack); place(state);
     state.players.P1.hand = [{ instanceId: 'attack', cardId: 'pyrodash' }, ...Array.from({ length: count }, (_, i) => ({ instanceId: `fuel-${i}`, cardId: 'burning' as const }))];
     const hp = state.players.P1.hp;
-    state = acknowledge(defend(target(select(state))));
+    state = acknowledge(defend(attackThroughLens(state)));
     assert.deepEqual(labels(state), expected, `Lens resets to captured FP plus ${count} Burning, without spending fuel again.`);
     assert.equal(state.players.P1.removedDeck?.filter((card) => card.cardId === 'burning').length ?? 0, count);
     assert.equal(state.players.P1.hp, hp);
   }
   state = setup('pyrodash', stack); state.players.P2.position = cell('D2'); place(state);
-  state = target(select(state)); state = acknowledge(defend(state));
+  state = attackThroughLens(state); state = acknowledge(defend(state));
   assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2', 'G2', 'H2']);
   assert.equal(state.objects.some((object) => object.kind === 'lens'), true);
   assert.ok(state.players.P2.hand.some((card) => card.cardId === 'burning'));
   state = setup('pyrodash', stack); state.players.P2.position = cell('D2'); place(state);
   state.objects.push({ id: 'bounce-box', name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('F2') });
-  state = acknowledge(defend(target(select(state))));
+  state = acknowledge(defend(attackThroughLens(state)));
   assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'D2', 'C2', 'B2', 'A2', 'B2'], 'The used Lens stays transparent and free on the return leg, without resetting the budget twice.');
   assert.ok(state.objects.some((object) => object.kind === 'lens'));
   state = setup('pyrodash', stack); state.players.P1.attackRange = 3; place(state);
-  state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2']);
-  state = setup('pyrodash', stack); state.players.P2.position = cell('C3'); place(state);
-  state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'C3', 'C4', 'C5', 'C6', 'C7']);
+  state = acknowledge(defend(attackThroughLens(state))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2', 'G2', 'H2']);
   for (const direction of [{ x: 1, y: 0 }, { x: 1, y: 1 }]) {
     state = setup('pyrodash', stack); state.players.P1.attackRange = 3; state.players.P2.position = cell('E3'); place(state);
-    state = acknowledge(defend(target(select(state))));
+    state = acknowledge(defend(attackThroughLens(state)));
     assert.equal(state.phase, 'choosing-pyrodash-direction');
     assert.deepEqual(state.players.P1.position, cell('B2'), 'Choose outgoing direction before any movement.');
     assert.deepEqual(pyrodashDirectionAt(state, { x: 3 + direction.x, y: 1 + direction.y }), direction);
     assert.equal(applyCommand(state, { type: 'pyrodash-direction', playerId: 'P1', dx: -1, dy: 0 }).ok, false);
     state = step(state, { type: 'pyrodash-direction', playerId: 'P1', dx: direction.x, dy: direction.y });
-    assert.deepEqual(labels(state), direction.y ? ['C2', 'D3', 'E4'] : ['C2', 'D2', 'E2']);
+    assert.deepEqual(labels(state), direction.y ? ['C2', 'D3', 'E4', 'F5', 'G6'] : ['C2', 'D2', 'E2', 'F2', 'G2']);
   }
   state = setup('pyrodash', stack); place(state);
-  state = acknowledge(defend(target(select(state)))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2'], 'Default Range 2 grants 1 FP, hence 2 paid Squares after the Lens reset; crossing the enemy is free.');
+  state = acknowledge(defend(attackThroughLens(state))); assert.deepEqual(labels(state), ['C2', 'D2', 'E2', 'F2', 'G2'], 'Default Range 2 grants 2 FP through an adjacent Lens, plus 1 Burning after the reset; crossing the enemy is free.');
   state = setup('pyrodash', stack); state.players.P2.position = cell('D2'); place(state);
-  state = acknowledge(defend(target(select(state)), 'block')); assert.equal(state.players.P1.visualMovement, undefined, 'Block cancels magnified Pyrodash normally.');
+  state = acknowledge(defend(attackThroughLens(state), 'block')); assert.equal(state.players.P1.visualMovement, undefined, 'Block cancels magnified Pyrodash normally.');
 }
 
-// Two turns in the route ensure a direct shot or a skipped Lens cannot pass.
+// The second Lens must sit straight ahead of the first; the last leg may step one Square aside.
 for (const cardId of ['arch-beam', 'immolate-improved', 'pyrodash', 'pocket-lens'] as const) {
   state = setup(cardId);
-  state.players.P1.position = cell('B3');
-  state.players.P2.position = cell('E7');
+  state.players.P2.position = cell('F7');
   const firstLens = place(state, 'C3');
-  const secondLens = place(state, 'C5');
+  const secondLens = place(state, 'E5');
   if (cardId === 'pyrodash') state.players.P1.hand = state.players.P1.hand.filter(card => card.cardId !== 'burning');
-  const before = JSON.stringify(state);
-  const automatic = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
-  state = step(select(state), { type: 'lens-target', playerId: 'P1', targetId: secondLens, targetKind: 'lens' });
-  assert.equal(state.players.P1.actionsRemaining, 2);
-  assert.equal(lensAttackTargets(state).some(target => target.kind === 'lens'), false);
-  assert.equal(JSON.stringify(step(state, { type: 'cancel-targeting', playerId: 'P1' })), before);
-  state = target(state);
-  assert.deepEqual(state.pendingAttack, automatic.pendingAttack);
+  state = step(state, attackEnemy);
   assert.equal(state.pendingAttack?.lensAttack?.entry?.lensId, firstLens);
   assert.equal(state.pendingAttack?.lensAttack?.lensId, secondLens);
-  assert.equal(state.pendingAttack?.fyrePoints, 1);
-  assert.deepEqual(state.objects.map(lens => lens.lensFacing), [{ x: 0, y: 2 }, { x: 2, y: 2 }]);
+  assert.equal(state.pendingAttack?.fyrePoints, 2);
+  assert.deepEqual(state.objects.map(lens => lens.lensFacing), [{ x: 2, y: 2 }, { x: 1, y: 2 }]);
   state = acknowledge(defend(state));
-  if (cardId === 'pyrodash') assert.deepEqual(labels(state), ['C3', 'C4', 'C5', 'D6']);
   if (cardId === 'pocket-lens') {
     assert.equal(state.objects.length, 2);
-    assert.deepEqual(state.objects.at(-1)?.position, cell('B3'));
+    assert.deepEqual(state.objects.at(-1)?.position, cell('B2'));
     assert.equal(state.objects[0].id, secondLens);
   }
 }
+state = setup(); state.players.P2.position = cell('F7'); place(state, 'C3'); place(state, 'D5');
+assert.equal(applyCommand(state, attackEnemy).ok, false, 'A second Lens beside the line cannot relay.');
 
 state = setup();
 state.players.P2.character = 'fyrebanks';
 assert.ok(summonLens(state, 'P2', cell('C2')));
 assert.equal(applyCommand(state, attackEnemy).ok, false, 'An enemy Lens cannot be used as the first relay.');
-const enemyLensAttack = select(state);
-assert.equal(enemyLensAttack.phase, 'confirming-lens-destruction');
-assert.equal(applyCommand(enemyLensAttack, selectEnemyThroughLens).ok, false);
-assert.equal(step(enemyLensAttack, { type: 'lens-destroy', playerId: 'P1' }).objects.length, 0, 'An enemy Lens is still a destructible Object.');
+assert.equal(clickLens(state).objects.length, 0, 'An enemy Lens is still a destructible Object.');
 
 state = setup();
 state.players.P2.character = 'fyrebanks';
-state.players.P1.position = cell('B3');
-state.players.P2.position = cell('E7');
-place(state, 'C3');
-assert.ok(summonLens(state, 'P2', cell('C5')));
+state.players.P2.position = cell('F2');
+place(state, 'C2');
+assert.ok(summonLens(state, 'P2', cell('E2')));
 assert.equal(applyCommand(state, attackEnemy).ok, false, 'An enemy Lens cannot be used as the second relay.');
-state = select(state);
-assert.deepEqual(lensAttackTargets(state).map(({ id, kind }) => ({ id, kind })), [{ id: state.objects[1].id, kind: 'object' }]);
-assert.equal(applyCommand(state, { type: 'lens-target', playerId: 'P1', targetId: state.objects[1].id, targetKind: 'lens' }).ok, false);
 
 const attackBox = { ...attackEnemy, targetId: 'lens-target-box', targetKind: 'object' } as const;
-const selectBox = { ...selectEnemyThroughLens, targetId: attackBox.targetId, targetKind: 'object' } as const;
 for (const secondLens of [false, true]) {
   const board = setup();
   board.players.P2.position = cell('H7');
@@ -289,10 +260,7 @@ for (const secondLens of [false, true]) {
   const exit = secondLens ? place(board, 'E2') : entry;
   const boxPosition = cell(secondLens ? 'F2' : 'E2');
   board.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: boxPosition });
-  let aiming = select(board);
-  if (secondLens) aiming = step(aiming, { ...selectBox, targetId: exit, targetKind: 'lens' });
-  assert.ok(lensAttackTargets(aiming).some(({ id, kind }) => id === attackBox.targetId && kind === 'object'));
-  for (const attacked of [step(board, attackBox), step(aiming, selectBox)]) {
+  for (const attacked of [step(board, attackBox)]) {
     assert.equal(attacked.phase, 'active');
     assert.equal(attacked.pendingAttack, null);
     assert.equal(attacked.players.P1.actionsRemaining, board.players.P1.actionsRemaining - 1);
@@ -302,7 +270,7 @@ for (const secondLens of [false, true]) {
     assert.deepEqual(attacked.objects.find(object => object.id === exit)?.lensFacing, { x: secondLens ? 1 : 2, y: 0 });
     assert.deepEqual(attacked.objectPushAnimations.find(event => event.objectId === attackBox.targetId)?.attackLensWaypoints,
       (secondLens ? ['C2', 'E2'] : ['C2']).map(cell));
-    assert.ok(attacked.log.some(line => line.includes(`through the Lens (+${secondLens ? 3 : 1} FP)`)));
+    assert.ok(attacked.log.some(line => line.includes(`through the Lens (+${secondLens ? 3 : 2} FP)`)));
   }
 }
 
@@ -313,7 +281,6 @@ for (const cardId of ['arch-beam', 'dragon-claws'] as const) {
   const box = { id: attackBox.targetId, name: 'Box', kind: 'wooden-box' as const, hp: 3, maxHp: 3, position: cell('E2') };
   board.objects.push(box, { id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('D2') });
   assert.equal(applyCommand(board, attackBox).ok, false);
-  assert.equal(applyCommand(select(board), selectBox).ok, false);
   board.objects.pop();
   if (cardId === 'dragon-claws') {
     const attacked = step(board, attackBox);
@@ -330,9 +297,9 @@ const tombId = 'lens-target-tomb';
 state.players.P2.character = 'wreckna';
 state.players.P2.wrecknaInsideTombId = tombId;
 state.objects.push({ id: tombId, name: 'Tomb', kind: 'tomb', hp: 1, maxHp: 1, position: state.players.P2.position });
-state = step(select(state), { ...selectBox, targetId: tombId });
-assert.equal(state.objects.some(object => object.id === tombId), false);
-assert.equal(state.players.P2.wrecknaInsideTombId, null);
+state = step(state, { ...attackBox, targetId: tombId });
+assert.equal(state.phase, 'defending', 'Attacking an occupied Tomb through the Lens engages Wreckna inside it.');
+assert.equal(state.pendingAttack?.defenderId, 'P2');
 
 state = setup('pyrodash');
 state.players.P2.position = cell('H7');
@@ -341,7 +308,7 @@ state.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp
 state = step(state, attackBox);
 assert.equal(state.phase, 'choosing-pyrodash-direction');
 assert.equal(state.pyrodash?.lens?.lensId, dashLens);
-assert.equal(state.pyrodash?.fp, 1);
+assert.equal(state.pyrodash?.fp, 2);
 assert.deepEqual(state.pyrodash?.target, cell('C2'));
 assert.deepEqual(state.pyrodash?.lens?.target, cell('E3'));
 
@@ -349,9 +316,7 @@ assert.deepEqual(state.pyrodash?.lens?.target, cell('E3'));
 state = setup(); state.players.P2.position = cell('D2'); state.elevations = { C2: 1 };
 assert.equal(applyCommand(state, attackEnemy).ok, false);
 place(state);
-const manualRelay = target(select(state));
 const automaticRelay = step(state, attackEnemy);
-assert.deepEqual(automaticRelay.pendingAttack, manualRelay.pendingAttack);
 assert.equal(automaticRelay.pendingAttack?.fyrePoints, 3);
 
 state = setup();
@@ -361,45 +326,29 @@ assert.equal(applyCommand(state, attackEnemy).ok, false, 'Protected low ground b
 place(state, 'C3');
 assert.deepEqual(step(state, attackEnemy).pendingAttack?.lensAttack?.position, cell('C3'));
 
-// Both relay legs require LOS; only the outgoing leg determines second-target legality.
-for (const label of ['D1', 'E3', 'C3', 'B4']) {
+// The target Lens turns toward whichever legal Square it magnifies to.
+for (const label of ['D2', 'E1', 'E2', 'E3']) {
   state = setup(); state.players.P2.position = cell(label); place(state);
-  state.objects[0].lensFacing = { x: -1, y: 0 };
-  const choosing = select(state);
-  const cancelled = step(choosing, { type: 'cancel-targeting', playerId: 'P1' });
-  assert.deepEqual(cancelled.objects[0].lensFacing, { x: -1, y: 0 });
-  state = target(choosing);
+  state = attackThroughLens(state);
   assert.deepEqual(state.objects[0].lensFacing, { x: cell(label).x - 3, y: cell(label).y - 1 });
 }
-state = setup(); place(state);
-state.players.P1.movementRemaining = 2; state.players.P1.freeMoveUsed = true;
-state = step(state, { type: 'move', playerId: 'P1', to: cell('B3') });
-const movedSnapshot = JSON.stringify(state);
-state = step(select(state), { type: 'cancel-targeting', playerId: 'P1' });
-assert.equal(JSON.stringify(state), movedSnapshot, 'Cancelling preserves real movement undo history.');
-state = step(state, { type: 'cancel-movement', playerId: 'P1' });
-assert.deepEqual(state.players.P1.position, cell('B2'));
 state = setup(); state.players.P2.character = 'spectre'; state.players.P2.position = cell('H8'); place(state);
 state.objects.push({ id: 'replica', name: "Spectre's Replica", kind: 'spectre-replica', ownerId: 'P2', hp: 999, maxHp: 999, position: cell('E2') });
-state = target(select(state), 'replica', 'replica');
-assert.equal(state.pendingAttack?.defenderReplicaId, 'replica'); assert.equal(state.pendingAttack?.fyrePoints, 1);
+state = attackThroughLens(state, 'replica', 'replica');
+assert.equal(state.pendingAttack?.defenderReplicaId, 'replica'); assert.equal(state.pendingAttack?.fyrePoints, 2);
 assert.deepEqual(state.objects.find((object) => object.kind === 'lens')?.lensFacing, { x: 2, y: 0 }, 'Face the replica body rather than its owner.');
-state = setup(); state.players.P2.position = cell('D4'); place(state, 'D2');
-state.objects.push({ id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('C3') });
-state = target(select(state)); assert.equal(state.phase, 'defending', 'Caster-to-enemy direct LOS may be blocked when both Lens legs are clear.');
 state = setup(); place(state, 'D2');
 state.objects.push({ id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('C2') });
 assert.equal(applyCommand(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetKind: 'object', targetId: state.objects[0].id }).ok, false);
-state = setup(); place(state); state.players.P2.position = cell('C4');
-state.objects.push({ id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('C3') });
-state = select(state); assert.equal(lensAttackTargets(state).length, 0);
-assert.equal(applyCommand(state, { type: 'lens-target', playerId: 'P1', targetId: 'P2', targetKind: 'player' }).ok, false);
+state = setup(); place(state); state.players.P2.position = cell('E2');
+state.objects.push({ id: 'wall', name: 'Wall', kind: 'wall-pillar', hp: 999, maxHp: 999, position: cell('D2') });
+assert.equal(applyCommand(state, attackEnemy).ok, false, 'A Wall past the Lens blocks the outgoing leg.');
 state = setup(); place(state); state.players.P1.traitBlocked = true;
-state = target(select(state)); assert.equal(state.pendingAttack?.fyrePoints, 0);
+state = attackThroughLens(state); assert.equal(state.pendingAttack?.fyrePoints, 0);
 
 // Ordinary characters destroy Lens just like a Box.
-state = setup('attack-2'); place(state); state.players.P1.character = 'shinobi'; state = select(state);
-assert.equal(state.objects.length, 0); assert.equal(state.lensSelection, undefined);
+state = setup('attack-2'); place(state); state.players.P1.character = 'shinobi'; state = clickLens(state);
+assert.equal(state.objects.length, 0);
 // Lens is movable by both pulls and pushes through the generic Object handlers.
 state = setup(); state.players.P1.position = cell('A2'); state.players.P2.position = cell('H7'); const pullId = place(state, 'E2');
 state.phase = 'choosing-force-pull-target'; state.forcePull = { casterId: 'P1', level: 1, distance: 2, targetRange: 8, undo: null };
@@ -409,44 +358,6 @@ state = setup(); state.players.P1.position = cell('A2'); state.players.P2.positi
 state.phase = 'choosing-force-throw-direction'; state.forceThrow = { casterId: 'P1', level: 1, distance: 2, targetRange: 8, targetKind: 'object', targetId: pushId, undo: null };
 state = step(state, { type: 'force-throw-direction', playerId: 'P1', to: cell('E2') });
 assert.deepEqual(state.objects.find((object) => object.id === pushId)?.position, cell('E2'));
-
-// The board handler dispatches a character attack immediately and confirms an Object Attack.
-state = select((() => { const value = setup(); place(value); return value; })());
-state.objects.push({ id: attackBox.targetId, name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('D3') });
-const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
-const handler = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'onBoardClick')!;
-const targetPicker = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'lensTargetFromHits')!;
-const commands: GameCommand[] = [];
-let confirmObject: (() => void) | undefined;
-let hits: { object: { userData: { playerId?: string; objectId?: string; cell?: ReturnType<typeof cell> } } }[] = [
-  { object: { userData: { playerId: 'P1' } } },
-  { object: { userData: { cell: state.players.P2.position } } },
-];
-const click = runInNewContext(ts.transpileModule([targetPicker, handler].map(node => node.getText(parsed)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nonBoardClick;', {
-  gameState: state, suppressTouchBoardSelection: false, suppressNextBoardClick: false, pendingObjectAttackConfirmation: null,
-  interactionPlayer: () => 'P1', hasPendingPerkChoice: () => false,
-  boardHitsAt: () => hits,
-  hitUserData: (hit: any, name: string) => hit.object.userData[name], lensAttackTargets, cellLabel,
-  selection: { getSnapshot: () => ({ context: { selection: { kind: 'none' } } }) }, canLocalAct: () => true,
-  dispatch: (command: GameCommand) => commands.push(command),
-  confirmAttackOnObject: (_event: unknown, object: { id: string }, _card: string, confirm: () => void) => {
-    assert.equal(object.id, attackBox.targetId);
-    confirmObject = confirm;
-  },
-});
-click({ button: 0 }); assert.equal(commands[0].type, 'lens-target'); assert.equal((commands[0] as any).targetId, 'P2');
-hits = [
-  { object: { userData: { playerId: 'P1' } } },
-  { object: { userData: { playerId: 'P2' } } },
-];
-click({ button: 0 }); assert.deepEqual({ ...commands[1] }, { ...commands[0] });
-hits = [{ object: { userData: { objectId: attackBox.targetId } } }];
-click({ button: 0 });
-assert.equal(commands.length, 2);
-assert.ok(confirmObject);
-confirmObject();
-assert.deepEqual({ ...commands[2] }, selectBox);
 
 const model = createLens(); const bounds = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
 for (const direction of [{ x: 2, y: 0 }, { x: -1, y: 0 }, { x: 0, y: -1 }, { x: 1, y: 2 }, { x: -2, y: -1 }]) {
@@ -513,4 +424,4 @@ model.add(shard);
 disposeLens(model);
 assert.equal(sharedDisposals, 0);
 assert.equal(shardDisposals, 2, 'The Lens still releases its own destruction fragments');
-console.log('Lens checks passed: summoning limits by owner, Box interactions, selection/cancellation/destruction, confirmed FP rules, extended character combat/LOS, Pyrodash Lens reset/redirection, production targeting and model lifecycle.');
+console.log('Lens checks passed: summoning limits by owner, Box interactions, click-to-destroy, forward cone and FP rules, extended character combat/LOS, Pyrodash Lens reset/redirection, and model lifecycle.');
