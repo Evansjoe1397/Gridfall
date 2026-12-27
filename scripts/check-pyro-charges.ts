@@ -5,7 +5,7 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { absorbFlames, addForcedStatusCard, applyCommand, createHotseatTestState, effectiveMoveRange, isBurningCard, flameAbsorptionPath, flameAbsorptionSources, isBurningSquare, modifySquare, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
-import { FireboltVisual } from '../src/fireboltVisuals.ts';
+import { AbsorbFlamesVisual } from '../src/absorbFlamesVisual.ts';
 import { fyrebanksAbsorptionPreview } from '../shared/game.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
@@ -303,10 +303,75 @@ updatePyroChargeVisuals(root, 3, 2500, false); assert.equal(aura.visible, false)
 let disposed = 0; aura.userData.geometry.addEventListener('dispose', () => disposed++); aura.userData.material.addEventListener('dispose', () => disposed++);
 disposePyroChargeVisuals(root); assert.equal(disposed, 2); assert.equal(root.children.length, 0);
 
-const fire = new FireboltVisual(new THREE.Vector3(), new THREE.Vector3(3, 1, 0), 1000, .5, [new THREE.Vector3(), new THREE.Vector3(0, 1, 2), new THREE.Vector3(3, 1, 0)], true);
-fire.update(500); assert.equal(fire.group.visible, false, 'Queued discharge visuals remain hidden until absorption arrives.');
-fire.update(1300); assert.equal(fire.group.visible, true);
-assert.equal(fire.update(fire.impactAt + 1000), true); fire.dispose();
+// The plume leaves its source, follows a moving chest and ends inside it, including at distance zero.
+const flamePlume = new AbsorbFlamesVisual();
+for (const [source, via, fromGround] of [
+  [new THREE.Vector3(0, .2, 0), [new THREE.Vector3(0, 1.3, 2)], true],
+  [new THREE.Vector3(0, 1.4, 0), [], false],
+  [new THREE.Vector3(3, .2, 0), [], true],
+] as const) {
+  const chest = new THREE.Vector3(3, 1.4, 0);
+  const plume = flamePlume.group.children[0] as THREE.Mesh<THREE.BufferGeometry>;
+  const centers = plume.geometry.getAttribute('position');
+  const end = () => new THREE.Vector3().fromBufferAttribute(centers, 40 * 2);
+  flamePlume.start({ source: () => source, chest: () => chest, via: [...via], fromGround }, 1000);
+  assert.equal(plume.visible, false, 'Fire gathers before the plume leaves.');
+  flamePlume.update(1430); assert.equal(plume.visible, true);
+  assert.ok(end().distanceTo(source) < .2, 'The plume starts at the absorbed fire.');
+  chest.x += .5;
+  assert.equal(flamePlume.update(flamePlume.impactAt - 1), false);
+  assert.ok(end().distanceTo(chest) < .05, 'The plume ends in the live chest.');
+  assert.ok([...centers.array].every(Number.isFinite));
+  assert.equal(flamePlume.update(flamePlume.impactAt + 1000), true); flamePlume.stop();
+}
+flamePlume.dispose();
+
+// Both combat presentations wait for all pre-combat fire; a generic hit moves with them.
+{
+  const mainSource = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('main.ts', mainSource, ts.ScriptTarget.Latest, true);
+  const hold = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'holdCombatForAbsorption')!.getText(ast);
+  const context: Record<string, any> = { pendingFlurryAttack: { startsAt: 1001 }, genericCombatImpactAt: 1421, postCombatVisualNotBefore: 1500, POST_COMBAT_VISUAL_DELAY_MS: 500,
+    preCombatFire: new Set(['absorb', 'discharge']),
+    fireboltAnimations: [{ animationId: 'absorb', visual: { impactAt: 2500 } }, { animationId: 'discharge', visual: { impactAt: 3200 } }, { animationId: 'other', visual: { impactAt: 9000 } }] };
+  runInNewContext(ts.transpile(hold, { target: ts.ScriptTarget.ES2022 }), context);
+  context.holdCombatForAbsorption(1016); context.holdCombatForAbsorption(1032);
+  assert.equal(context.pendingFlurryAttack.startsAt, 3200); assert.equal(context.genericCombatImpactAt, 3620); assert.equal(context.postCombatVisualNotBefore, 3700);
+  context.holdCombatForAbsorption(3200); assert.equal(context.pendingFlurryAttack.startsAt, 3200, 'Arrival releases combat.');
+}
+
+// Actual queue code: the reveal hides nothing, and discharge never overtakes its absorption.
+{
+  const mainSource = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const ast = ts.createSourceFile('main.ts', mainSource, ts.ScriptTarget.Latest, true);
+  const extract = (name: string) => ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)!.getText(ast);
+  for (const preCombat of [true, false]) {
+    const started: string[] = [];
+    let impactPending = true;
+    const at = { x: 3, y: 1 };
+    const context: Record<string, any> = {
+      performance: { now: () => 1000 }, burningTransitionsPending: false, combatRevealWasVisible: false,
+      preCombatFire: new Set(), fyrebanksCastCues: new Map(), DRAGON_CLAWS_CLIP: 'claws', heldAbsorptionTiles: new Set(), pendingRayOfFire: new Map(), processedSpellProjectiles: new Set(),
+      combatAnimationImpactPending: () => impactPending, cellLabel: () => 'C2',
+      startAbsorbFlamesVisual: (event: { id: string }) => started.push(event.id), startFireSpellVisual: (event: { id: string }) => started.push(event.id),
+      gameState: { combatReveal: preCombat ? {} : null, spellProjectiles: [
+        { id: 'absorb', style: 'absorb-flames', from: at, to: at, path: [at] },
+        { id: 'discharge', style: 'pyro-discharge', afterProjectileId: 'absorb', from: at, to: at, path: [at] },
+      ] },
+    };
+    runInNewContext(ts.transpile(['absorbedBodyId', 'syncSpellProjectiles'].map(extract).join('\n'), { target: ts.ScriptTarget.ES2022 }), context);
+    context.syncSpellProjectiles();
+    assert.deepEqual(started, []); assert.equal(context.burningTransitionsPending, true, 'Deferred absorption retries every frame.');
+    assert.deepEqual([...context.heldAbsorptionTiles], ['C2'], 'Ground fire remains until it is drawn in.');
+    context.gameState.combatReveal = null;
+    context.syncSpellProjectiles();
+    assert.deepEqual(started, preCombat ? ['absorb', 'discharge'] : [], 'Only pre-combat absorption precedes the hit.');
+    impactPending = false; context.syncSpellProjectiles(); context.syncSpellProjectiles();
+    assert.deepEqual(started, ['absorb', 'discharge'], 'Each effect starts exactly once.');
+    assert.equal(context.heldAbsorptionTiles.size, 0);
+    assert.deepEqual([...context.preCombatFire], preCombat ? ['absorb', 'discharge'] : []);
+  }
+}
 
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', main, ts.ScriptTarget.Latest, true);

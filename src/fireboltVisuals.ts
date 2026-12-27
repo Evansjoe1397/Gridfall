@@ -19,11 +19,9 @@ export class FireboltVisual {
   private readonly to = new THREE.Vector3();
   private startedAt = 0;
   private power = 1;
-  private route?: THREE.Vector3[];
-  private absorption = false;
   private wardActive = false;
 
-  constructor(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, route?: THREE.Vector3[], absorption = false, wardLevel = 0) {
+  constructor(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, wardLevel = 0) {
     const pixels = new Uint8Array(32 * 32 * 4);
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
       const i = (y * 32 + x) * 4;
@@ -43,23 +41,20 @@ export class FireboltVisual {
     }));
     this.ring.rotation.x = -Math.PI / 2;
     this.group.add(this.ring, this.light, this.wardShield);
-    this.start(from, to, startedAt, power, route, absorption, wardLevel);
+    this.start(from, to, startedAt, power, wardLevel);
   }
 
-  start(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, route?: THREE.Vector3[], absorption = false, wardLevel = 0) {
+  start(from: THREE.Vector3, to: THREE.Vector3, startedAt: number, power = 1, wardLevel = 0) {
     this.group.name = power > 1 ? 'Fireball' : 'Firebolt';
     this.from.copy(from);
     this.trackTarget(to);
     this.startedAt = startedAt;
     this.power = power;
-    this.route = route;
-    this.absorption = absorption;
     this.wardActive = wardLevel > 0;
     this.wardShield.position.copy(from);
     this.wardShield.visible = this.wardActive;
     this.wardShield.getObjectByName('FlameWardBlueAura')!.visible = wardLevel >= 3;
-    const routeLength = route && route.length > 1 ? route.slice(1).reduce((length, point, index) => length + point.distanceTo(route[index]), 0) : from.distanceTo(to);
-    this.travelMs = 360 + Math.min(route ? 10 : 4, routeLength) * 65;
+    this.travelMs = 360 + Math.min(4, from.distanceTo(to)) * 65;
     this.impactAt = startedAt + 220 + this.travelMs;
     this.side.subVectors(to, from).cross(new THREE.Vector3(0, 1, 0)).normalize();
     this.update(startedAt);
@@ -73,11 +68,7 @@ export class FireboltVisual {
   }
 
   private point(progress: number, out: THREE.Vector3) {
-    if (this.route && this.route.length > 1) {
-      const scaled = progress * (this.route.length - 1);
-      const index = Math.min(this.route.length - 2, Math.floor(scaled));
-      out.lerpVectors(this.route[index], this.route[index + 1], scaled - index);
-    } else out.lerpVectors(this.from, this.to, progress);
+    out.lerpVectors(this.from, this.to, progress);
     out.y += Math.sin(progress * Math.PI) * .32;
   }
 
@@ -123,13 +114,13 @@ export class FireboltVisual {
       spark.visible = arrived && burst < 1;
       if (!spark.visible) return;
       const angle = i * 2.399963;
-      const radius = (this.absorption ? Math.pow(1 - Math.min(1, burst), 3) : 1 - Math.pow(1 - Math.min(1, burst), 3)) * (.45 + (i % 5) * .18);
+      const radius = (1 - Math.pow(1 - Math.min(1, burst), 3)) * (.45 + (i % 5) * .18);
       spark.position.set(this.to.x + Math.cos(angle) * radius, this.to.y + Math.sin(i * 7.1) * radius * .55 + burst * .65,
         this.to.z + Math.sin(angle) * radius);
       spark.scale.setScalar((.12 + (i % 3) * .055) * (1 - burst) * this.power);
       spark.material.opacity = Math.pow(1 - burst, 1.5);
     });
-    this.ring.visible = arrived && !this.absorption;
+    this.ring.visible = arrived;
     this.ring.scale.setScalar((.35 + burst * 2.2) * this.power);
     this.ring.material.opacity = arrived ? Math.max(0, .65 * (1 - burst * 1.7)) : 0;
     this.light.position.copy(this.core.position);
@@ -139,7 +130,6 @@ export class FireboltVisual {
 
   stop() {
     this.group.removeFromParent();
-    this.route = undefined;
   }
 
   dispose() {

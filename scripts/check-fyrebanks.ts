@@ -183,6 +183,11 @@ const shovedPosition = dashHips.position.clone();
 assert.ok(shovedPosition.distanceTo(pilotHips) > .01, 'Shoved samples its own pose.');
 animation.update(0, false);
 assert.ok(dashHips.position.distanceTo(idleHips) < 1e-5, 'Returning from Dash restores Idle.');
+const head = model.getObjectByName('mixamorigHead')!;
+animation.update(.2, false, undefined, false, true, true);
+const stillHead = head.quaternion.clone();
+for (let i = 0; i < 100; i++) animation.update(.1, false, undefined, false, true, true);
+assert.ok(head.quaternion.angleTo(stillHead) < 1e-4, 'The head stays still during combat.');
 
 const trailScene = new THREE.Scene();
 const dashFire = new FyrebanksDashFire(trailScene);

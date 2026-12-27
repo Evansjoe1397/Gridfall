@@ -3,6 +3,8 @@ import { FyrebanksPlayingFire } from './fyrebanksPlayingFire.ts';
 
 const playingClip = 'Fyrebanks Playing';
 const idleDelay = 6;
+// The opening Idle frame, held so the head does not look around during combat.
+const stillClip = 'Fyrebanks Idle Still';
 
 export const FYREBANKS_SCALE = 1.65;
 // Local X/Z of the extended right middle fingertip at the Low_cut release frame.
@@ -82,6 +84,8 @@ export class FyrebanksAnimation {
       const source = clip === walk ? inPlace.clip : clip.name === 'Low_cut' ? this.recoilInPlace(clip) : clip;
       this.actions.set(clip.name, this.mixer.clipAction(source));
     }
+    const idle = this.actions.get('Idle')?.getClip();
+    if (idle) this.actions.set(stillClip, this.mixer.clipAction(new THREE.AnimationClip(stillClip, idle.duration, idle.tracks)));
     this.play('Idle', false);
     this.mixer.update(0);
   }
@@ -218,7 +222,7 @@ export class FyrebanksAnimation {
     }
   }
 
-  update(delta: number, defeated: boolean, motion?: FyrebanksMotion, holdIdle = false, busy = false) {
+  update(delta: number, defeated: boolean, motion?: FyrebanksMotion, holdIdle = false, busy = false, inCombat = false) {
     if (defeated) { this.mixer.update(delta); return; }
     if (this.deathEndsAt !== undefined) {
       this.deathEndsAt = undefined;
@@ -231,6 +235,7 @@ export class FyrebanksAnimation {
     if (this.cast && !this.current?.isRunning()) this.cast = undefined;
     if (!this.cast) {
       let name = motion ? fyrebanksGait(motion.squares, motion.fastRun) : 'Idle';
+      if (name === 'Idle' && inCombat) name = stillClip;
       if (name === 'Idle' && !holdIdle && !busy) {
         if (this.playingFire && this.current?.isRunning()) name = playingClip;
         else if (this.current?.getClip().name === 'Idle') {
@@ -240,6 +245,7 @@ export class FyrebanksAnimation {
       } else this.idleSeconds = 0;
       if (this.current?.getClip().name !== name) {
         this.play(name, name === playingClip, name === 'Look_around_walk' || holdIdle ? 0 : .12);
+        if (name === stillClip) this.current!.paused = true;
         if (holdIdle && name === 'Idle') this.mixer.update(0);
       }
       if (motion && name === 'Look_around_walk' && this.current) {

@@ -101,11 +101,11 @@ async function attachModel(root: THREE.Group, body: THREE.Group) {
   }
 }
 
-export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose, delta = 0, defeated = false, motion?: FyrebanksMotion, holdIdle = false, moving = false): void {
+export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose, delta = 0, defeated = false, motion?: FyrebanksMotion, holdIdle = false, moving = false, inCombat = false): void {
   const animation = root.userData.fyrebanksAnimation as FyrebanksAnimation | undefined;
   if (animation) {
     if (pose === 'playing') animation.updatePreview(delta);
-    else animation.update(delta, defeated, motion, holdIdle, moving || pose !== 'idle');
+    else animation.update(delta, defeated, motion, holdIdle, moving || pose !== 'idle', inCombat);
     return;
   }
   const rig = root.userData.fyreRig as FyreRig | undefined;

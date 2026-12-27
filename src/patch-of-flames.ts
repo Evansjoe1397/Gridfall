@@ -160,7 +160,7 @@ export class PatchOfFlamesVisuals {
     this.patches.set(`character:${id}`, { center: center.clone(), litAt: now - 1, outAt: now, seen: false });
   }
 
-  update(state: GameState, time: number, position: (cell: Cell) => THREE.Vector3, visible = true, hidden?: ReadonlySet<string>): void {
+  update(state: GameState, time: number, position: (cell: Cell) => THREE.Vector3, visible = true, hidden?: ReadonlySet<string>, held?: ReadonlySet<string>): void {
     if (!visible || this.matchStartedAt !== state.matchStartedAt) this.clear();
     this.matchStartedAt = state.matchStartedAt;
     if (!visible) return;
@@ -182,7 +182,7 @@ export class PatchOfFlamesVisuals {
       }
     }
     for (const [label, patch] of this.patches) {
-      if (!patch.seen && patch.outAt < 0) patch.outAt = now;
+      if (!patch.seen && patch.outAt < 0 && !held?.has(label)) patch.outAt = now;
       if (hidden?.has(label) || (patch.outAt >= 0 && now - patch.outAt >= SMOKE_SECONDS)) {
         this.patches.delete(label);
         continue;

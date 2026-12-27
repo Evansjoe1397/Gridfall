@@ -220,7 +220,7 @@ assert.ok(shield.position.y > 3, 'Shield floats above the wizard hat.');
 let disposed = 0; shield.traverse((part) => { if (part instanceof THREE.Mesh) part.geometry.addEventListener('dispose', () => disposed++); });
 updateFlameWardVisuals(root, 0, 1600); assert.equal(root.children.length, 0); assert.equal(disposed, 0, 'Removing a ward keeps the shared template geometry available.');
 updateFlameWardVisuals(root, 3, 2000); disposeFlameWardVisuals(root); assert.equal(root.children.length, 0);
-const fire = new FireboltVisual(new THREE.Vector3(0, 3.25, 0), new THREE.Vector3(2, 1.25, 0), 1000, 1, undefined, false, 3);
+const fire = new FireboltVisual(new THREE.Vector3(0, 3.25, 0), new THREE.Vector3(2, 1.25, 0), 1000, 1, 3);
 const launchShield = fire.group.getObjectByName('FlameWardShield')!;
 assert.equal(launchShield.visible, true); fire.update(1100); assert.ok(launchShield.scale.x < 1);
 fire.update(1300); assert.equal(launchShield.visible, false); assert.equal(fire.update(fire.impactAt + 1000), true); fire.dispose();

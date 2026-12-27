@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { FireboltVisual } from '../src/fireboltVisuals.ts';
+import { AbsorbFlamesVisual } from '../src/absorbFlamesVisual.ts';
 import { CombatVisualPool } from '../src/combat-visual-pool.ts';
 import { BotDecisionPacer } from '../src/bot-pacing.ts';
 import { simulateGameCommand } from '../shared/game.ts';
@@ -21,6 +22,7 @@ const released: unknown[][] = [], diagnostics: any[] = [];
 const context: Record<string, any> = {
   THREE, FireboltVisual, scene: new THREE.Scene(), performance: { now: () => now }, botActionPresentationActive: () => false,
   fireboltPool: new CombatVisualPool(() => new FireboltVisual(new THREE.Vector3(), new THREE.Vector3(), 0), visual => visual.group),
+  absorbFlamesPool: new CombatVisualPool(() => new AbsorbFlamesVisual(), visual => visual.group), objectGroups: new Map(),
   worldPosition: (cell: { x: number; y: number }) => new THREE.Vector3(cell.x, 0, cell.y),
   dummyGroups: new Map(), gameState: structuredClone(fixture.observation.state),
   fireboltAnimations: [], spellProjectileAnimations: [], moonwaveAnimations: [], repentFireAnimations: [], holyFireAnimations: [],
@@ -32,12 +34,12 @@ const context: Record<string, any> = {
   spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
   pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map(),
 };
-runInNewContext(ts.transpile(['startFireSpellVisual', 'releaseCompletedEffectDamageVisuals', 'updateSpellProjectiles', 'botPresentationBusy'].map(extract).join('\n'), { target: ts.ScriptTarget.ES2022 }), context);
+runInNewContext(ts.transpile(['liveChestPosition', 'absorbedBodyId', 'startAbsorbFlamesVisual', 'startFireSpellVisual', 'releaseCompletedEffectDamageVisuals', 'updateSpellProjectiles', 'botPresentationBusy'].map(extract).join('\n'), { target: ts.ScriptTarget.ES2022 }), context);
 
-// Recorded absorption/discharge start during combat reveal. Damage ingestion
-// waits for combat confirmation, while these actual fire visuals finish first.
+// The recorded build started these during combat reveal. Current code defers them,
+// but damage arriving after its visual completed must still be released.
 context.gameState.combatReveal = {};
-context.startFireSpellVisual(fixture.absorption);
+context.startAbsorbFlamesVisual(fixture.absorption);
 context.startFireSpellVisual(fixture.projectile);
 const [parent, child] = context.fireboltAnimations;
 assert.ok(child.visual.impactAt > parent.visual.impactAt);

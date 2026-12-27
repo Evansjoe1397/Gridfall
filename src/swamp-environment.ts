@@ -200,20 +200,8 @@ function addCemetery(group: THREE.Group, half: number, grade: (x:number,z:number
     }
   }
 
-  // Lower foreground trees at grazing angles, regardless of camera azimuth.
   const bark = new THREE.MeshStandardMaterial({flatShading:true});
-  bark.onBeforeCompile = shader => {
-    shader.vertexShader = 'attribute vec2 treeRoot;\n' + shader.vertexShader.replace(
-      '#include <project_vertex>', `
-      vec3 eye = cameraPosition - modelMatrix[3].xyz;
-      float front = smoothstep(.5,.88,dot(normalize(eye.xz), normalize(treeRoot)));
-      float hide = front*(1.-smoothstep(.24,.62,normalize(eye).y));
-      transformed -= inverse(mat3(instanceMatrix)) * vec3(0.,hide*9.,0.);
-      #include <project_vertex>
-    `);
-  };
   const wood = new THREE.CylinderGeometry(.76,1,1,6);
-  const roots: number[] = [];
   const limb = batch('MarshTrees',wood,bark);
   const up = new THREE.Vector3(0,1,0);
   for (let i=0;i<45;i++) {
@@ -227,7 +215,6 @@ function addCemetery(group: THREE.Group, half: number, grade: (x:number,z:number
       transform.position.lerpVectors(start,end,.5);
       transform.quaternion.setFromUnitVectors(up,direction);
       transform.scale.set(thickness,length+thickness*.7,thickness);
-      roots.push(x,z);
       limb(0x38332e);
       if (depth>0) {
         branch(end,angle+random()*1.9-.95,rise*.71+.19,length*.78,thickness*.71,depth-1);
@@ -237,6 +224,5 @@ function addCemetery(group: THREE.Group, half: number, grade: (x:number,z:number
     branch(base,a,3.8,1.63+random()*.79,.39,5);
     for(let j=0;j<5;j++) branch(base.clone().addScaledVector(up,.58),j*1.26,-.46,1.22,.19,0);
   }
-  wood.setAttribute('treeRoot',new THREE.InstancedBufferAttribute(new Float32Array(roots),2));
   batches.forEach(build=>build());
 }

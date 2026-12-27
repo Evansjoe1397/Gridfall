@@ -156,7 +156,7 @@ const castWard = firebolt.group.getObjectByName('FlameWardShield')!;
 const persistentWard = createFlameWardShield(true);
 assert.equal((castWard.children[0] as THREE.Mesh).material, (persistentWard.children[0] as THREE.Mesh).material);
 disposeFlameWardShield(persistentWard);
-firebolt.start(from, to, 1000, 1, undefined, false, 3);
+firebolt.start(from, to, 1000, 1, 3);
 assert.equal(castWard.visible, true);
 assert.equal(castWard.getObjectByName('FlameWardBlueAura')!.visible, true);
 assert.equal(firebolt.update(firebolt.impactAt + 700), true);

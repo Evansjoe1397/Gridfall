@@ -90,6 +90,7 @@ import { installOrkkRageEyes } from './orkkRageEyes.ts';
 import { createQuestFlag, flutterQuestFlag, disposeQuestFlag } from './questFlagVisuals.ts';
 import { PortalTeleport, PORTAL_TELEPORT_MS } from './portalTeleport.ts';
 import { FireboltVisual } from './fireboltVisuals.ts';
+import { AbsorbFlamesVisual } from './absorbFlamesVisual.ts';
 import { JohnRepentFire } from './johnRepentFire.ts';
 import { textureTrenchTile } from './trench-tile-textures.ts';
 import { applyPipeReflections, createPipeSand, createPipeWater, PIPE_BASIN_DEPTH, PIPE_IRON, texturePipeTile } from './pipe-surfaces.ts';
@@ -4030,8 +4031,12 @@ function renderCombatReveal() {
     modal.style.removeProperty('--combat-defend-portrait');
     modal.classList.remove('has-attack-portrait', 'has-defend-portrait');
     let flurryAttackNotBefore = 0;
+    let startDefensePresentation = () => {};
     if (combatRevealWasVisible) {
       postCombatIdleHoldActive = true;
+      // Pre-combat Absorb Flames plays alone, before either side's combat animation.
+      const absorbsFirst = gameState.spellProjectiles.some(event => preCombatFire.has(event.id) && !processedSpellProjectiles.has(event.id));
+      startDefensePresentation = () => {
       if (pendingBreezy) {
         const { position, attacker } = pendingBreezy;
         if (!breezyWind) {
@@ -4098,10 +4103,13 @@ function renderCombatReveal() {
         }
         pendingSpellblock = null;
       }
+      };
+      if (absorbsFirst) flurryAttackNotBefore = performance.now() + 1;
+      else startDefensePresentation();
       postCombatVisualNotBefore = performance.now() + POST_COMBAT_VISUAL_DELAY_MS;
       if (flurryCombatPosition) {
         spawnFlurry(scene, flurryCombatPosition);
-        flurryAttackNotBefore = performance.now() + FLURRY_DURATION_MS;
+        flurryAttackNotBefore = Math.max(flurryAttackNotBefore, performance.now() + FLURRY_DURATION_MS);
       }
       flurryCombatPosition = null;
       playPendingSwiftness();
@@ -4148,6 +4156,7 @@ function renderCombatReveal() {
     const blink = blinkCombatPresentation;
     const targetFor = (defenderId: PlayerId) => blink ? worldPosition(blink.from) : dummyGroups.get(defenderId)?.position ?? worldPosition(gameState.players[defenderId].position);
     const startAttackPresentation = () => {
+    if (flurryAttackNotBefore) startDefensePresentation();
     for (const cue of wrecknaCombatCues.splice(0)) {
       const group = dummyGroups.get(cue.playerId);
       if (!group) continue;
@@ -5722,7 +5731,7 @@ function releaseCombatDamageVisuals(timing?: 'mana-barrage-combat' | 'mana-barra
 const objectImpactAnimations = new Map<string, { startedAt: number; origin: THREE.Vector3; quaternion: THREE.Quaternion }>();
 const processedObjectPushAnimations = new Set<string>();
 const completedObjectMovementAnimationIds = new Set<string>();
-const fireboltAnimations: { animationId: string; visual: FireboltVisual; followTargetId?: string }[] = [];
+const fireboltAnimations: { animationId: string; visual: FireboltVisual | AbsorbFlamesVisual; casterId?: PlayerId; followTargetId?: string }[] = [];
 const processedSpellProjectiles = new Set<string>();
 const completedAttackEffectAnimations = new Set<string>();
 const dragonClawsPool = new CombatVisualPool(() => new DragonClawsFire(), effect => effect.group);
@@ -5746,6 +5755,7 @@ const combatVisualStaging = new THREE.Scene();
 const effectWarmupOrigin = new THREE.Vector3();
 const effectWarmupTarget = new THREE.Vector3(1, 0, 0);
 const fireboltPool = new CombatVisualPool(() => new FireboltVisual(effectWarmupOrigin, effectWarmupTarget, 0), effect => effect.group);
+const absorbFlamesPool = new CombatVisualPool(() => new AbsorbFlamesVisual(), effect => effect.group);
 const noVisualImpact = () => {};
 function createIdleVisual<T extends { stop(): void }>(create: () => T) {
   const visual = create();
@@ -6192,6 +6202,7 @@ renderer.setAnimationLoop((time) => {
   for (let i = loganAttackVisuals.length - 1; i >= 0; i--) {
     if (!loganAttackVisuals[i].update(time)) loganAttackVisuals.splice(i, 1);
   }
+  holdCombatForAbsorption(time);
   if (pendingFlurryAttack && time >= pendingFlurryAttack.startsAt) {
     const startAttack = pendingFlurryAttack.start;
     pendingFlurryAttack = null;
@@ -6265,6 +6276,8 @@ renderer.setAnimationLoop((time) => {
     const locomoting = moving && !movement?.teleport && !isCharacterSliding(movement, time);
     if (group.userData.character === 'fyrebanks') {
       const pose = fyrebanksCastCues.get(id)?.[0]?.startedAt !== undefined ? 'attack' : gameState.pendingAttack?.defenderId === id ? 'defend' : 'idle';
+      const inCombat = gameState.pendingAttack?.attackerId === id || gameState.pendingAttack?.defenderId === id
+        || Boolean(fyrebanksCastCues.get(id)?.length) || Boolean(gameState.combatReveal) || combatAnimationImpactPending();
       const squares = locomoting && !movement?.forced && !movement?.verticalOnly ? movement?.travelSquares : undefined;
       let motion;
       if (squares && movement) {
@@ -6274,7 +6287,7 @@ renderer.setAnimationLoop((time) => {
         motion = { squares, travelledDistance, fastRun: movement.fastRun };
       }
       if (!updateFyrebanksDash(id, group, time, deltaSeconds)) {
-        updateFyrebanksAnimation(group, time, pose, deltaSeconds, false, motion, holdIdle, moving);
+        updateFyrebanksAnimation(group, time, pose, deltaSeconds, false, motion, holdIdle, moving, inCombat);
       }
       if (movement?.completed) movementAnimations.delete(id);
     }
@@ -6395,7 +6408,7 @@ renderer.setAnimationLoop((time) => {
     updateFlameWardVisuals(group, visible ? ward.level : 0, time, rig?.wardAnchor);
   }
   const hiddenRayTiles = pendingRayOfFire.size ? new Set([...pendingRayOfFire.values()].flat().map(cellLabel)) : undefined;
-  patchOfFlamesVisuals.update(gameState, time, worldPosition, true, hiddenRayTiles);
+  patchOfFlamesVisuals.update(gameState, time, worldPosition, true, hiddenRayTiles, heldAbsorptionTiles);
   updatePendingDeathAnimations(time);
   updateMatchEndPresentation(time);
   syncWeaverHolograms(time);
@@ -6978,20 +6991,51 @@ function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targ
   holyFireAnimations.push({ animationId: event.id, group, flames, ring, startedAt: performance.now(), duration: cleanseImmolate ? 1450 : 2000, style: cleanseImmolate ? 'cleanse-immolate' : 'holy-fire' });
 }
 
+/** Follow the animated chest; characters without a known torso bone use a fixed height. */
+function liveChestPosition(group: THREE.Object3D | undefined, cell: Cell): () => THREE.Vector3 {
+  const bone = group && ['mixamorigSpine2', 'spine_03', 'Spine'].map(name => group.getObjectByName(name)).find(Boolean);
+  const position = new THREE.Vector3();
+  if (bone) return () => bone.getWorldPosition(position);
+  if (group) return () => group.localToWorld(position.set(0, 1.35, 0));
+  const fixed = worldPosition(cell).add(new THREE.Vector3(0, 1.35, 0));
+  return () => fixed;
+}
+
+/** The donor of an absorbed Burning Card; absent when a Burning Square was absorbed. */
+function absorbedBodyId(event: SpellProjectile) {
+  return gameState.spellProjectiles.find(next => next.style === 'burning-extinguish' && next.afterProjectileId === event.id)?.targetId;
+}
+
+function startAbsorbFlamesVisual(event: SpellProjectile) {
+  const donorId = absorbedBodyId(event);
+  const donor = donorId ? dummyGroups.get(donorId as PlayerId) ?? objectGroups.get(donorId) : undefined;
+  const ground = worldPosition(event.from).add(new THREE.Vector3(0, .2, 0));
+  const visual = absorbFlamesPool.acquire();
+  // Stagger Immolate Improved's two absorptions so both plumes can be read.
+  const startedAt = Math.max(performance.now(), ...fireboltAnimations.map(({ visual: other, casterId }) =>
+    other instanceof AbsorbFlamesVisual && casterId === event.casterId ? other.startedAt + 600 : 0));
+  visual.start({
+    source: donorId ? liveChestPosition(donor, event.from) : () => ground,
+    chest: liveChestPosition(dummyGroups.get(event.casterId), event.to),
+    via: event.path.slice(1, -1).map(cell => worldPosition(cell).add(new THREE.Vector3(0, 1.35, 0))),
+    fromGround: !donorId,
+  }, startedAt);
+  scene.add(visual.group);
+  fireboltAnimations.push({ animationId: event.id, visual, casterId: event.casterId });
+}
+
 function startFireSpellVisual(event: SpellProjectile) {
-  const absorbing = event.style === 'absorb-flames';
   const ward = event.style === 'flame-ward';
   const time = performance.now();
   const caster = dummyGroups.get(event.casterId);
   const rig = caster?.userData.fyrebanksAnimation as FyrebanksAnimation | undefined;
   const from = ward && caster && rig?.wardAnchor ? flameWardPosition(caster, time, rig.wardAnchor)
-    : worldPosition(event.from).add(new THREE.Vector3(0, ward ? 3.25 : absorbing ? .35 : 1.25, 0));
+    : worldPosition(event.from).add(new THREE.Vector3(0, ward ? 3.25 : 1.25, 0));
   const to = worldPosition(event.to).add(new THREE.Vector3(0, 1.25, 0));
-  if (caster && !absorbing) caster.rotation.y = characterFacingRotation(caster, to.x - from.x, to.z - from.z);
-  const route = absorbing ? event.path.map((cell, index) => worldPosition(cell).add(new THREE.Vector3(0, index === event.path.length - 1 ? 1.25 : .35, 0))) : undefined;
+  if (caster) caster.rotation.y = characterFacingRotation(caster, to.x - from.x, to.z - from.z);
   const afterImpact = event.afterProjectileId ? fireboltAnimations.find((entry) => entry.animationId === event.afterProjectileId)?.visual.impactAt ?? 0 : 0;
   const visual = fireboltPool.acquire();
-  visual.start(from, to, Math.max(time, afterImpact), absorbing ? .5 : event.style === 'fireball' || event.style === 'pyro-discharge' ? 1.4 : 1, route, absorbing, ward ? event.flameWardLevel ?? 1 : 0);
+  visual.start(from, to, Math.max(time, afterImpact), event.style === 'fireball' || event.style === 'pyro-discharge' ? 1.4 : 1, ward ? event.flameWardLevel ?? 1 : 0);
   scene.add(visual.group);
   fireboltAnimations.push({ animationId: event.id, visual, followTargetId: ward ? event.targetId : undefined });
 }
@@ -7031,6 +7075,9 @@ function updateFyrebanksCasts(time: number) {
     const group = dummyGroups.get(playerId);
     if (cue.startedAt === undefined) {
       if (cue.clip === 'Low_cut' && (gameState.combatReveal || pendingFlurryAttack)) continue;
+      // Immolate against an Object has no reveal, but still absorbs before its beam.
+      if (cue.clip === IMMOLATE_CLIP && fireboltAnimations.some(entry => entry.visual instanceof AbsorbFlamesVisual
+        && entry.casterId === playerId && time < entry.visual.impactAt)) continue;
       if ((movementAnimations.has(playerId) || group?.userData.characterModelLoadSettled === false)
         && time < cue.queuedAt + 2000) continue;
       cue.startedAt = time;
@@ -7132,16 +7179,33 @@ function syncPocketLensCasts() {
 }
 
 let burningTransitionsPending = false;
+/** Absorptions (and their discharges) resolved before a combat hit; they play first when its reveal closes. */
+const preCombatFire = new Set<string>();
+/** Both combat presentations wait until pre-combat fire has reached its target. */
+function holdCombatForAbsorption(time: number) {
+  if (!pendingFlurryAttack) return;
+  const arrivesAt = Math.max(0, ...fireboltAnimations.filter(entry => preCombatFire.has(entry.animationId)).map(entry => entry.visual.impactAt));
+  if (arrivesAt <= time) return;
+  pendingFlurryAttack.startsAt = Math.max(pendingFlurryAttack.startsAt, arrivesAt);
+  // Generic attackers have no authored impact; keep their hit after the delayed start.
+  if (genericCombatImpactAt) genericCombatImpactAt = Math.max(genericCombatImpactAt, pendingFlurryAttack.startsAt + 420);
+  postCombatVisualNotBefore = Math.max(postCombatVisualNotBefore, pendingFlurryAttack.startsAt + POST_COMBAT_VISUAL_DELAY_MS);
+}
+/** Ground fire stays lit until its delayed absorption visibly draws it in. */
+const heldAbsorptionTiles = new Set<string>();
 function syncSpellProjectiles() {
   burningTransitionsPending = false;
+  heldAbsorptionTiles.clear();
   const lightningHops = new Map<PlayerId, number>();
+  // Also holds absorptions waiting behind the combat reveal, so their discharges stay in order.
   const waitingForRay = new Set(pendingRayOfFire.keys());
   const queuedAt = performance.now();
   for (const event of gameState.spellProjectiles ?? []) {
     if (processedSpellProjectiles.has(event.id) || event.style === 'pocket-lens') continue;
     if (event.style === 'burning-ignite' || event.style === 'burning-extinguish') {
       burningTransitionsPending = true;
-      if (gameState.combatReveal || combatRevealWasVisible || combatAnimationImpactPending()) continue;
+      const preCombat = event.style === 'burning-extinguish' && preCombatFire.has(event.afterProjectileId ?? '');
+      if (gameState.combatReveal || combatRevealWasVisible || (!preCombat && combatAnimationImpactPending())) continue;
       if (event.afterProjectileId && waitingForRay.has(event.afterProjectileId)) continue;
       // Status application precedes its projectile in the authoritative event list.
       // Wait for that projectile's impact rather than igniting during its flight.
@@ -7190,6 +7254,22 @@ function syncSpellProjectiles() {
       waitingForRay.add(event.id);
       continue;
     }
+    if (event.style === 'absorb-flames') {
+      const revealing = Boolean(gameState.combatReveal);
+      if (revealing) preCombatFire.add(event.id);
+      // The reveal covers the board. Post-combat absorption also waits for the hit itself,
+      // including Dragon Claws against an Object, which has no combat reveal.
+      if (revealing || combatRevealWasVisible || (!preCombatFire.has(event.id) && combatAnimationImpactPending())
+        || fyrebanksCastCues.get(event.casterId)?.some(cue => cue.clip === DRAGON_CLAWS_CLIP)) {
+        burningTransitionsPending = true;
+        waitingForRay.add(event.id);
+        if (!absorbedBodyId(event)) heldAbsorptionTiles.add(cellLabel(event.from));
+        continue;
+      }
+      processedSpellProjectiles.add(event.id);
+      startAbsorbFlamesVisual(event);
+      continue;
+    }
     if (event.style === 'ray-of-fire') {
       waitingForRay.add(event.id);
       if (gameState.combatReveal || combatAnimationImpactPending()) continue;
@@ -7230,7 +7310,8 @@ function syncSpellProjectiles() {
       continue;
     }
     processedSpellProjectiles.add(event.id);
-    if (event.style === 'fireball' || event.style === 'firebolt' || event.style === 'absorb-flames' || event.style === 'pyro-discharge' || event.style === 'flame-ward') {
+    if (event.afterProjectileId && preCombatFire.has(event.afterProjectileId)) preCombatFire.add(event.id);
+    if (event.style === 'fireball' || event.style === 'firebolt' || event.style === 'pyro-discharge' || event.style === 'flame-ward') {
       startFireSpellVisual(event);
       continue;
     }
@@ -7363,7 +7444,7 @@ function updateSpellProjectiles(time: number) {
   let lightningDestructionReady = false;
   for (let index = fireboltAnimations.length - 1; index >= 0; index--) {
     const { animationId, visual, followTargetId } = fireboltAnimations[index];
-    if (followTargetId && time < visual.impactAt) {
+    if (followTargetId && visual instanceof FireboltVisual && time < visual.impactAt) {
       const target = dummyGroups.get(followTargetId as PlayerId) ?? objectGroups.get(followTargetId);
       if (target) visual.trackTarget(target.position.clone().add(new THREE.Vector3(0, 1.25, 0)));
     }
@@ -15639,6 +15720,7 @@ function prepareArenaGraphics() {
       ...(hasFyrebanks ? [
         createLens(),
         ...fireboltPool.reserve(2),
+        ...absorbFlamesPool.reserve(2), // Immolate Improved can absorb twice.
         ...fyrebanksFireBeamPool.reserve(1),
         ...dragonClawsPool.reserve(1),
       ] : []),
