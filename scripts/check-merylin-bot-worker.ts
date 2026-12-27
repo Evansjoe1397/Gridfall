@@ -6,9 +6,10 @@ import { observeMerylinMatch } from '../src/merylin-bot-observation.ts';
 
 // Execute the actual production browser-worker bundle under a small message shim.
 // This verifies packaging and serialization without launching a browser.
-const file = readdirSync(new URL('../dist/assets/', import.meta.url)).find((name) => /^merylin-bot-worker-.*\.js$/.test(name));
+const assets = process.env.GRIDFALL_WORKER_ASSETS ? new URL(process.env.GRIDFALL_WORKER_ASSETS) : new URL('../dist/assets/', import.meta.url);
+const file = readdirSync(assets).find((name) => /^merylin-bot-worker-.*\.js$/.test(name));
 assert.ok(file, 'Run npm run build before checking the production bot worker');
-const url = new URL(`../dist/assets/${file}`, import.meta.url).href;
+const url = new URL(file, assets).href;
 const worker = new Worker(`
   const { parentPort } = require('node:worker_threads');
   globalThis.self = globalThis;
@@ -23,12 +24,13 @@ try {
   const shinobi = process.argv.includes('--shinobi');
   const logan = process.argv.includes('--logan');
   const john = process.argv.includes('--john');
-  const opponent = john ? 'john-christ' : logan ? 'magician' : shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
+  const fyrebanks = process.argv.includes('--fyrebanks');
+  const opponent = fyrebanks ? 'fyrebanks' : john ? 'john-christ' : logan ? 'magician' : shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
   const state = createHotseatTestState(true, 'shinobi', 2, opponent);
   state.phase = 'active'; state.activePlayerId = 'P2'; state.objects = []; state.elevations = {};
   state.players.P1.position = { x: 3, y: 3 }; state.players.P1.hp = 2; state.players.P1.hand = [];
-  state.players.P2.position = { x: john ? 6 : shinobi || orkk ? 4 : 5, y: 3 };
-  state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: john ? 'blessed-might' : logan ? 'arcane-bolt' : shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
+  state.players.P2.position = { x: john ? 6 : shinobi || orkk || fyrebanks ? 4 : 5, y: 3 };
+  state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: fyrebanks ? 'dragon-claws' : john ? 'blessed-might' : logan ? 'arcane-bolt' : shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
   state.players.P2.merylinSummonActive = true; state.players.P2.freeMoveUsed = true;
   const result = await new Promise<any>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Production bot worker timed out')), 10000);

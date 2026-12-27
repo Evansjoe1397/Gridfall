@@ -39,17 +39,18 @@ export function mountReplayLibrary(button: HTMLButtonElement, onSaved: () => voi
   viewer.className = 'replay-dialog replay-player';
   viewer.setAttribute('aria-label', 'Match replay');
   viewer.innerHTML = `<header><strong>Match Replay</strong><div class="replay-player-actions">
-    <button type="button" data-replay-save>Save Replay</button><button type="button" autofocus>Exit Replay</button></div>
+    <button type="button" data-replay-save>Save Replay</button><button type="button" data-replay-back autofocus>Back</button></div>
     <p class="replay-save-status" role="status" hidden></p></header>`;
   const saveButton = viewer.querySelector<HTMLButtonElement>('[data-replay-save]')!;
   const saveStatus = viewer.querySelector<HTMLElement>('.replay-save-status')!;
-  viewer.querySelector<HTMLButtonElement>('[autofocus]')!.onclick = () => viewer.close();
+  const viewerBack = viewer.querySelector<HTMLButtonElement>('[data-replay-back]')!;
+  viewerBack.onclick = () => viewer.close();
   document.body.append(viewer);
 
   const library = document.createElement('dialog');
   library.className = 'replay-dialog replay-library';
   library.setAttribute('aria-labelledby', 'replayLibraryTitle');
-  library.innerHTML = '<header><h2 id="replayLibraryTitle">Saved Replays</h2><button type="button" autofocus>Close</button></header><div aria-live="polite"></div>';
+  library.innerHTML = '<header><h2 id="replayLibraryTitle">Saved Replays</h2><button type="button" autofocus>Back to Main Menu</button></header><div aria-live="polite"></div>';
   const list = library.querySelector('div')!;
   library.querySelector('button')!.onclick = () => library.close();
   document.body.append(library);
@@ -117,6 +118,7 @@ export function mountReplayLibrary(button: HTMLButtonElement, onSaved: () => voi
     frame.src = url.toString();
     frame.title = 'Gridfall cinematic replay';
     current = { frame, replay, focus };
+    viewerBack.textContent = library.open ? 'Back to Saved Replays' : 'Back to Match Results';
     saveStatus.hidden = true;
     updateSaveButton();
     viewer.append(frame);

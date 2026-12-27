@@ -99,5 +99,8 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
     } as PendingAttack;
   }
   // The legal cancellation flag can cross the Worker boundary without its private undo snapshot.
-  return { state, playerId, hiddenAttack, ...(hasCancelablePerkUse(source, playerId) ? { canCancelForceTargeting: true } : {}) };
+  const canCancel = hasCancelablePerkUse(source, playerId)
+
+    || source.lensPerk?.casterId === playerId && source.perkUndo?.playerId === playerId;
+  return { state, playerId, hiddenAttack, ...(canCancel ? { canCancelForceTargeting: true } : {}) };
 }

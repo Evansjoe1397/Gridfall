@@ -90,7 +90,23 @@ gainedAfterMove = step(gainedAfterMove, { type: 'move', playerId: 'P1', to: { x:
 gainedAfterMove = step(gainedAfterMove, { type: 'attack', playerId: 'P1', cardInstanceId: 'light-the-saber', targetId: 'P2' });
 gainedAfterMove = confirmCombat(step(gainedAfterMove, { type: 'pass-defense', playerId: 'P2' }));
 assertStacks(gainedAfterMove, 1, 'An ability can grant Lightsaber after movement.');
-assertStacks(end(gainedAfterMove), 0, 'Moving earlier in the turn still costs a stack at turn end.');
+assertStacks(end(gainedAfterMove), 1, 'Movement before the first stack preserves the new stack.');
+assertStacks(end(end(gainedAfterMove)), 1, 'The new stack lasts through the enemy turn.');
+const movedAgain = step(gainedAfterMove, { type: 'move', playerId: 'P1', to: { x: 3, y: 3 } });
+assertStacks(end(movedAgain), 0, 'Spending MOV after the grant costs a stack.');
+assertStacks(end(step(movedAgain, { type: 'undo-last-action', playerId: 'P1' })), 1, 'Undoing the move after the grant saves the stack.');
+
+for (const stacks of [0, 1]) {
+  const start = setup(stacks);
+  start.players.P1.spellEcho = [null, card('higround-advantage'), null];
+  const freeMove = step(start, { type: 'free-move', playerId: 'P1' });
+  const move = { type: 'move', playerId: 'P1', to: { x: 4, y: 3 } } as const;
+  const use = { type: 'use-echo-perk', playerId: 'P1', position: 2 } as const;
+  const acquiredAfterMoving = step(step(freeMove, move), use);
+  assertStacks(acquiredAfterMoving, stacks + 1);
+  assertStacks(end(acquiredAfterMoving), 1, 'Higround Advantage keeps its new stack, and an older stack pays for movement.');
+  assertStacks(end(step(step(freeMove, use), move)), stacks, 'Moving after activating Higround Advantage costs one stack.');
+}
 
 let portal = setup();
 portal.players.P1.hand = [card('portal')];

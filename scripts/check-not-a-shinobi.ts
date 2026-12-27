@@ -47,7 +47,7 @@ function acknowledge(state: GameState): GameState {
 }
 
 assert.equal(cardDefinition({ instanceId: '', cardId: 'not-a-shinobi' }).effectText,
-  'After combat: remove all negative effects from Shinobi and prevent any effects being applied during this turn. Restore 1 Hit Point if you removed or prevented any effects.');
+  'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any were cleared, removed, or blocked.');
 const negativeCards = CARDS.filter((card) => card.kind === 'status' && card.negative).map((card) => card.id);
 assert.ok(negativeCards.includes('burning') && negativeCards.includes('panic') && negativeCards.includes('grave-chill'));
 
@@ -69,6 +69,15 @@ for (const stack of [false, true]) {
   assert.equal(plain.players.P2.hp, 6, 'Normal combat Damage stays and cannot qualify for healing.');
   assert.deepEqual(plain.players.P2.shinobiTurnProtection, { rewarded: false }, 'Protection activates even with nothing to remove or prevent yet.');
   assert.match(renderStatuses(plain.players.P2), /shinobi-protection-status.*tabindex="0".*until the next turn starts/);
+
+  const guardianState = setup('attack-2', stack, 'john-christ');
+  guardianState.objects.push({ id: 'guardian', name: 'Spirit Guardian', kind: 'spirit-guardian', ownerId: 'P1', guardianLevel: 3, hp: 999, position: { x: 4, y: 4 } });
+  assert.equal(spiritGuardianEnemyPenalty(guardianState, guardianState.players.P2), 1);
+  const protectedFromAura = acknowledge(reveal(guardianState));
+  assert.equal(spiritGuardianEnemyPenalty(protectedFromAura, protectedFromAura.players.P2), 0, 'Protection suppresses an adjacent enemy Guardian penalty.');
+  assert.equal(protectedFromAura.players.P2.hp, 9, 'Suppressing Spirit Guardian\'s Judgment qualifies for healing.');
+  const auraAfterExpiry = step(protectedFromAura, { type: 'end-turn', playerId: 'P1' });
+  assert.equal(spiritGuardianEnemyPenalty(auraAfterExpiry, auraAfterExpiry.players.P2), 1, 'The aura applies again once protection expires.');
 
   let state = setup('attack-2', stack);
   const shinobi = state.players.P2;
@@ -107,7 +116,7 @@ for (const stack of [false, true]) {
   assert.equal(state.players.P1.movementRemaining, 1);
   assert.equal(cleaned.movementRemaining, 3, 'Only the restored effective MOV is available.');
   assert.ok(cleaned.lightsaberBuff && cleaned.hand.some((card) => card.instanceId === 'blessing'));
-  assert.equal(cleaned.hand.find((card) => card.instanceId === 'marked-attack')?.soulStrikeForcedUse, undefined);
+  assert.equal(cleaned.hand.find((card) => card.instanceId === 'marked-attack')?.soulStrikeForcedUse, 'attack');
   assert.equal(cleaned.hp, shown.players.P2.hp + 1);
   assert.equal(cleaned.matchStats?.hitPointsHealed, 1);
   assert.deepEqual(cleaned.shinobiTurnProtection, { rewarded: true });
@@ -116,9 +125,10 @@ for (const stack of [false, true]) {
   state.players.P2.hand.push({ instanceId: 'pin', cardId: 'pinned' });
   state.players.P2.pinnedStacks = 1;
   const hello = reveal(state);
-  assert.equal(hello.combatReveal?.afterCombatAttackDamage, 0, 'Pinned-based effect Damage is blocked.');
+  assert.equal(hello.combatReveal?.afterCombatAttackDamage, 2, 'Pinned-based after-combat Damage still applies.');
   state = acknowledge(hello);
-  assert.equal(state.players.P2.hp, 9, 'Removing Pinned and blocking two effects still restores only 1 HP.');
+  assert.equal(state.players.P2.hp, 7, 'Hello There deals 2 Damage and the status cleanse restores 1 HP.');
+  assert.ok(!state.players.P2.hand.some(isNegativeStatusCard), 'Hello There cannot add Headache.');
 
   const preCombat = acknowledge(reveal(setup('bone-chill', stack, 'wreckna')));
   assert.equal(preCombat.players.P2.hp, 8, 'Bone Chill deals 1 regular Damage and the prevented Grave Chill restores 1 HP.');
@@ -126,18 +136,38 @@ for (const stack of [false, true]) {
   assert.ok(!preCombat.players.P2.removedDeck?.some(isNegativeStatusCard), 'Grave Chill was prevented before entering Discard.');
 
   state = setup('enfeeble', stack, 'wreckna');
-  state.players.P2.hand.push({ instanceId: 'keep-attack', cardId: 'force-disarm' });
+  state.players.P2.hand.push({ instanceId: 'discard-attack', cardId: 'force-disarm' });
   state = acknowledge(reveal(state));
-  assert.equal(state.players.P2.hp, 9, 'Preventing a new effect qualifies even with no old effects.');
-  assert.ok(state.players.P2.hand.some((card) => card.instanceId === 'keep-attack'));
+  assert.equal(state.players.P2.hp, 9, 'Preventing a new status qualifies even with no old statuses.');
+  assert.ok(state.players.P2.discard.some((card) => card.instanceId === 'discard-attack'), 'Enfeeble still forces the Attack Card discard.');
+  assert.ok(!state.players.P2.hand.some(isNegativeStatusCard), 'Enfeeble cannot add Exhaust.');
   assert.ok(!state.players.P2.removedDeck?.some(isNegativeStatusCard));
 
   state = setup('lightbringer', stack, 'merylin');
-  const original = state.players.P2.position;
+  const attackerSquare = state.players.P1.position;
   const declined = acknowledge(reveal(structuredClone(state), 0, false));
-  const prevented = acknowledge(reveal(state, 0, true));
-  assert.deepEqual(prevented.players.P2.position, original);
-  assert.equal(prevented.players.P2.hp, declined.players.P2.hp + 1, 'An attempted swap qualifies. Declining it does not.');
+  const swapped = acknowledge(reveal(state, 0, true));
+  assert.deepEqual(swapped.players.P2.position, attackerSquare, 'Lightbringer still swaps positions.');
+  assert.equal(swapped.players.P2.hp, declined.players.P2.hp, 'A swap alone cannot trigger the heal.');
+
+  state = setup('grimoire-cleanse', stack, 'magician');
+  state.players.P2.hand.push(
+    { instanceId: 'remove-attack', cardId: 'force-disarm' },
+    { instanceId: 'remove-defense', cardId: 'block' },
+    { instanceId: 'spare-card', cardId: 'attack-2' },
+  );
+  state = acknowledge(reveal(state, 2));
+  assert.equal(state.phase, 'choosing-grimoire-discard', 'Grimoire Cleanse still prompts for removal.');
+  assert.equal(state.players.P2.hp, 6, 'Grimoire Cleanse cannot trigger the heal.');
+  assert.deepEqual(state.players.P2.shinobiTurnProtection, { rewarded: false });
+  for (const cardInstanceId of ['remove-attack', 'remove-defense']) {
+    state = step(state, { type: 'grimoire-discard', playerId: 'P2', cardInstanceId });
+    for (const pile of ['hand', 'deck', 'discard'] as const) {
+      assert.ok(!state.players.P2[pile].some((card) => card.instanceId === cardInstanceId));
+    }
+  }
+  assert.equal(state.phase, 'active');
+  assert.ok(state.players.P2.hand.some((card) => card.instanceId === 'spare-card'));
 
   state = setup('dance-through', stack);
   state.players.P2.hand.push({ instanceId: 'burn', cardId: 'burning' });
@@ -200,8 +230,8 @@ for (const stack of [false, true]) {
   assert.equal(state.players.P2.hp, 9, 'The first later prevented effect can trigger the heal.');
   state = step(state, { type: 'play-free-action', playerId: 'P1', cardInstanceId: 'boomerang' });
   state = step(state, { type: 'boomerang-target', playerId: 'P1', targetId: 'P2' });
-  assert.equal(state.players.P2.hp, 9, 'The shield prevents later effect Damage, with no additional healing.');
-  assert.equal(state.spellProjectiles.find((projectile) => projectile.style === 'boomerang')?.damage, 0);
+  assert.equal(state.players.P2.hp, 8, 'Boomerang still deals 1 Damage at Range 2.');
+  assert.equal(state.spellProjectiles.find((projectile) => projectile.style === 'boomerang')?.damage, 1);
 
   state = setup('attack-2', stack);
   state.players.P1.position = { x: 2, y: 3 };
@@ -210,8 +240,26 @@ for (const stack of [false, true]) {
   state = acknowledge(reveal(state));
   state = step(state, { type: 'play-perk', playerId: 'P1', cardInstanceId: 'pull', destination: 'direct' });
   state = step(state, { type: 'force-pull-target', playerId: 'P1', targetKind: 'player', targetId: 'P2' });
-  assert.deepEqual(state.players.P2.position, { x: 4, y: 3 }, 'The shield prevents later forced movement.');
-  assert.equal(state.players.P2.hp, 9);
+  assert.deepEqual(state.players.P2.position, { x: 3, y: 3 }, 'Force Pull still moves Shinobi.');
+  assert.equal(state.players.P2.hp, 8, 'A pull alone cannot trigger the heal.');
+
+  for (const [defenseId, opponent] of [['brain-freeze', 'wreckna'], ['blessed-swiftness', 'john-christ']] as const) {
+    state = createHotseatTestState(true, 'shinobi', 2, opponent);
+    Object.assign(state, { phase: 'active', activePlayerId: 'P1', objects: [], elevations: {}, simultaneousCombatStack: stack });
+    Object.assign(state.players.P1, {
+      position: { x: 3, y: 3 }, hp: 8, movementRemaining: 2, freeMoveUsed: true, shinobiTurnProtection: { rewarded: false },
+      hand: [{ instanceId: 'attack', cardId: 'attack-2' }], deck: [], discard: [],
+    });
+    Object.assign(state.players.P2, {
+      position: { x: 4, y: 3 }, hand: [{ instanceId: 'defense', cardId: defenseId }], deck: [], discard: [],
+    });
+    state = acknowledge(reveal(state));
+    assert.equal(state.players.P1.hp, 9);
+    assert.ok(!state.players.P1.brainFreezeCombatBlocked && !state.players.P1.movementAnnulledByBlessedSwiftness);
+    assert.ok(!state.players.P1.hand.some(isNegativeStatusCard));
+    assert.equal(state.players.P1.movementRemaining, 2);
+    if (defenseId === 'blessed-swiftness') assert.ok(state.players.P2.queuedBlessingCardIds.includes('blessing-swiftness'));
+  }
 }
 
 console.log('Not a Shinobi checks passed in both combat modes.');

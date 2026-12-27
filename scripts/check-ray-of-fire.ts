@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, cardDefinition, createHotseatTestState, isBurningSquare, rayOfFirePath, type GameCommand, type GameState } from '../shared/game.ts';
+import { STARTING_DECKS, applyCommand, cardDefinition, createHotseatTestState, isBurningSquare, rayOfFirePath, type GameCommand, type GameState } from '../shared/game.ts';
 
 const cell = (x: number, y = 1) => ({ x, y });
 function setup(): GameState {
@@ -25,7 +25,10 @@ const burnCount = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.
 const patchCount = (state: GameState) => Object.values(state.squareModifications ?? {}).filter((mods) => mods.includes('patch-of-flames')).length;
 const definition = cardDefinition({ instanceId: '', cardId: 'ray-of-fire' });
 assert.equal(definition.name, 'Ray of Fire'); assert.equal(definition.kind, 'perk'); assert.equal(definition.levelEffects?.length, 3);
-for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks').players)) assert.equal([...player.hand, ...player.deck].some((card) => card.cardId === 'ray-of-fire'), true, 'ray-of-fire belongs to the base starting pool.');
+assert.ok(STARTING_DECKS.fyrebanks.perkPhase.includes('ray-of-fire'), 'Ray of Fire is a Phase Perk.');
+for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks').players)) {
+  assert.ok(![...player.hand, ...player.deck].some(card => card.cardId === 'ray-of-fire'), 'Ray of Fire starts outside the base pool.');
+}
 for (const level of [1, 2, 3] as const) {
   let state = use(setup(), level);
   assert.equal(state.phase, 'choosing-ray-of-fire-square'); assert.equal(patchCount(state), 0, 'Wait for the player to choose a target.');

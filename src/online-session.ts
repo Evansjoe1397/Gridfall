@@ -34,13 +34,13 @@ export class OnlineSessions {
   }
 }
 
-export function trackOnlineSession(room: Room, sessions: OnlineSessions): void {
+export function trackOnlineSession(room: Room, sessions: OnlineSessions, isCurrent = () => true): void {
   sessions.save(room.roomId, room.reconnectionToken);
   room.reconnection.minUptime = 0;
   room.reconnection.maxRetries = RECONNECT_MAX_RETRIES;
   room.reconnection.maxDelay = RECONNECT_MAX_DELAY_MS;
   room.onReconnect(() => {
     // The SDK emits onReconnect before assigning the rotated token.
-    queueMicrotask(() => sessions.save(room.roomId, room.reconnectionToken));
+    queueMicrotask(() => { if (isCurrent()) sessions.save(room.roomId, room.reconnectionToken); });
   });
 }

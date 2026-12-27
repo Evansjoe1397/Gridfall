@@ -85,6 +85,7 @@ context.hotseatBotSeats = [];
 assert.match(extract('showHotseatOpponentSelect'), /startHotseat\(playerCharacter, 'duel', character, arena, true\)/);
 const starts: { state: GameState; bot: boolean }[] = [];
 const startup = { createHotseatTestState, createPipeTestState, createTrenchTestState, DUEL_BOT_CHARACTERS, selectedPerkMode: true,
+  showDuelPreparation: (_label: string, _back: () => void, start: (isCurrent: () => boolean) => void) => start(() => true),
   startHotseatState: (create: () => GameState, bot: boolean) => starts.push({ state: create(), bot }) };
 runInNewContext(ts.transpile(extract('startHotseat') + `
   for (const arena of ['nagrand', 'trench', 'pipe']) {

@@ -244,7 +244,6 @@ Verification: `node --experimental-strip-types scripts/check-fyrebanks.ts` (or `
 
 `node --experimental-transform-types scripts/check-pyro-charges.ts` (or `npm run check:pyro-charges`) checks source routing/priority, transfers and identity, healing, charge discharge and no-target spending, ordinary Burning isolation, controlled Dash, actual HUD markup and visual lifecycle. Transform-types is needed for the existing Firebolt visual's TypeScript parameter properties.
 
-`node --experimental-strip-types scripts/check-dragon-claws.ts` (or `npm run check:dragon-claws`) checks melee restrictions and Yamato evasion, ordered conditional Damage, wins/ties/losses, Blocks and Heated Debate, Damage negation, lethal pre-combat cleanup, captured FP absorption Range/cap, third-Charge discharge, replica targets and Object Attacks in both combat modes.
 
 `node --experimental-strip-types scripts/check-evocation.ts` (or `npm run check:evocation`) checks cumulative levels, Level 3 Range-first ordering, immediate versus queued draws, Range expiry and Focus Lens FP, later-turn persistence, effect cancellation, repeated use, discharge isolation, Objects, lethal pre-combat cleanup, evasion and undo.
 

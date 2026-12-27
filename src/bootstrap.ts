@@ -54,7 +54,11 @@ async function start() {
     onGameAssetActivity(({ pending, blocking, error, progress: resources, status: message }) => {
       pendingAssets = pending;
       const token = ++generation;
-      if (error) { failed(error); return; }
+      if (error) {
+        // Setup menus handle their own loading failures so Retry and Back remain available.
+        if (!startupReady || !screen.hidden) failed(error);
+        return;
+      }
       if (pending > 0) {
         // Attaching an already parsed model is not a new loading screen.
         if (screen.hidden && blocking === 0) return;

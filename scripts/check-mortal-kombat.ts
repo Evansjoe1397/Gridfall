@@ -62,7 +62,7 @@ const end = run.duels.at(-1)!;
 const nextScreen = mortalKombatLadderMarkup(run, end, end.index - 1, profile, 'The Trench');
 assert.match(nextScreen, /ladder-player climbing/);
 assert.match(nextScreen, /Final Champion/);
-assert.match(nextScreen, /Duel 5 of 5/);
+assert.ok(nextScreen.includes(`Duel ${roster.length} of ${roster.length}`));
 assert.match(nextScreen, /merylin\.webp/);
 assert.doesNotMatch(mortalKombatLadderMarkup(run, end, end.index, profile, 'The Trench'), /ladder-player climbing/);
 const mainSource = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');

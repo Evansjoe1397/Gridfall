@@ -1,5 +1,5 @@
-import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isFixedWallObject, isNegativeStatusCard, lightsaberStackCount, lightsaberTurnEndStacks, pinnedCount,
-  type CardTypeId, type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
+import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isFixedWallObject, isNegativeStatusCard, lightsaberMovementPending, lightsaberStackCount, lightsaberTurnEndStacks, pinnedCount,
+  type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 
 const forceTargetPhases = ['choosing-force-throw-target', 'choosing-force-throw-direction', 'choosing-force-pull-target'];
@@ -60,7 +60,7 @@ const planner = createNagrandPlanner({
   focusAgainst: { shinobi: 'not-a-shinobi', fyrebanks: 'not-a-shinobi', wreckna: 'not-a-shinobi' },
   priorities,
   candidates: shinobiChoices,
-  forecastPhases: [...forceTargetPhases, 'choosing-mind-tricks-discard', 'flurry-offer'],
+  forecastPhases: [...forceTargetPhases, 'choosing-mind-tricks-discard', 'choosing-mind-tricks-enemy-discard', 'flurry-offer'],
   forecastFinishingMoves: true,
   forecastAttackingMoves: true,
   forecastDashMovement: true,
@@ -85,7 +85,7 @@ const planner = createNagrandPlanner({
     // Two stacks share one bonus. Value the bonus against the current reply
     // and whether it survives to the next turn, including a queued forced move.
     const carriesThroughEnemyTurn = enemyTurnStacks > 0 && (ownTurn || !player.traitBlocked);
-    const keepsSaberNextTurn = enemyTurnStacks > Number(!ownTurn && player.movedThisTurn) && (ownTurn || !player.traitBlocked);
+    const keepsSaberNextTurn = enemyTurnStacks > Number(!ownTurn && lightsaberMovementPending(player)) && (ownTurn || !player.traitBlocked);
     const usableNow = ownTurn && saberStacks > 0 && !player.traitBlocked
       && (player.movementRemaining > 0 || player.actionsRemaining > 0 && attacks.length > 0);
     const readySaber = (usableNow ? 1.2 : 0) + (carriesThroughEnemyTurn ? guards ? 2.6 : 1.8 : 0)
@@ -99,7 +99,8 @@ const planner = createNagrandPlanner({
     // The rival can spend a negative Status first. Losing the last useful Card leaves no ordinary combat response.
     const usefulEnemyCards = enemy.hand.filter(card => !isNegativeStatusCard(card)).length;
     const remainingEnemyCards = Math.min(usefulEnemyCards, Math.max(0, enemy.hand.length - mindDiscards - flurryDiscard));
-    const enemyHandValue = remainingEnemyCards * 2.4 + (remainingEnemyCards > 0 ? 3.6 : 0);
+    // Clearing the last usable Card also denies a reply before the rival has to draw.
+    const enemyHandValue = remainingEnemyCards * 2.4 + (remainingEnemyCards > 0 ? 10 : 0);
     return readySaber + (player.highgroundAdvantageBuff && attacks.length ? 2 : 0)
       + pinned * (1.6 + (finishers ? 1.6 : 0) + (hasPinDefense ? 0.55 : 0)) - redundantFinishers * 2
       + (guards > 0 ? 4 : 0) + (guards >= 2 ? 1.3 : 0) + (attacks.length ? 2 : 0)
@@ -111,8 +112,12 @@ const planner = createNagrandPlanner({
     const player = before.players[id];
     if (command.type === 'attack' && command.targetKind === 'object'
       && before.objects.some(object => object.id === command.targetId && object.kind === 'wooden-box')) {
+      // Level 3 can return an Attack against the rival on a later turn.
+      const rival = Object.values(before.players).find(enemy => enemy.id !== id && enemy.hp > 0);
+      if (player.highgroundAdvantageBuff && rival && distance(player.position, rival.position) <= 4
+        && (before as GameStateWithQuestPhases).questPhases?.currentQuest?.id !== 'the-elephant') return -12;
       const next = after.players[id];
-      const restoredSaber = player.movedThisTurn && lightsaberTurnEndStacks(player).afterSwiftform === 0
+      const restoredSaber = lightsaberTurnEndStacks(player).afterSwiftform === 0
         && lightsaberTurnEndStacks(next).afterSwiftform > 0;
       const litSaber = lightsaberStackCount(player) === 0 && lightsaberStackCount(next) > 0;
       return restoredSaber || litSaber ? -0.8 : -3.5;

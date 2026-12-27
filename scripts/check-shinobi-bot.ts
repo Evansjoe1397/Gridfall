@@ -161,14 +161,30 @@ for (const stacks of [0, 1, 2]) {
   Object.assign(box.players.P2, { position: { x: 3, y: 3 }, actionsRemaining: 1, movedThisTurn: true,
     lightsaberBuff: stacks > 0, lightsaberStacks: stacks });
   box.objects = [{ id: 'crate', name: 'Wooden Box', kind: 'wooden-box', hp: 2, maxHp: 2, position: { x: 4, y: 3 } }];
-  if (stacks === 1) {
+  if (stacks < 2) {
     const hit = choose(box, 'attack');
     assert.ok(hit.type === 'attack' && hit.targetKind === 'object');
     const renewed = step(box, hit);
-    assert.equal(renewed.players.P2.lightsaberStacks, 2);
-    assert.equal(step(renewed, { type: 'end-turn', playerId: 'P2' }).players.P2.lightsaberStacks, 1);
+    assert.equal(renewed.players.P2.lightsaberStacks, stacks + 1);
+    assert.equal(step(renewed, { type: 'end-turn', playerId: 'P2' }).players.P2.lightsaberStacks, 1,
+      'Light the Saber can supply a stack that survives movement already made.');
   } else choose(box, 'end-turn');
 }
+
+let advanceThenLight = duel('cut-them-legs', 'block');
+advanceThenLight.players.P1.hand = [card('attack-3')];
+advanceThenLight.elevations.D4 = 1;
+Object.assign(advanceThenLight.players.P2, { position: { x: 3, y: 3 }, movementRemaining: 1,
+  spellEcho: [null, card('higround-advantage'), null] });
+const approach = choose(advanceThenLight, 'move');
+assert.ok(approach.type === 'move');
+assert.deepEqual(approach.to, { x: 4, y: 3 }, 'Advance to high ground before lighting the saber.');
+advanceThenLight = step(advanceThenLight, approach);
+advanceThenLight = step(advanceThenLight, choose(advanceThenLight, 'use-echo-perk'));
+advanceThenLight = step(advanceThenLight, choose(advanceThenLight, 'attack'));
+advanceThenLight = settleCombat(step(advanceThenLight, { type: 'pass-defense', playerId: 'P1' }));
+advanceThenLight = step(advanceThenLight, choose(advanceThenLight, 'end-turn'));
+assert.equal(advanceThenLight.players.P2.lightsaberStacks, 1, 'Move, gain Lightsaber, and attack without forfeiting the stack.');
 
 let lastStack = duel('cut-them-legs', 'block');
 Object.assign(lastStack.players.P1, { position: { x: 5, y: 3 }, hp: 3 });

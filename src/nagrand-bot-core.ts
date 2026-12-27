@@ -1,5 +1,5 @@
 import {
-  STARTING_DECKS, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, isFixedWallObject, isShallowWater, movementCost, movementPath, pinnedCount,
+  STARTING_DECKS, attackLensesForTarget, flameAbsorptionSources, isBurningCard, isFyrebanksPiloting, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, baseSquareAt, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, lightsaberStackCount, isFixedWallObject, isShallowWater, movementCost, movementPath, pinnedCount,
   phaseCardCandidates, prepareOracleDefense, simulateGameCommand, type CardInstance, type CardTypeId, type GameCommand,
   type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
@@ -8,7 +8,7 @@ import type { MerylinObservation as NagrandObservation } from './merylin-bot-obs
 
 export type NagrandDecision = { command: GameCommand; explanation: string; evaluated: number };
 export type NagrandBotProfile = {
-  character: 'merylin' | 'orkk' | 'shinobi' | 'magician' | 'john-christ'; name: string; focus: CardTypeId[];
+  character: 'merylin' | 'orkk' | 'shinobi' | 'magician' | 'john-christ' | 'fyrebanks'; name: string; focus: CardTypeId[];
   priorities?: Partial<Record<CardTypeId, number>>;
   focusAgainst?: Partial<Record<GameState['players'][PlayerId]['character'], CardTypeId>>;
   resources?: (state: GameState, id: PlayerId) => number;
@@ -84,7 +84,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       const { attackerId, defenderId } = combat.pendingAttack;
       return [attackerId, defenderId].includes(playerId) && !combat.combatReveal.acknowledged.includes(playerId);
     }
-    if (state.phase === 'finished') return false;
+    if (state.phase === 'finished' || state.phase === 'finishing-fyrebanks-dash') return false;
     const local = state as LocalState;
     if (state.phase === 'choosing-combat-stack') return Boolean(state.pendingAttack && [state.pendingAttack.attackerId, state.pendingAttack.defenderId].includes(playerId) && local.combatStackSelections?.[playerId] === undefined);
     if (['choosing-phase-card', 'choosing-phase-three-card', 'choosing-phase-destination'].includes(state.phase)) {
@@ -116,7 +116,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
 
   /** Public movement/terrain and plausible Cards, never an enemy's private Hand.
    * Fraction of plausible Attack types that can reach after next turn's MOV. */
-  function approachThreat(state: GameState, id: PlayerId, enemy = nearestRival(state, id)): number {
+  function approachThreat(state: GameState, id: PlayerId, enemy = nearestRival(state, id), allowApproach = true): number {
     const target = state.players[id];
     if (!enemy) return 0;
     const unknown = enemy.hand.some(card => card.instanceId.startsWith('unknown-'));
@@ -129,7 +129,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const windwalker = enemy.character === 'merylin' ? enemy.spellEcho.findIndex(card => card?.cardId === 'windwalker-stance') : -1;
     const extra = windwalker >= 1 ? Math.max(0, 2 - (enemy.windwalkerMoveBonus ?? 0)) : windwalker === 0 && effectiveMoveRange(enemy) > 0 ? 1 : 0;
     const mobility = { ...enemy, ...(windwalker === 2 ? { windwalkerUnrestrictedMovement: true } : {}) };
-    const mover = { ...mobility, movementRemaining: effectiveMoveRange(mobility) + extra };
+    const mover = { ...mobility, movementRemaining: allowApproach ? effectiveMoveRange(mobility) + extra : 0 };
     const key = JSON.stringify([id, arenaForState(state).id, target.position, state.elevations, state.objects, state.squareModifications,
       state.pipeFloodUntil, state.pipeTurnIndex,
       enemy, mover.movementRemaining, types]);
@@ -138,11 +138,14 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const origins = [enemy.position, ...botArenaCells(state).filter(cell => distance(cell, enemy.position) > 0 && distance(cell, enemy.position) <= mover.movementRemaining)]
       .sort((a, b) => distance(a, enemy.position) - distance(b, enemy.position));
     const routes = new Map<string, boolean>();
+    const lensThreat = enemy.character === 'fyrebanks' && state.objects.some(object =>
+      object.kind === 'lens' && object.ownerId === enemy.id && distance(object.position, target.position) <= 2);
     let reachable = 0;
     for (const cardId of types) {
       if (origins.some(origin => {
-        if (!attackCardTargetInRange(state, mover, cardId, target.position, origin)
-          || !canAttackTargetSquare(state, origin, target.position) || !hasLineOfSight(state, origin, target.position)) return false;
+        const direct = attackCardTargetInRange(state, mover, cardId, target.position, origin)
+          && canAttackTargetSquare(state, origin, target.position) && hasLineOfSight(state, origin, target.position);
+        if (!direct && (!lensThreat || !attackLensesForTarget(state, { ...mover, position: origin }, cardId, target.position).length)) return false;
         const square = cellLabel(origin);
         if (!routes.has(square)) {
           const path = movementPath(state, mover, origin);
@@ -156,6 +159,13 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     return threat;
   }
 
+  function fortifiedThreat(state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]): number {
+    if (profile.character !== 'merylin') return 0;
+    const base = baseSquareAt(state, cellLabel(enemy.position));
+    return base?.ownerId === enemy.id && base.value > 1
+      ? (base.value - 1) * approachThreat(state, id, enemy, false) : 0;
+  }
+
   function positionValue(state: GameState, id: PlayerId): number {
     const player = state.players[id]; const enemy = nearestRival(state, id);
     if (!enemy) return 0;
@@ -165,21 +175,24 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const canAttack = canAct && player.hand.some((card) => cardDefinition(card).kind === 'attack') && (player.actionsRemaining > 0 || (player.spellsingerExtraAttacks ?? 0) > 0);
     const loadedPosture = pressingTurn && player.hp > 6 && !player.traitBlocked && !player.hand.some(card => negative.has(card.cardId));
     const pursue = loadedPosture && player.hand.some(card => cardDefinition(card).kind === 'attack');
-    const attackDistance = ['magician', 'john-christ'].includes(profile.character) ? effectiveAttackRange(state, player)
+    const attackDistance = ['magician', 'john-christ', 'fyrebanks'].includes(profile.character) ? effectiveAttackRange(state, player)
       : profile.character === 'merylin' && player.hand.some(card => card.cardId === 'excalibur') ? 2 : 1;
     const ideal = canAttack || pursue ? attackDistance : player.hp < 8 ? effectiveAttackRange(state, enemy) + 2 : attackDistance === 1 ? 2 : attackDistance;
     let value = -Math.abs(d - ideal) * (pursue ? 2.2 : canAttack ? 1.3 : 0.4);
     const square = cellLabel(player.position);
     const fightingPosition = pursue && player.hand.some(card => cardDefinition(card).kind === 'attack'
-      && attackCardTargetInRange(state, player, card.cardId, enemy.position)
-      && hasLineOfSight(state, player.position, enemy.position) && canAttackTargetSquare(state, player.position, enemy.position));
+      && (directAttackReaches(state, player, card.cardId, enemy.position)
+        || profile.character === 'fyrebanks' && attackLensesForTarget(state, player, card.cardId, enemy.position).length > 0));
     // A loaded, healthy Hand should buy access to combat rather than another
     // cycle of draws. Value a real attack lane, not simply standing on a hill.
     if (fightingPosition) value += 8;
     if ((state.elevations[square] ?? 0) > 0) {
       value += loadedPosture && !fightingPosition ? 0.45 : 2.3;
     }
-    if (arena.bases[id].includes(square)) value += 0.7;
+    if (profile.character === 'merylin') {
+      const ownedBase = baseSquareAt(state, square);
+      if (ownedBase?.ownerId === id) value += 0.7 + (ownedBase.value - 1) * 1.5;
+    } else if (arena.bases[id].includes(square)) value += 0.7;
     // Score the future draw at a completed turn. The opportunity should not
     // displace an attack or a combat setup just because a Yellow Square is nearby.
     if (state.activePlayerId !== id && hasUsefulBonusDraw(state, id)) value += player.hand.length >= 5 ? 0.9 : 1.6;
@@ -200,13 +213,18 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         if (rival.id === id || rival.hp <= 0) continue;
         const canThreaten = state.activePlayerId !== rival.id || rival.actionsRemaining > 0 || (rival.spellsingerExtraAttacks ?? 0) > 0;
         if (exposure && canThreaten) value -= approachThreat(state, id, rival) * exposure;
+        // Fight outside the rival's reach from a strengthened base. Pursuit
+        // then costs them their defense bonus, even if they can still reach us.
+        if (canThreaten) value -= fortifiedThreat(state, id, rival) * 8;
+        if (canThreaten && rival.character === 'shinobi' && (profile.character === 'magician' || profile.character === 'shinobi')) {
+          const damage = incomingForcePullDamage(state, id, rival);
+          value -= damage >= player.hp ? 40 : damage * 10;
+        }
         if (player.hp <= 4) {
           value -= forceThrowExposure(state, id, rival.id);
           if (rival.character === 'orkk' && (player.hp <= 3 || profile.character === 'john-christ')) {
             // A visible Shield throw can finish the match before ordinary combat.
-            const damage = incomingArkaneArowDamage(state, id, rival);
-            if (damage >= player.hp) value -= 40;
-            else if (profile.character === 'john-christ') value -= damage * 7;
+            value -= incomingArkaneArowExposure(state, id, rival);
           }
         }
       }
@@ -259,7 +277,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     return damage >= player.hp ? 40 : damage * 12;
   }
 
-  function incomingArkaneArowDamage(state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]): number {
+  function incomingArkaneArowExposure(state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]): number {
     const target = state.players[id];
     const slot = enemy.spellEcho.findIndex(card => card?.cardId === 'arkane-arow') + 1;
     const enemyTurn = state.activePlayerId === enemy.id;
@@ -267,21 +285,40 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const turn = { ...state, activePlayerId: enemy.id, phase: 'active' as const, pendingAttack: null, combatReveal: null,
       players: { ...state.players, [enemy.id]: enemyTurn ? enemy : { ...enemy, actionsRemaining: 2, perkUsed: false,
         freeMoveUsed: false, movementRemaining: 0 } } };
-    const key = JSON.stringify(['arkane-arow', arenaForState(state).id, target.position, target.hp, enemyTurn, enemy,
-      state.elevations, state.objects, state.squareModifications, state.pipeFloodUntil, state.pipeTurnIndex, state.appleObjects]);
+    const key = JSON.stringify(['arkane-arow', arenaForState(state).id, target.position, target.hp, target.manaShieldAbsorption,
+      enemyTurn, enemy, state.elevations, state.objects, state.squareModifications, state.pipeFloodUntil, state.pipeTurnIndex, state.appleObjects]);
     const cached = approachThreatCache.get(key);
     if (cached !== undefined) return cached;
+    let lethalAfterClearing = false;
     const hitFrom = (position: GameState) => {
       const archer = position.players[enemy.id];
       if (distance(archer.position, target.position) > 3) return 0;
       const path = arkaneArowPath(position, archer, target.position, 3);
-      if (!path.length || path.slice(0, -1).some(cell => position.objects.some(object => distance(object.position, cell) === 0))) return 0;
-      const armed = simulate(position, command('use-echo-perk', enemy.id, { position: slot }));
-      const hit = armed && simulate(armed, command('arkane-arow-target', enemy.id, { to: target.position }));
-      return hit ? target.hp - hit.players[id].hp : 0;
+      if (!path.length) return 0;
+      const approach = path.slice(0, -1);
+      const blockers = position.objects.filter(object => approach.some(cell => distance(object.position, cell) === 0));
+      if (!blockers.length) return arkaneArowDamage(position, enemy.id, id, slot);
+      // At lethal HP, a single Box can be removed before the throw. Test a
+      // visible Attack or sample one ordinary Orkk Attack in an unknown slot.
+      if (archer.actionsRemaining < 2 || blockers.length !== 1 || blockers[0].kind !== 'wooden-box') return 0;
+      const box = blockers[0];
+      const attacks = archer.hand.filter(card => !card.instanceId.startsWith('unknown-') && cardDefinition(card).kind === 'attack');
+      const unknown = archer.hand.find(card => card.instanceId.startsWith('unknown-'));
+      if (unknown) attacks.push({ ...unknown, cardId: 'fistbolt' });
+      for (const card of attacks) {
+        if (!directAttackReaches(position, archer, card.cardId, box.position)) continue;
+        const attempt = unknown?.instanceId === card.instanceId ? { ...position, players: { ...position.players,
+          [archer.id]: { ...archer, hand: archer.hand.map(held => held.instanceId === card.instanceId ? card : held) } } } : position;
+        const cleared = simulate(attempt, command('attack', archer.id, { cardInstanceId: card.instanceId, targetId: box.id, targetKind: 'object' }));
+        if (cleared && !cleared.objects.some(object => object.id === box.id)
+          && arkaneArowDamage(cleared, archer.id, id, slot) >= target.hp) {
+          lethalAfterClearing = true;
+          break;
+        }
+      }
+      return 0;
     };
-    // Free Move only supplies public movement and clears Panic. The opponent's
-    // unknown draw is never used as a second Perk or Attack in this forecast.
+    // Free Move supplies ordinary approach movement and clears Panic.
     const ready = simulate(turn, command('free-move', enemy.id)) ?? turn;
     let damage = hitFrom(ready);
     const mover = ready.players[enemy.id];
@@ -293,6 +330,41 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         if (damage >= target.hp) break;
       }
     }
+    // A blocked lane requires a second Action and an Attack, so it carries
+    // less risk than standing where Orkk can land a direct finishing throw.
+    const exposure = damage >= target.hp ? 40
+      : Math.max(lethalAfterClearing ? 24 : 0, profile.character === 'john-christ' ? damage * 7 : 0);
+    if (approachThreatCache.size < 512) approachThreatCache.set(key, exposure);
+    return exposure;
+  }
+
+  function arkaneArowDamage(state: GameState, archerId: PlayerId, targetId: PlayerId, slot: number): number {
+    const target = state.players[targetId];
+    if (distance(state.players[archerId].position, target.position) > 3) return 0;
+    const armed = simulate(state, command('use-echo-perk', archerId, { position: slot }));
+    const hit = armed && simulate(armed, command('arkane-arow-target', archerId, { to: target.position }));
+    return hit ? target.hp - hit.players[targetId].hp : 0;
+  }
+
+  /** A visible Force Pull can take a ranged fighter off High Ground before combat. */
+  function incomingForcePullDamage(state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]): number {
+    const target = state.players[id];
+    if (!(state.elevations[cellLabel(target.position)] > 0)) return 0;
+    const slot = enemy.spellEcho.findIndex(card => card?.cardId === 'force-pull') + 1;
+    const enemyTurn = state.activePlayerId === enemy.id;
+    if (!slot || enemyTurn && (enemy.perkUsed || enemy.actionsRemaining <= 0)
+      || distance(enemy.position, target.position) > (slot === 1 ? 3 : 4)
+      || !hasLineOfSight(state, enemy.position, target.position)) return 0;
+    const key = JSON.stringify(['force-pull', slot, target.hp, target.manaShieldAbsorption,
+      state.elevations, state.objects, state.squareModifications, state.pipeTurnIndex, state.pipeFloodUntil,
+      Object.values(state.players).map(player => [player.id, player.position, player.hp > 0])]);
+    const cached = approachThreatCache.get(key);
+    if (cached !== undefined) return cached;
+    const turn: GameState = { ...state, activePlayerId: enemy.id, phase: 'active', pendingAttack: null, combatReveal: null,
+      players: { ...state.players, [enemy.id]: enemyTurn ? enemy : { ...enemy, actionsRemaining: 2, perkUsed: false } } };
+    const armed = simulate(turn, command('use-echo-perk', enemy.id, { position: slot }));
+    const pulled = armed && simulate(armed, command('force-pull-target', enemy.id, { targetId: id, targetKind: 'player' }));
+    const damage = pulled ? target.hp - pulled.players[id].hp : 0;
     if (approachThreatCache.size < 512) approachThreatCache.set(key, damage);
     return damage;
   }
@@ -433,9 +505,11 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       ...player.hand.flatMap((card): GameCommand[] => {
         const definition = cardDefinition(card);
         if (definition.kind === 'attack') {
-          const attacks = [...enemies.filter(target => target.kind === 'player'), ...state.objects
-            .filter(object => object.kind !== 'spectre-replica').map(object => ({ id: object.id, kind: 'object' }))]
-            .map(target => make('attack', { cardInstanceId: card.instanceId, targetId: target.id, targetKind: target.kind }));
+          const targets = [...enemies.filter(target => target.kind === 'player'), ...state.objects
+            .filter(object => object.kind !== 'spectre-replica'
+              && !(profile.character === 'fyrebanks' && object.kind === 'lens' && object.ownerId === id))
+            .map(object => ({ id: object.id, kind: 'object' }))];
+          const attacks = targets.map(target => make('attack', { cardInstanceId: card.instanceId, targetId: target.id, targetKind: target.kind }));
           const canAttackReplica = player.character !== 'merylin' || player.merylinSummonActive && !player.traitBlocked;
           if (canAttackReplica) {
             for (const replica of replicas.filter(object => directAttackReaches(state, player, card.cardId, object.position))) {
@@ -536,7 +610,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           if (next) { current = next; continue; }
         }
         const resolved = JSON.parse(current.combatReveal.deferredAfterCombatState) as GameState;
-        if (resolved.bakDoor && current.pendingAttack) {
+        if ((resolved.bakDoor || profile.character === 'fyrebanks' && resolved.pyrodash?.playerId === id) && current.pendingAttack) {
           const actor = [current.pendingAttack.attackerId, id].find(playerId => !current.combatReveal!.acknowledged.includes(playerId));
           const next = actor && simulate(current, command('ack-combat', actor));
           if (next) { current = next; continue; }
@@ -599,21 +673,26 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       }
       // Compare completed Dash relocations with simply waiting for turn-end
       // cleanup, rather than treating extra unspent Dash MOV as a reward.
-      if (profile.forecastDashMovement && current.activePlayerId === id && current.phase === 'dashing' && depth < 3) {
-        const routes = candidates(current, id).flatMap((cmd) => {
+      if (profile.forecastDashMovement && current.activePlayerId === id
+        && (current.phase === 'dashing' || isFyrebanksPiloting(current, id)) && depth < 3) {
+        const routes = candidates(current, id).filter(cmd => cmd.type === 'move' || cmd.type === 'end-turn').flatMap((cmd) => {
           const moved = simulate(current, cmd);
           if (!moved) return [];
-          const finished = moved.phase === 'dashing' ? simulate(moved, command('end-turn', id)) : moved;
+          const finished = moved.phase === 'dashing' || isFyrebanksPiloting(moved, id) ? simulate(moved, command('end-turn', id)) : moved;
           return finished ? [resolveForecast(finished, id, depth + 1)] : [];
         });
         const best = routes.sort((a, b) => evaluate(b, id) - evaluate(a, id))[0];
         if (!best) break;
         current = best; continue;
       }
-      if (profile.character === 'john-christ' && current.phase === 'choosing-force-disarm-discard'
-        && current.forceDisarm && 'mindBlastCasterId' in current.forceDisarm && current.forceDisarm.mindBlastCasterId === id) {
-        const rivalId = current.forceDisarm.targetId;
-        const replies = candidates(current, rivalId).map(reply => simulate(current, reply))
+      const disarmTarget = profile.character === 'john-christ' && current.phase === 'choosing-force-disarm-discard'
+        && current.forceDisarm && 'mindBlastCasterId' in current.forceDisarm && current.forceDisarm.mindBlastCasterId === id
+        ? current.forceDisarm.targetId : undefined;
+      const mindTricksTarget = profile.character === 'shinobi' && current.phase === 'choosing-mind-tricks-enemy-discard'
+        && current.mindTricks?.casterId === id ? current.mindTricks.enemyId : undefined;
+      const forcedDiscardTarget = disarmTarget ?? mindTricksTarget;
+      if (forcedDiscardTarget) {
+        const replies = candidates(current, forcedDiscardTarget).map(reply => simulate(current, reply))
           .filter((next): next is GameState => Boolean(next));
         const reply = replies.sort((a, b) => evaluate(a, id) - evaluate(b, id))[0];
         if (!reply) break;
@@ -646,7 +725,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         // completion when deciding whether to play that Card in the first place.
         const choices = candidates(current, id).filter(cmd => cmd.type !== 'cancel-targeting')
           .map((cmd) => simulate(current, cmd)).filter((next): next is GameState => Boolean(next))
-          .map((next) => depth < 3 && completionPhases.includes(next.phase) ? resolveForecast(next, id, depth + 1) : next)
+          .map(next => depth < 3 && (completionPhases.includes(next.phase)
+            || profile.character === 'fyrebanks' && (isFyrebanksPiloting(next, id) || next.players[id].fyrestarter?.stage === 'paying'))
+            ? resolveForecast(next, id, depth + 1) : next)
           .filter(next => !['shinobi', 'magician', 'john-christ'].includes(profile.character) || !completionPhases.includes(next.phase) || interactionPlayer(next) !== id);
         const next = choices.sort((a, b) => evaluate(b, id) - evaluate(a, id))[0];
         if (!next) break; current = next; continue;
@@ -667,7 +748,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const player = state.players[id], enemy = Object.values(state.players).find(p => p.id !== id && p.hp > 0);
     if (!enemy || player.actionsRemaining <= 0) return [];
     return candidates(state, id).filter((cmd): cmd is Extract<GameCommand, { type: 'move' }> => cmd.type === 'move'
-      && distance(cmd.to, enemy.position) <= effectiveAttackRange(state, player))
+      && (distance(cmd.to, enemy.position) <= effectiveAttackRange(state, player)
+        || profile.character === 'fyrebanks' && player.hand.some(card => cardDefinition(card).kind === 'attack'
+          && attackLensesForTarget(state, { ...player, position: cmd.to }, card.cardId, enemy.position).length > 0)))
       .map(cmd => simulate(state, cmd)).filter((next): next is GameState => Boolean(next && next.activePlayerId === id && next.phase === 'active'))
       .sort((a, b) => b.players[id].movementRemaining - a.players[id].movementRemaining || positionValue(b, id) - positionValue(a, id)).slice(0, 3);
   }
@@ -692,6 +775,13 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         && player.hand.filter(card => cardDefinition(card).kind === 'attack').length > 1;
       return rivals.some(enemy => enemy.hp <= 5 || hasFollowup && distance(player.position, enemy.position) <= effectiveAttackRange(state, player));
     }
+    if (profile.character === 'fyrebanks') {
+      // Compare which of two hits starts Burning and which spends it.
+      const attacks = player.hand.filter(card => cardDefinition(card).kind === 'attack');
+      return player.actionsRemaining > 1 && attacks.length > 1 && rivals.some(enemy => attacks.some(card =>
+        directAttackReaches(state, player, card.cardId, enemy.position)
+        || attackLensesForTarget(state, player, card.cardId, enemy.position).length > 0));
+    }
     // Two Attacks can threaten more than six HP when Orkk already has Rage.
     // Keep the expensive continuation bounded to a plausible finishing window.
     const reach = Math.max(6, player.rageStacks + 5);
@@ -701,27 +791,37 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   function damagePerks(state: GameState, id: PlayerId): GameCommand[] {
     const player = state.players[id];
     if (player.perkUsed || player.actionsRemaining <= 0) return [];
-    const dealsDamage = (card?: CardInstance | null) => profile.character === 'shinobi' ? card?.cardId === 'force-pull'
+    const dealsDamage = (card?: CardInstance | null, level = 1) => profile.character === 'shinobi' ? card?.cardId === 'force-pull'
       : profile.character === 'john-christ' ? card?.cardId === 'mind-blast'
         : profile.character === 'orkk' ? player.shieldEquipped && card?.cardId === 'arkane-arow'
-          : profile.character === 'magician' && (card?.cardId === 'arcane-missle' || card?.cardId === 'chain-lightning');
+          : profile.character === 'magician' ? card?.cardId === 'arcane-missle' || card?.cardId === 'chain-lightning'
+            : profile.character === 'fyrebanks' && fyrebanksPerkCanDamage(card?.cardId, level, player.pyroCharges === 2);
+    function fyrebanksPerkCanDamage(cardId: CardTypeId | undefined, level: number, canDischarge: boolean) {
+      switch (cardId) {
+        case 'lens': return level >= 2;
+        case 'ray-of-fire': return level >= 3 || level >= 2 && canDischarge;
+        case 'evocation': return level >= 2 && canDischarge;
+        case 'fyrestarter': return canDischarge;
+        default: return false;
+      }
+    }
     return [
-      ...player.spellEcho.flatMap((card, index) => dealsDamage(card) ? [command('use-echo-perk', id, { position: index + 1 })] : []),
-      ...player.hand.filter(dealsDamage).map(card => command('play-perk', id, { cardInstanceId: card.instanceId, destination: 'direct' })),
+      ...player.spellEcho.flatMap((card, index) => dealsDamage(card, index + 1) ? [command('use-echo-perk', id, { position: index + 1 })] : []),
+      ...player.hand.filter(card => dealsDamage(card)).map(card => command('play-perk', id, { cardInstanceId: card.instanceId, destination: 'direct' })),
     ];
   }
 
   function finishingPerks(state: GameState, id: PlayerId): GameCommand[] {
     // Resolve the actual targets so range alone never counts as a win.
     const limit = ['shinobi', 'john-christ'].includes(profile.character) ? 1
-      : ['magician', 'orkk'].includes(profile.character) ? 3 : 0;
+      : ['magician', 'orkk', 'fyrebanks'].includes(profile.character) ? 3 : 0;
     if (!limit || state.phase !== 'active' || state.activePlayerId !== id
       || Object.values(state.players).some(rival => rival.id !== id && rival.hp > limit)) return [];
     return damagePerks(state, id);
   }
 
   function perkWins(state: GameState, id: PlayerId, perks = finishingPerks(state, id)): boolean {
-    if (profile.character === 'orkk' && !Object.values(state.players).some(rival => rival.id !== id && rival.hp > 0
+    if (['orkk', 'fyrebanks'].includes(profile.character) && !Object.values(state.players).some(rival => rival.id !== id && rival.hp > 0
       && distance(state.players[id].position, rival.position) <= 3)) return false;
     return perks.some(perk => {
       const armed = simulate(state, perk);
@@ -753,14 +853,15 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const known = defender.hand.filter(card => !card.instanceId.startsWith('unknown-') && legalDefense(card));
     const continuation = (state: GameState): number => {
       const complete = resolveForecast(state, id);
-      if (['choosing-yamato-move', 'flurry-offer', 'choosing-flurry-enemy-discard',
+      const forceDisarm = profile.character === 'shinobi' && complete.phase === 'choosing-force-disarm-discard';
+      if (forceDisarm || ['choosing-yamato-move', 'flurry-offer', 'choosing-flurry-enemy-discard',
         'choosing-blink-discard', 'choosing-blink-teleport', 'choosing-mythril-helmet', 'choosing-blessing-faith',
         'choosing-bak-door', 'choosing-grimoire-discard', 'choosing-frostmourne'].includes(complete.phase)) {
         const actor = interactionPlayer(complete);
         let unknownPaymentSeen = false;
         const replies = candidates(complete, actor).filter(reply => {
           // All unknown slots contain the same placeholder. One representative suffices.
-          if (reply.type !== 'grimoire-discard' || !reply.cardInstanceId.startsWith('unknown-')) return true;
+          if ((reply.type !== 'grimoire-discard' && reply.type !== 'force-disarm-discard') || !reply.cardInstanceId.startsWith('unknown-')) return true;
           if (unknownPaymentSeen) return false;
           unknownPaymentSeen = true;
           return true;
@@ -781,11 +882,22 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           if (moved) best = Math.max(best, evaluate(moved, id) - 0.2);
         }
       }
-      if (followups !== null && profile.character === 'magician' && complete.phase === 'active' && complete.activePlayerId === id) {
-        // Logan can still Guard after spending his attack Actions.
+      const followWithGuard = profile.character === 'shinobi' && pending.cardId === 'force-disarm'
+        && player.actionsRemaining === 0 && player.freeMoveUsed && player.movementRemaining === 0;
+      if ((followups !== null && profile.character === 'magician' || followWithGuard) && complete.phase === 'active' && complete.activePlayerId === id) {
+        // Compare the full Attack and Guard sequence before giving up the Attack.
         for (const type of ['end-turn', 'guard']) {
           const finish = scoredTransition({ state: complete, playerId: id, hiddenAttack: false }, command(type, id), false);
           if (finish) best = Math.max(best, finish.score);
+        }
+        if (profile.character === 'magician' && player.hp <= 6 && player.actionsRemaining === 0 && player.movementRemaining > 0) {
+          // A finishing Attack can already be in range. Check where Logan can
+          // land after the rival blocks before spending MOV to set it up.
+          for (const move of candidates(complete, id)) {
+            if (move.type !== 'move') continue;
+            const landing = scoredTransition({ state: complete, playerId: id, hiddenAttack: false }, move, false);
+            if (landing) best = Math.max(best, landing.score);
+          }
         }
       }
       if (!followups || complete.phase !== 'active' || complete.activePlayerId !== id
@@ -797,7 +909,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         }
       }
       // Most Logan follow-ups use the same range and lane as Arcane Bolt.
-      const positions = ['magician', 'john-christ'].includes(profile.character) ? [complete] : [complete, ...pressureApproaches(complete, id)];
+      const positions = ['magician', 'john-christ', 'fyrebanks'].includes(profile.character) ? [complete] : [complete, ...pressureApproaches(complete, id)];
       for (const position of positions) {
         const attacks = position.players[id].hand.filter(card => cardDefinition(card).kind === 'attack')
           .sort((a, b) => cardWorth(b) - cardWorth(a)).slice(0, 3);
@@ -834,6 +946,12 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const types = possibleCards(declared, defenderId, 'defend').filter(cardId => legalDefense({ cardId, instanceId: '' }));
     const samples = new Set([types[Math.floor(types.length / 2)], types.at(-1)]);
     if (defender.character === 'merylin' && !pending.defenderTombId) samples.add('oracle');
+    if (defender.character === 'fyrebanks') {
+      // Printed DEF misses Fire Shield's bonus and a possible Pyro discharge.
+      const canDischarge = !defender.traitBlocked && (defender.pyroCharges ?? 0) === 2;
+      if (defender.hand.some(isBurningCard) || canDischarge && flameAbsorptionSources(declared, defenderId).length) samples.add('fire-shield');
+      if (declared.players[id].hand.some(isBurningCard)) samples.add('block-with-flames');
+    }
     if (followups !== null && !pending.defenderTombId) {
       if (defender.character === 'merylin') samples.add('yamato');
       if (profile.character === 'magician' && defender.character === 'shinobi' && pinnedCount(declared.players[id]) > 0) samples.add('calmness');
@@ -856,7 +974,14 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         if (valuesForCard.length) values.push(Math.min(publicValue, ...valuesForCard));
       }
     }
-    return values.reduce((sum, value) => sum + value, 0) / values.length;
+    const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const base = baseSquareAt(declared, cellLabel(pending.defenderPosition ?? defender.position));
+    // On a stacked base, weigh the risk that a plausible Block blanks the Attack.
+    // Real displacement, direct damage and lethal hits still score through the rules.
+    if (profile.character === 'merylin' && base?.ownerId === defenderId && base.value > 1 && unknown.length >= 2) {
+      return (average + Math.min(...values)) / 2;
+    }
+    return average;
   }
 
   // Re-declare each plausible Fyrebanks Card from public board state. The
@@ -899,9 +1024,10 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     // Average public Deck composition for one-Card draw decisions, then replan
     // from the actual Hand instead of extending one invented draw in the beam.
     const usedPerk = cmd.type === 'use-echo-perk' ? player.spellEcho[cmd.position - 1]
-      : cmd.type === 'play-perk' && cmd.destination === 'direct' ? player.hand.find(card => card.instanceId === cmd.cardInstanceId) : undefined;
+      : cmd.type === 'play-perk' && (cmd.destination === 'direct' || profile.character === 'fyrebanks')
+        ? player.hand.find(card => card.instanceId === cmd.cardInstanceId) : undefined;
     const prays = cmd.type === 'play-free-action' && player.hand.some(card => card.instanceId === cmd.cardInstanceId && card.cardId === 'blessing-prayer');
-    const unknownDraw = profile.forecastUnknownDraws && (['free-move', 'guard'].includes(cmd.type) || prays || usedPerk?.cardId === 'higround-advantage')
+    const unknownDraw = profile.forecastUnknownDraws && (['free-move', 'guard'].includes(cmd.type) || prays || usedPerk?.cardId === 'higround-advantage' || usedPerk?.cardId === 'evocation')
       && !player.knownTopCardId && !player.knownTopCardIds?.length;
     const drawTypes = unknownDraw ? [...new Set(player.deck.map(card => card.cardId))].sort() : [];
     const speculativeDraw = drawTypes.length > 1;
@@ -919,7 +1045,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         })) return winScore - 0.35;
       }
       const finishMove = profile.forecastFinishingMoves && cmd.type === 'move' && result.activePlayerId === id
-        && (result.phase === 'dashing' || (!profile.settleSpentTurnMovement && result.phase === 'active' && actor.freeMoveUsed && actor.actionsRemaining === 0));
+        && (result.phase === 'dashing' || isFyrebanksPiloting(result, id) || (!profile.settleSpentTurnMovement && result.phase === 'active' && actor.freeMoveUsed && actor.actionsRemaining === 0));
       if (finishMove) {
         const ended = simulate(result, command('end-turn', id));
         return evaluate(resolveForecast(ended ?? result, id), id);
@@ -1050,6 +1176,17 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         }
       }
     } else score = drawValue(completedChoice ?? simulated);
+    if (profile.character === 'orkk' && cmd.type === 'attack' && cmd.targetKind === 'object'
+      && state.objects.some(object => object.id === cmd.targetId && object.kind === 'wooden-box')
+      && !simulated.objects.some(object => object.id === cmd.targetId)
+      && simulated.players[id].actionsRemaining > 0 && !simulated.players[id].perkUsed) {
+      const archer = simulated.players[id];
+      const slot = archer.spellEcho.findIndex(card => card?.cardId === 'arkane-arow') + 1;
+      const rival = nearestRival(simulated, id);
+      // Reserve one Action for the throw when clearing a Box opens a finish.
+      if (archer.shieldEquipped && slot && rival && rival.hp <= 4
+        && arkaneArowDamage(simulated, id, rival.id, slot) >= rival.hp) score = winScore - 0.2;
+    }
     // Choices that add Cards to the Deck have value even before the next draw.
     if (cmd.type === 'choose-focus-card' || cmd.type === 'phase-card-choice') score += cardWorth({ instanceId: '', cardId: cmd.cardId }) * 2;
     if (cmd.type === 'choose-focus-card' && profile.focusAgainst) {
@@ -1059,7 +1196,18 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       if (opponents.length) score += 4 * favorable.length / opponents.length;
     }
     if (cmd.type === 'phase-three-operation') score += cmd.operation === 'remove' ? 4 : 2;
-    if (cmd.type === 'dash') score -= 0.6;
+    if (cmd.type === 'dash') {
+      // At critical HP against Fyrebanks, a random landing can open a Lens
+      // attack lane. Compare several legal landings before giving up this square.
+      if (simulated.activePlayerId !== id && simulated.players[id].hp <= 2
+        && player.hand.some(isBurningCard) && nearestRival(state, id)?.character === 'fyrebanks') {
+        for (const seed of [0x92831a5b, 0x7b718ccc, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35]) {
+          const landing = simulateGameCommand(state, cmd, seed);
+          if (landing.ok) score = Math.min(score, drawValue(landing.state));
+        }
+      }
+      score -= 0.6;
+    }
     if (cmd.type === 'press-pipe-button') score -= 0.7; // A Flood is worth an Action only when it changes the position.
     if (cmd.type === 'move') {
       score -= 0.15;
@@ -1077,7 +1225,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const orkkDamagePerk = profile.character === 'orkk'
       && ['choosing-arkane-arow-target', 'choosing-kyk-target', 'choosing-kyk-direction'].includes(simulated.phase)
       && Object.values(state.players).some(enemy => enemy.id !== id && (completedChoice?.players[enemy.id].hp ?? enemy.hp) < enemy.hp);
-    const forecastPosition = ['shinobi', 'magician', 'john-christ'].includes(profile.character) || orkkDamagePerk
+    const forecastPosition = ['shinobi', 'magician', 'john-christ', 'fyrebanks'].includes(profile.character) || orkkDamagePerk
       || ['choosing-portal-target', 'choosing-kamelot-removal', 'choosing-spellsinger-discard'].includes(simulated.phase);
     return { state: forecastPosition && completedChoice ? completedChoice : simulated, score, speculativeDraw };
   }
@@ -1125,9 +1273,13 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     // player attacks from outside the beam before discarding those moves.
     // A Summoned Merylin can still finish with a melee Attack at critical
     // HP, even if the approach itself scores poorly for enemy exposure.
+    // A move can be worth making before the first Lightsaber stack is granted.
+    const saberEchoIndex = profile.character === 'shinobi' && lightsaberStackCount(player) === 0
+      && (!player.perkUsed || player.spellsingerExtraPerkUses)
+      ? player.spellEcho.findIndex((card, index) => index > 0 && card?.cardId === 'higround-advantage') : -1;
     const searchAttackingMoves = profile.forecastAttackingMoves
       && (!profile.forecastEnemyApproach || player.hp > 4 || pressureWindow(state, playerId)
-        || profile.character === 'merylin' && player.merylinSummonActive);
+        || profile.character === 'merylin' && player.merylinSummonActive || saberEchoIndex > 0);
     const attackingMoves = searchAttackingMoves ? choices.slice(5).filter((choice) => choice.command.type === 'move'
       && choice.state.phase === 'active' && choice.state.players[playerId].actionsRemaining > 0) : [];
     const tacticalMoves = new Set(attackingMoves);
@@ -1167,7 +1319,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           }
           continue;
         }
-        if (tacticalMoves.has(choice) && cmd.type !== 'spectre-attack' && (cmd.type !== 'attack' || cmd.targetKind !== 'player')) continue;
+        const gainsSaber = saberEchoIndex > 0 && cmd.type === 'use-echo-perk' && cmd.position === saberEchoIndex + 1;
+        if (tacticalMoves.has(choice) && !gainsSaber && cmd.type !== 'spectre-attack'
+          && (cmd.type !== 'attack' || cmd.targetKind !== 'player')) continue;
         evaluated++;
         const next = scoredTransition(nextObservation, cmd);
         if (next) best = Math.max(best, next.score + firstCommandValue - 0.2);
@@ -1182,8 +1336,11 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         ? simulate(position, command('end-turn', playerId)) : null;
       return resolveForecast(ended ?? position, playerId);
     };
+    const strongerBaseThreat = (candidate: GameState, baseline: GameState) =>
+      Object.values(candidate.players).some(rival => rival.id !== playerId && rival.hp > 0
+        && fortifiedThreat(candidate, playerId, rival) > fortifiedThreat(baseline, playerId, baseline.players[rival.id]));
     const onYellow = hasUsefulBonusDraw(state, playerId);
-    const finalMove = first.command.type === 'move' && (state.phase === 'dashing'
+    const finalMove = first.command.type === 'move' && (state.phase === 'dashing' || isFyrebanksPiloting(state, playerId)
       || player.freeMoveUsed && spentTurn(state, playerId) && !player.spellsingerExtraAttacks)
       && Object.values(state.players).every(enemy => enemy.id === playerId || first.state.players[enemy.id].hp >= enemy.hp);
     const closing = (['guard', 'end-turn'].includes(first.command.type) || finalMove)
@@ -1195,14 +1352,20 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const vulnerable = player.hp <= 6 || profile.character === 'merylin' && !player.hand.some(card => cardDefinition(card).kind === 'defend');
     if (yellowMoves.length) {
       const closingPlayer = finishInPlace(best.state).players[playerId];
-      const closingThreat = vulnerable ? approachThreat(finishInPlace(first.state), playerId) : 0;
+      const finished = finishInPlace(first.state);
+      const closingThreat = vulnerable ? approachThreat(finished, playerId) : 0;
       const safeYellow = yellowMoves.find(choice => {
-        if (finalMove && first.score - choice.score > 5) return false;
+        const scoreGap = first.score - choice.score;
+        if (finalMove && scoreGap > 5) return false;
+        // Preserve a ready Level 3 Attack return when a Yellow detour scores worse.
+        if (player.highgroundAdvantageBuff && player.actionsRemaining > 0 && scoreGap > 2.5) return false;
         const moved = choice.state.players[playerId];
         const baseline = choice.state.activePlayerId === playerId ? player : closingPlayer;
         if (moved.hp <= 0 || moved.hp < baseline.hp) return false;
         if (moved.hand.filter(card => negative.has(card.cardId)).length > baseline.hand.filter(card => negative.has(card.cardId)).length) return false;
-        return !vulnerable || approachThreat(finishInPlace(choice.state), playerId) <= closingThreat;
+        const landing = finishInPlace(choice.state);
+        return !strongerBaseThreat(landing, finished)
+          && (!vulnerable || approachThreat(landing, playerId) <= closingThreat);
       });
       if (safeYellow) best = safeYellow;
     }
@@ -1213,7 +1376,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       const finishing = choices.find(choice => (choice.command.type === 'end-turn' || choice.command.type === 'guard') && first.score - choice.score <= 5);
       if (finishing) {
         const stayed = finishInPlace(finishing.state);
-        const betterRoute = vulnerable && approachThreat(stayed, playerId) > approachThreat(finishInPlace(first.state), playerId);
+        const landing = finishInPlace(first.state);
+        const betterRoute = strongerBaseThreat(stayed, landing)
+          || vulnerable && approachThreat(stayed, playerId) > approachThreat(landing, playerId);
         if (!betterRoute && stayed.players[playerId].hp >= player.hp) best = finishing;
       }
     }

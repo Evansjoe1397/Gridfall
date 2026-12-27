@@ -1,6 +1,6 @@
 # Rolling bot game history
 
-Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin, Da Orkk, Obi Wan Shinobi, Long Hat Logan and John Christ use the same recorder, including the two Logan opponents on Lordaeron. Eligibility comes from controller roles in `metadata.game.botMatch.players`. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
+Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin, Da Orkk, Obi Wan Shinobi, Long Hat Logan, John Christ and Fyrebanks use the same recorder, including the two Logan opponents on Lordaeron. Eligibility comes from controller roles in `metadata.game.botMatch.players`. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
 
 The archive retains the **ten most recent completed games**, plus **three recent unfinished/abandoned games**, globally across local tabs. Starting or abandoning test games cannot displace those ten completed games. On the eleventh completion, the oldest completed game rolls out. Browser recovery independently protects recent bot sessions alongside the existing current/previous debug recovery. The disk archive survives refreshes, closing the game and restarting the local server.
 
@@ -102,10 +102,53 @@ The latest three completed games featured Logan against human Merylin in The Pip
 
 The recent-match regression checks the two Orkk Perks and Logan's damage-and-escape line from the acting player's sanitized observations.
 
+## December 15, 2026 — Mortal Kombat ladder with human Shinobi
+
+The latest completed ladder ran through Da Orkk in The Pipe, Shinobi in Nagrand, John Christ and Long Hat Logan in The Trench, then champion Merylin in The Pipe. The human won the first four duels. All five offline client dumps reported dirty commit **0e02200** built at 10:18 UTC, with complete timelines and zero dropped events.
+
+- Shinobi mirror, **1797358976629-44s3kki**. The bot led 17?10 HP during Round 7. At 985?1024 it revealed Block and Calmness, walked from D5 to E8, spent its Level 3 Higround Advantage return on a Box, then Dashed back to D5. The human dealt 4 damage at 1037?1072 with Cut Them Legs and Force Throw. At event 998 the revised bot Guards in place and retains the return effect. At 2181?2212 the human revealed Force Disarm with Mind Tricks, then cleared the bot's remaining card. The planner now resolves the opponent's discard choices and scores the follow-up Attack and Guard. Event 2617 ended the duel by total damage, 20?17.
+- Logan duel, **1797363358809-pp0dkzn**. Logan led 14?5 HP after Round 5. At 948, 1022, and 1096 the revised planner steps away from the public Force Pull drop to B3. The earlier approach at 488 still uses C3 for combat pressure. At 1419 the recorded bot Slid from F2 to F1 before attacking. The revised planner casts Grimoire Cleanse from F3 and keeps 1 MOV, then takes the Slide to F5 against the recorded block. In the match, the human used a Slide collision, Fireball, and Cut Them Legs at 1466?1502 to win at 1 HP.
+
+The recent-match regression uses sanitized observations from the acting seat. Force Pull, combat replies, and retreat landings use the game rules to test the recorded or plausible responses.
+
+## December 18, 2026 — Mortal Kombat ladder with human Da Orkk
+
+The five offline recordings report dirty `0e02200` built December 17 at 21:18 UTC. Their client timelines are complete, with no drops or pauses. Da Orkk beat John Christ in The Pipe, Da Orkk in Nagrand, and Merylin and Shinobi in The Trench. Champion Logan won the final in The Pipe with 3 HP.
+
+- `1797604374660-6isb7eh` (1317–1332) and `1797606739901-io930en` (1525–1552). Human Orkk used one Action to clear a Box and the other to make a lethal ARKANE AROW throw. The Orkk planner now tests that follow-up after destroying a Box. At event 1540 it clears G6 with Knee Blast and finishes Shinobi at G8. At event 1513, G8 made Orkk clear a Box first. Other legal resting squares gave Orkk a lethal throw after ordinary movement. The shared planner now weighs a possible Box clear below a direct lethal throw so it keeps the protection G8 affords.
+- `1797603911765-826sx3p` (1375–1392) and `1797604785944-loog3z5` (2059–2117). John ended at H8 on a line to the E8 Box and lost his last HP to Kyk. At 1 HP, Merylin stopped at C3 after Boomerang and used Guard. The visible Level 3 ARKANE AROW from E1 ended the match before her Defend Cards could help.
+- `1797607299998-td7p44m` (880–953). Champion Logan answered Knee Blast with Counterspell, then used Consume, Arcane Bolt on the E6 Box and Mana Blast from D5 for the finish. In the sanitized Round 8 position the Orkk planner already prefers using the remaining MOV to approach from E7. Against the recorded Counterspell, the E7 attack takes Logan to 2 HP at B7 and adds Headache. From C7 in the match, Logan ended at G7 with 3 HP.
+
+## December 20, 2026 — Mortal Kombat ladder with human Fyrebanks
+
+Fyrebanks beat Long Hat Logan in The Pipe (14 HP left) and Merylin in The Trench (1 HP left). Da Orkk ended the ladder in Nagrand with 4 HP left. The three offline matches came from dirty build `8e3ffda` built December 19 at 16:07 UTC. Their client timelines were complete. The ladder ended before a champion match.
+
+- `1797767755781-yrhxp35` (530–540). Logan attacked from F3 with Grimoire Cleanse while Burning. Fire Shield blocked it, absorbed the Burning, healed Fyrebanks, and discharged the third Charge at Logan for 2 damage and Burning. The shared attack forecast now considers Fire Shield and Block with Flames when public Burning or nearby flame sources make their replies dangerous. In the recorded position Logan moves to E5. With one Charge instead of two, he still attacks. A late Burning Dash at 1406 is still an option when clearing Burning is worth the risk.
+- `1797768404706-9ihl391` (1081–1184). Pocket Lens put a Lens at F6 and slid Fyrebanks to F8. Merylin got to E3 and cleared a Box with Sting, then a random Burning Dash put her at H4. Fyrebanks moved to G8 and attacked twice through G7 and F6. Decisive Block stopped Pyrodash, and Dragon Claws finished her. The shared threat forecast now counts legal routes through visible Lenses, and scores several possible Burning Dash landings at critical HP. At event 1127 Merylin Guards at E3 and keeps Decisive Block.
+- `1797769045466-jbgdyp0` (737–739, 1333–1361). Flame Ward expired and triggered the third Charge while Orkk was outside the discharge lane. Later, Orkk attacked a Box with Shield Bash to recall the Shield through Fyrebanks for 2 damage, then used Kyk to push the Lens on D4 into Fyrebanks for the last HP. The current planner reproduces this finish from the sanitized position.
+
+For a future Fyrebanks planner, check the visible Range 3 discharge before spending the third Charge. In The Pipe, Ray of Fire at 1420–426 set up a Flame patch and Immolate Improved absorbed it for the winning discharge at 1433–441. Pyrodash on Boxes (613–615 and 1306–1308) turned self-Burning and available Objects into movement. In The Trench, the F6 Pocket Lens retreat kept a route to pressure with two attacks from cover. Against Orkk, check whether a square behind a Lens lies on a Shield recall or Kyk collision line before ending the turn.
+
+## December 20, 2026 — Mortal Kombat ladder with human Merylin
+
+Merylin won the mirror in The Trench with 12 HP and lost to Da Orkk in The Pipe with Orkk at 7 HP. Both offline recordings from dirty build `8e3ffda` were complete. The ladder ended before a champion match.
+
+- `1797773123202-c1gqxra` (190–192, 322–324, 551–553). The human painted Yellow H5, then used Kamelot from Echo 2 twice. H5 kept its additional draw while providing up to +3 DEF. Both upgrades also granted Summon. The bot already chooses the second upgrade from the human's recorded position. The planner now scores ownership and DEF from the actual painted square.
+- Mirror, 397–441 and 731–831. The bot Guarded on H4 beside fortified H5 and took a Frostmourne hit on the next turn. Later, it approached F5, spent Excalibur into a 6 DEF Decisive Block, and stayed there at 5 HP. The human stepped to G5 and finished with Frostmourne, a redraw, and Moonlight. The Merylin planner now considers the reach of attacks from the fortified square, gives plausible Blocks more weight, and skips Yellow detours that re-open the threat. In the revised lines Merylin moves to G3 before Guarding and to E7 before ending Round 8 with Excalibur still in Hand. A Lightbringer swap can also dislodge the defender, but the Round 7 swap at 621–678 cost 2 HP to Yamato and the human returned to H5.
+- `1797773392568-jg9ltqm` (1216–1218, 1345–347, 1468–1479). The human made B8 a +3 DEF base. Orkk still dealt 2 damage there with ARKANE AROW. At 1 HP, the human stayed on B8. The bot flooded the Pipe and slid D6 to C7 to B8 for the last HP. Reconstructing the same move before the flood lands at C7 and deals no damage. The revised planner keeps this finish.
+
+## December 20, 2026 — Fyrebanks tactical bot
+
+Fyrebanks joins standard Hotseat duels, Bot Challenge and Mortal Kombat through the existing duel roster and Worker. The match recorder uses the normal bot seat, including the Bot Challenge card and match statistics. Opening Focus choices use the public matchup. Against Logan the bot favors Wall of Fire, against Merylin it favors Pocket Lens, and against Orkk it favors Immolate Improved.
+
+The planner values stored Charges and Burning resistance. It simulates Fire Shield retaliation, direct and relayed attacks, the actual Pyrodash heading, and the landing after controlled Dash. It completes Summon Lens and Ray of Fire targeting, including their follow-ups. It weighs a Fyrestarter Dash against keeping the absorption and using the remaining turn. It uses the shared sanitized observation and resolves card effects with the same commands as a player.
+
+`check:fyrebanks-bot` covers the Box-assisted Dash, two-Lens finish, and Ray into Immolate from the archived Fyrebanks ladder, plus an alternative Dash landing away from Orkk's Lens collision. It also covers matchup Focus, choosing when to discharge, Fire Shield replies to hidden attacks, Lens selections, and Fyrestarter landing. The bot match and Worker checks exercise the normal integration.
+
 ## Future bots
 
 Every new bot entry point must declare controller roles when calling `debugRecorder.start`. Hotseat passes the actual participant IDs and characters and marks P2 in duels and P2/P3 in solo Lordaeron as bots. Keep exactly one human for archive eligibility and use the same recording pipeline. Planner and Worker versions should remain identifiable through the existing build metadata.
 
 ## Verification
 
-`check:bot-history` exercises incremental local HTTP storage, retries, duplicate/stale batches, sequence gaps, rolling retention, future-character eligibility, partial histories and reconstruction with the existing debug reader. `check:debug-client` also checks automatic completion, role-based exclusion and multi-game browser recovery. Run the existing debug recording/reader/server, bot controller, typecheck and production build checks for integration changes.
+`check:debug-client` also checks automatic completion, role-based exclusion and multi-game browser recovery. Run the existing debug recording/reader/server, bot controller, typecheck and production build checks for integration changes.

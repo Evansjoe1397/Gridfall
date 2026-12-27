@@ -49,16 +49,18 @@ for (let size = 1; size <= DUEL_BOT_CHARACTERS.length; size++) {
 
 let run = new BotChallenge(randomUUID(), 'Evening tester', DUEL_BOT_CHARACTERS, initial, seeded(27));
 for (let battle = 0; battle < DUEL_BOT_CHARACTERS.length; battle++) finish(run, battle === 0 ? 'P2' : 'P1');
-assert.equal(run.survivors.P1.length, 4);
+assert.equal(run.survivors.P1.length, DUEL_BOT_CHARACTERS.length - 1);
 assert.equal(run.survivors.P2.length, 1);
 const singleBot = run.survivors.P2[0];
-assert.deepEqual(new Set(run.matches.slice(3, 5).map(match => match.arena).concat(run.next!.arena)), new Set(BOT_CHALLENGE_ARENAS));
+const playedArenas = run.matches.map(match => match.arena).concat(run.next!.arena);
+const lastBatch = playedArenas.slice(Math.floor(run.matches.length / BOT_CHALLENGE_ARENAS.length) * BOT_CHALLENGE_ARENAS.length);
+assert.equal(new Set(lastBatch).size, lastBatch.length);
 const rested = new Set(run.survivors.P1);
 const drawn = finish(run, null);
 assert.equal(run.next?.human, drawn.human);
 assert.equal(run.next?.bot, drawn.bot);
 assert.equal(run.next?.round, drawn.round);
-for (let round = 2; round <= 5; round++) {
+for (let round = 2; round <= DUEL_BOT_CHARACTERS.length; round++) {
   const duel = run.next!;
   assert.equal(duel.round, round);
   assert.equal(duel.bot, singleBot);

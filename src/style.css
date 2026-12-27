@@ -360,7 +360,7 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .hints-window { position: relative; width: min(920px, calc(100vw - 40px)); max-height: min(760px, calc(100vh - 40px)); overflow: hidden; padding: 70px 28px 28px; border: 1px solid #648f83; background: linear-gradient(145deg, #10251f, #06100d); box-shadow: 0 28px 80px rgba(0,0,0,.72); }
 .hints-language, .hints-close, .hints-tabs button { border: 1px solid #426c60; background: #0b211b; color: #bcd8d0; cursor: pointer; text-transform: uppercase; }
 .hints-language { position: absolute; top: 18px; left: 22px; min-width: 50px; padding: 9px 12px; font-weight: 700; }
-.hints-close { position: absolute; top: 16px; right: 20px; width: 38px; height: 38px; padding: 0; color: #ffc3c7; border-color: #76464b; background: #281417; font: 400 26px/1 Inter, sans-serif; }
+.hints-close { position: absolute; top: 16px; right: 20px; min-width: 46px; height: 38px; padding: 0 8px; color: #ffc3c7; border-color: #76464b; background: #281417; font: 500 12px/1 Inter, sans-serif; }
 .hints-language:hover, .hints-tabs button:hover { border-color: var(--cyan); color: white; }.hints-close:hover { border-color: var(--red); color: white; }
 .hints-tabs { position: absolute; top: 16px; left: 50%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); transform: translateX(-50%); }
 .hints-tabs button { min-width: 112px; padding: 10px 13px; letter-spacing: .1em; }

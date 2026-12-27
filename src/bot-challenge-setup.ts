@@ -4,7 +4,7 @@ import { challengeTester, rememberChallengeTester } from './bot-challenge-client
 
 export function showChallengeSetup(panel: HTMLElement, roster: readonly HotseatCharacterId[],
   characterButton: (character: HotseatCharacterId) => string, backToHotseat: () => void,
-  start: (team: readonly HotseatCharacterId[], tester: string) => void) {
+  start: (team: readonly HotseatCharacterId[], tester: string, back: () => void) => void) {
   function showSize() {
     panel.innerHTML = '<p class="eyebrow">Hotseat</p><h2>Bot Challenge</h2><p>Win duels to eliminate the opposing team.</p>'
       + '<div class="character-choices challenge-team-sizes">' + roster.map((_, index) => {
@@ -57,7 +57,11 @@ export function showChallengeSetup(panel: HTMLElement, roster: readonly HotseatC
 
   function showName(team: readonly HotseatCharacterId[], back: () => void) {
     const remembered = challengeTester();
-    if (remembered) { start(team, remembered); return; }
+    if (remembered) { start(team, remembered, back); return; }
+    showNameForm(team, back);
+  }
+
+  function showNameForm(team: readonly HotseatCharacterId[], back: () => void, draft = '') {
     panel.innerHTML = '<p class="eyebrow">Bot Challenge</p><h2>Enter your tester name</h2>'
       + '<form class="challenge-name-form"><label>Player Name<input name="tester" required maxlength="' + BOT_CHALLENGE_NAME_LIMIT
       + '" autocomplete="nickname"></label><p>This name is saved in this browser and shown in Bot Challenge Stats.</p>'
@@ -65,6 +69,7 @@ export function showChallengeSetup(panel: HTMLElement, roster: readonly HotseatC
       + '<button type="submit">Start Challenge</button></div></form>';
     const form = panel.querySelector<HTMLFormElement>('form')!;
     const input = form.elements.namedItem('tester') as HTMLInputElement;
+    input.value = draft;
     input.focus();
     input.oninput = () => input.setCustomValidity('');
     form.onsubmit = event => {
@@ -72,7 +77,7 @@ export function showChallengeSetup(panel: HTMLElement, roster: readonly HotseatC
       const result = challengeName.safeParse(input.value);
       if (!result.success) { input.setCustomValidity('Enter a tester name.'); input.reportValidity(); return; }
       rememberChallengeTester(result.data);
-      start(team, result.data);
+      start(team, result.data, () => showNameForm(team, back, result.data));
     };
     panel.querySelector<HTMLButtonElement>('[data-challenge-back]')!.onclick = back;
   }
