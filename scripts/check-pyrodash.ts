@@ -145,6 +145,7 @@ for (const ownerId of ['P1', 'P2'] as const) {
   state = route('B2', 'C2', 1, state);
   assert.deepEqual(labels(state), ['C2', 'D2', 'E2'], 'Crossing Lens spends none of the two paid Squares.');
   assert.equal(state.objects[0].hp, 1); assert.deepEqual(state.objects[0].position, cell('C2'));
+  assert.deepEqual(state.objects[0].lensFacing, { x: 1, y: 0 }, 'A crossed Lens turns its glass toward Pyrodash.');
 }
 state = setup(); state.objects.push({ id: 'lens', name: 'Lens', kind: 'lens', hp: 1, maxHp: 1, position: cell('C2') });
 state.objects.push({ id: 'bounce', name: 'Box', kind: 'wooden-box', hp: 3, maxHp: 3, position: cell('E2') });

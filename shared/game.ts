@@ -3534,6 +3534,7 @@ function runPyrodash(state: GameState, dx: number, dy: number): void {
   const waypoints = pyrodashWaypoints(dash.lens);
   let waypointIndex = 0;
   let remaining = pyrodashDistance(dash.fp, dash.burningDiscarded);
+  const facedLenses = new Set<string>();
   for (const to of route.path) {
     const crossesSelectedLens = nextDashLens(state, waypoints[waypointIndex], to);
     if ((!route.loop && ((remaining <= 0 && !crossesSelectedLens) || (state.phase as GamePhase) === 'finished')) || player.hp <= 0) break;
@@ -3541,6 +3542,12 @@ function runPyrodash(state: GameState, dx: number, dy: number): void {
     const enemies = enemyBodies(state, player.id).filter((body) => cellLabel(body.position) === cellLabel(to));
     const crossesLens = state.objects.some((object) => object.kind === 'lens' && cellLabel(object.position) === cellLabel(to));
     const damageStart = state.objectPushAnimations.length;
+    // A Lens turns its glass toward the first pass, so smoke never crosses it edge-on.
+    for (const lens of state.objects) {
+      if (lens.kind !== 'lens' || facedLenses.has(lens.id) || cellLabel(lens.position) !== cellLabel(to)) continue;
+      facedLenses.add(lens.id);
+      lens.lensFacing = { x: Math.sign(to.x - player.position.x), y: Math.sign(to.y - player.position.y) };
+    }
     moveCharacterTo(state, player, to, [to], true, true);
     path.push({ ...player.position });
     collectHotPotato(state, player.id, player.position);
