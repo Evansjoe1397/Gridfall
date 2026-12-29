@@ -13,7 +13,9 @@ let main: typeof import('./main.ts') | undefined;
 let generation = 0;
 let preparationFailed = false;
 let pendingAssets = 0;
+let blockingAssets = 0;
 let startupReady = false;
+const waitingForAssets = () => main?.isOnlineGame() ? blockingAssets : pendingAssets;
 
 document.addEventListener('keydown', event => {
   if (!screen.hidden) event.stopImmediatePropagation();
@@ -32,10 +34,10 @@ function failed(error: unknown) {
 async function revealWhenReady(token: number) {
   // Flush nested attachment promises (weapons, spirit forms, textures) first.
   await new Promise(resolve => setTimeout(resolve, 0));
-  if (token !== generation || !main || !startupReady || preparationFailed || pendingAssets > 0) return;
+  if (token !== generation || !main || !startupReady || preparationFailed || waitingForAssets() > 0) return;
   try {
     await main.prepareVisibleGameGraphics();
-    if (token === generation && !preparationFailed && pendingAssets === 0) {
+    if (token === generation && !preparationFailed && waitingForAssets() === 0) {
       screen.hidden = true;
       app.inert = false;
       screen.setAttribute('aria-busy', 'false');
@@ -53,13 +55,14 @@ async function start() {
     status.textContent = 'Starting Gridfall…';
     onGameAssetActivity(({ pending, blocking, error, progress: resources, status: message }) => {
       pendingAssets = pending;
+      blockingAssets = blocking;
       const token = ++generation;
-      if (error) {
+      if (error && (!startupReady || (!screen.hidden && !main?.isOnlineGame()))) {
         // Setup menus handle their own loading failures so Retry and Back remain available.
-        if (!startupReady || !screen.hidden) failed(error);
+        failed(error);
         return;
       }
-      if (pending > 0) {
+      if (waitingForAssets() > 0) {
         // Attaching an already parsed model is not a new loading screen.
         if (screen.hidden && blocking === 0) return;
         screen.hidden = false;

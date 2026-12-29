@@ -1,13 +1,14 @@
 import type { DamageLogEntry, GameState, PlayerId } from '../shared/game.ts';
 import { MatchRecordSchema, type MatchRecord } from '../shared/match-history.ts';
 
-export type MatchContext = { sessionId: string; hostId: string; commit: string | null; dirty: boolean | null; arena: string; mode: NonNullable<MatchRecord['mode']> };
+export type MatchContext = { sessionId: string; battleNumber?: number; hostId: string; commit: string | null; dirty: boolean | null; arena: string; mode: NonNullable<MatchRecord['mode']> };
 export function finishedMatchRecord(state: GameState, context: MatchContext): MatchRecord | null {
   if (state.phase !== 'finished' || state.series?.hotseat) return null;
   const number = state.series?.match ?? 1;
   const damageLog = (state as GameState & { damageLog?: DamageLogEntry[] }).damageLog ?? [];
   return MatchRecordSchema.parse({
-    schemaVersion: 1, id: `${context.sessionId}:${number}`, source: 'multiplayer',
+    // A draw repeats the series slot and arena, but is a distinct completed battle.
+    schemaVersion: 1, id: `${context.sessionId}:${context.battleNumber ?? number}`, source: 'multiplayer',
     startedAt: state.matchStartedAt ?? null, endedAt: state.matchEndedAt ?? null,
     durationMs: state.matchStartedAt !== undefined && state.matchEndedAt !== undefined ? Math.max(0, state.matchEndedAt - state.matchStartedAt) : null,
     rounds: state.turn, arena: state.series?.arenaOrder[number - 1] ?? context.arena, mode: context.mode,

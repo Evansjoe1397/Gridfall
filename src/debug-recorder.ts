@@ -1,3 +1,5 @@
+import type { Room } from '@colyseus/sdk';
+import { listen, send } from './network/messages.ts';
 import { DebugRecorder, projectDebugState, diffDebugValues, type DebugValue } from '../shared/debug-recording.ts';
 import { buildDebugBundle, type IndexEntry, type ServerResult } from '../shared/debug-bundle.ts';
 import { botParticipants, retainedBotGames, type BotGameHistory } from '../shared/bot-game-history.ts';
@@ -104,7 +106,8 @@ export class BrowserDebugRecorder {
   private pauseCount = 0;
   private index: IndexEntry[] = [];
   private indexOmitted = 0;
-  private room: any;
+  private room: Room | null = null;
+  private roomSubscriptions: (() => void)[] = [];
   private pending: { id: string; collector: DebugChunkCollector; finish: (result: ServerResult) => void } | undefined;
   private exporting = false;
   private exportStatus = '';
@@ -422,42 +425,43 @@ export class BrowserDebugRecorder {
     } catch { this.trace.failures++; }
     finally { this.maxSampleMs = Math.max(this.maxSampleMs, performance.now() - time); }
   }
-  attachRoom(room: any): void {
+  attachRoom(room: Room | null): void {
     if (this.room === room) return;
     if (this.pending) this.pending.finish({ status: 'unavailable', error: 'Room changed during export' });
+    for (const unsubscribe of this.roomSubscriptions.splice(0)) if (typeof unsubscribe === 'function') unsubscribe();
     this.room = room;
     this.ping = undefined;
     this.serverMeta = undefined;
     if (!room) return;
-    room.onMessage('debug-meta', (value: any) => {
+    this.roomSubscriptions.push(listen(room, 'debug-meta', (value) => {
       if (this.room !== room || !value || typeof value.recordingId !== 'string' || value.recordingId.length > 128 ||
         !Number.isSafeInteger(value.revision) || value.revision < 0 || !Number.isSafeInteger(value.event) || value.event < 0 ||
         !Number.isFinite(value.elapsedMs) || value.elapsedMs < 0) return;
       this.serverMeta = { recordingId: value.recordingId, revision: value.revision, event: value.event, elapsedMs: value.elapsedMs };
       this.record('network.debug-meta', this.serverMeta);
-    });
-    room.onMessage('debug-export-chunk', (value: any) => {
+    }));
+    this.roomSubscriptions.push(listen(room, 'debug-export-chunk', (value) => {
       const pending = this.pending;
-      if (!pending || value?.requestId !== pending.id) return;
+      if (this.room !== room || !pending || value?.requestId !== pending.id) return;
       try { const text = pending.collector.accept(value); if (text !== undefined) pending.finish({ status: 'received', text }); }
       catch (error) { pending.finish({ status: 'invalid', error: shortError(error) }); }
-    });
-    room.onMessage('debug-export-error', (value: any) => {
+    }));
+    this.roomSubscriptions.push(listen(room, 'debug-export-error', (value) => {
       const pending = this.pending;
-      if (pending && pending.id === value?.requestId) pending.finish({ status: 'unavailable', error: shortError(value.error) });
-    });
-    room.onMessage('debug-pong', (value: any) => {
+      if (this.room === room && pending && pending.id === value?.requestId) pending.finish({ status: 'unavailable', error: shortError(value.error) });
+    }));
+    this.roomSubscriptions.push(listen(room, 'debug-pong', (value) => {
       const ping = this.ping;
       if (this.room !== room || !ping || ping.id !== value?.id) return;
       this.record('network.latency', { rttMs: Math.round(performance.now() - ping.start) }, true); this.ping = undefined;
-    });
+    }));
   }
   private sendPing() {
     if (!this.recordingEnabled || !this.room || document.hidden) return;
     if (this.ping) this.record('network.ping-timeout', { afterMs: Math.round(performance.now() - this.ping.start) }, true);
     const id = ++this.pingId;
     this.ping = { id, start: performance.now() };
-    try { this.room.send('debug-ping', { id }); } catch { this.ping = undefined; }
+    try { send(this.room, 'debug-ping', { id }); } catch { this.ping = undefined; }
   }
   private serverDump(): Promise<ServerResult> {
     if (!this.room) return Promise.resolve({ status: 'offline' });
@@ -468,7 +472,7 @@ export class BrowserDebugRecorder {
         clearTimeout(timer); if (this.pending?.id === id) this.pending = undefined; resolve(result);
       };
       this.pending = { id, collector: new DebugChunkCollector(), finish };
-      try { this.room.send('debug-export', { requestId: id }); } catch (error) { finish({ status: 'unavailable', error: shortError(error) }); }
+      try { send(this.room!, 'debug-export', { requestId: id }); } catch (error) { finish({ status: 'unavailable', error: shortError(error) }); }
     });
   }
   async exportDump(state: unknown): Promise<void> {

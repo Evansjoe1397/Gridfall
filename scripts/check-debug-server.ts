@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Client, type Room } from '@colyseus/sdk';
 import { applyDebugChanges, type DebugValue } from '../shared/debug-recording.ts';
+import { MATCH_LOADING_RETRY_MS, MATCH_LOADING_TIMEOUT_MS } from '../server/match-loading.ts';
 
 // Isolated real WebSocket clients; never use the user's running game or a browser.
 const probe = createServer();
@@ -15,7 +16,7 @@ const outbox = resolve('tmp', 'debug-server-check');
 mkdirSync(outbox, { recursive: true });
 const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
   cwd: process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, PORT: String(port), GRIDFALL_STATS_OUTBOX: outbox, GRIDFALL_STATS_URL: 'http://127.0.0.1:9', GRIDFALL_STATS_WRITE_KEY: '' },
+  env: { ...process.env, GRIDFALL_BIND_HOST: '127.0.0.1', PORT: String(port), GRIDFALL_STATS_OUTBOX: outbox, GRIDFALL_STATS_URL: 'http://127.0.0.1:9', GRIDFALL_STATS_WRITE_KEY: '' },
 });
 let log = '';
 child.stdout.on('data', b => { log = (log + b.toString()).slice(-12000); });
@@ -99,11 +100,37 @@ try {
     if (record.k === 'state') reconstructed = record.d.value;
     if (record.k === 'state.delta') reconstructed = applyDebugChanges(reconstructed, record.d.changes);
   }
-  assert.deepEqual(reconstructed, records.find(r => r.k === 'server.current')!.value, 'Export timeline must reconstruct current authoritative state');
+  assert.deepEqual(reconstructed, records.find(r => r.k === 'server.current')!.value, 'Export timeline must reconstruct the current public view');
   assert.ok(!text.includes('test-password-not-for-dump'), 'Room password leaked');
   first.send('debug-export', { requestId: 'too-soon' });
   await until(() => messages.some(m => m.type === 'debug-export-error' && m.data.requestId === 'too-soon'), 'Export throttle not applied');
-  console.log(`Debug server WebSocket checks passed: ${records.length} records, ${Buffer.byteLength(text)} bytes, ${chunks.length} chunks.`);
+  const timeoutHost = await client.create('duel', { password: 'loading-timeout-check' }); rooms.push(timeoutHost);
+  const timeoutGuest = await client.joinById(timeoutHost.roomId, { password: 'loading-timeout-check' }); rooms.push(timeoutGuest);
+  const timeoutHostMessages: Array<{ type: string; data: any }> = [];
+  const timeoutGuestMessages: Array<{ type: string; data: any }> = [];
+  timeoutHost.onMessage('*', (type, data) => timeoutHostMessages.push({ type: String(type), data }));
+  timeoutGuest.onMessage('*', (type, data) => timeoutGuestMessages.push({ type: String(type), data }));
+  timeoutHost.send('select-character', 'orkk'); timeoutGuest.send('select-character', 'shinobi');
+  await until(() => timeoutHostMessages.some(message => message.type === 'match-loading')
+    && timeoutGuestMessages.some(message => message.type === 'state'), 'Timeout test did not reach match loading');
+  const timeoutToken = timeoutHostMessages.find(message => message.type === 'match-loading')!.data.token;
+  timeoutHost.send('assets-ready', { token: timeoutToken });
+  await until(() => timeoutHostMessages.some(message => message.type === 'match-loading'
+    && message.data.pendingSeats.join() === 'P2'), 'The loading test should wait only for the guest');
+  await until(() => timeoutGuestMessages.filter(message => message.type === 'state').length >= 2,
+    'A guest still loading should receive another copy of the match state', MATCH_LOADING_RETRY_MS + 5_000);
+  assert.ok(!timeoutHostMessages.some(message => message.type === 'match-loading' && message.data.pendingSeats.length === 0),
+    'The retry gives the guest time to acknowledge');
+  await until(() => timeoutHostMessages.some(message => message.type === 'match-loading'
+    && message.data.token === timeoutToken && message.data.pendingSeats.length === 0),
+  'A missing acknowledgement must not leave the match locked', MATCH_LOADING_TIMEOUT_MS + 5_000);
+  const timeoutState = timeoutHostMessages.filter(message => message.type === 'state').at(-1)!.data;
+  const timeoutSeat = timeoutState.openingSetup.pendingPlayerIds[0];
+  const snapshotsBeforeChoice = timeoutHostMessages.filter(message => message.type === 'state').length;
+  (timeoutSeat === 'P1' ? timeoutHost : timeoutGuest).send('command', { type: 'choose-focus', playerId: timeoutSeat, focus: 'attack' });
+  await until(() => timeoutHostMessages.filter(message => message.type === 'state').length > snapshotsBeforeChoice,
+    'A match with a missing acknowledgement must accept gameplay after the loading deadline');
+  console.log(`Debug server WebSocket checks passed: ${records.length} records, ${Buffer.byteLength(text)} bytes, ${chunks.length} chunks, and loading recovery.`);
 } finally {
   await Promise.allSettled(rooms.map(room => room.leave()));
   child.kill();

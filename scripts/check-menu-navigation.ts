@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { subscribeRoom } from '../src/network/connection.ts';
+import { OnlineSnapshots } from '../src/network/online-snapshots.ts';
 import { arenaSelectMarkup } from '../src/arena-select.ts';
 
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
@@ -105,11 +107,11 @@ const context: Record<string, any> = {
   cameraKeys: new Set<string>(), app: { querySelectorAll: () => [] },
   onlineReplaySummary: undefined, cachedOnlineReplay: undefined,
   location: { protocol: 'http:', port: '2567', host: '127.0.0.1:2567' },
-  Client: class { create() { return connection.promise; } },
+  connectRoom: () => connection.promise, subscribeRoom, OnlineSnapshots, onlineSnapshots: null,
   debugRecorder: { start() {}, event(type: string, payload: unknown) { if (type === 'network.connect-failed') route.push([type, payload]); }, attachRoom() {}, state() {}, finishBotGame() {} },
   __GRIDFALL_BUILD__: {}, resetDiagnosticObservations() {}, notify() {},
   onlineReplayDownload: { cancel() {} }, disposeLobbyModelPreviews() {}, updateRoomUrl() {},
-  onlineSessions: { forget() {} }, trackOnlineSession() {}, resetCombatSummary() {}, sendRoomMessage() {},
+  onlineSessions: { forget() {}, save() {} }, resetCombatSummary() {}, sendRoomMessage() {},
   multiplayerRoomUrl: (id: string) => 'http://127.0.0.1:2567/?room=' + id,
   escapeHtml: (text: string) => text, requestAnimationFrame() {}, renderLobbyModelPreviews() {},
   characterSelectionFrames() { return ''; }, ONLINE_CHARACTER_ORDER: ['shinobi'],
@@ -179,10 +181,12 @@ assert.equal(fields.createRoom.focused, true);
 
 connection = deferred();
 const roomHandlers = new Map<string, (data: unknown) => void>();
+const signal = () => Object.assign(() => {}, { remove() {} });
 const joined = {
+  reconnection: {},
   roomId: 'test-room', sessionId: 'session', reconnectionToken: 'token',
-  onMessage: (event: string, listener: (data: unknown) => void) => roomHandlers.set(event, listener),
-  onError() {}, onDrop() {}, onReconnect() {}, onLeave() {},
+  onMessage: (event: string, listener: (data: unknown) => void) => { roomHandlers.set(event, listener); return () => {}; },
+  onError: signal(), onDrop: signal(), onReconnect: signal(), onLeave: signal(),
 };
 context.showFormatSelect('online');
 panel.click('[data-format="duel"]');

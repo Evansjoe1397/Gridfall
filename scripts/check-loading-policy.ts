@@ -11,6 +11,15 @@ import { prewarmPointLightVariants } from '../src/shader-warmup.ts';
 import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from '../src/johnChristTransition.ts';
 import { EventLoopProbe } from '../server/event-loop-probe.ts';
 import { gameAssetsPlugin } from '../build/game-assets-plugin.ts';
+import { waitForOnlineMatchResources } from '../src/online-session.ts';
+
+assert.equal(await waitForOnlineMatchResources(Promise.resolve()), true, 'Cached online assets are immediately ready.');
+let completeResources!: () => void;
+const slowResources = new Promise<void>(resolve => { completeResources = resolve; });
+assert.equal(await waitForOnlineMatchResources(slowResources, 1), false, 'A stalled online asset does not hold match startup.');
+completeResources();
+assert.equal(await waitForOnlineMatchResources(slowResources), true, 'The asset still finishes in the background.');
+await assert.rejects(waitForOnlineMatchResources(Promise.reject(Error('broken asset'))), /broken asset/);
 
 const startup = assetsForScene(undefined, STARTUP_CHARACTERS);
 assert.ok(!startup.some(path => /spectre|arena-|perimeter|column|textures\//.test(path)));

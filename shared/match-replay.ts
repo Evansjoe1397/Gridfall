@@ -1,3 +1,4 @@
+import type { OnlineView } from './online-view.ts';
 import { applyDebugChanges, diffDebugValues, type DebugChange, type DebugValue } from './debug-recording.ts';
 import { cardDefinition, type CardTypeId, type GameCommand, type GameState, type PerkUseEvent, type PlayerId,
   type OrkkActionEvent, type WizardActionEvent, type ForcePowerActionEvent, type SpectreActionEvent } from './game.ts';
@@ -65,11 +66,11 @@ export class ReplayChunkAssembler {
 
 // A replay shares the board renderer's state shape. Private piles, action inputs,
 // and nested live-rule continuations are unnecessary for presenting an outcome.
-function project(state: GameState): DebugValue {
-  const reveal = state.combatReveal?.deferredAfterCombatState ? state.combatReveal : null;
+function project(state: GameState | OnlineView, finalized: boolean): DebugValue {
+  const reveal = finalized ? state.combatReveal : null;
   const publicHand = (hand: GameState['players'][PlayerId]['hand']) => hand.filter(card =>
     card.revealedToOpponent && cardDefinition(card).kind === 'status');
-  const extended = state as GameState & {
+  const extended = state as (GameState | OnlineView) & {
     arenaId?: string; lordaeronPlacement?: unknown; questPhases?: { hotPotato?: unknown; captureTheFlag?: unknown };
     kamelotChanges?: unknown; spectreShadow?: unknown; fireball?: { source?: 'fireball' | 'firebolt' } | null;
   };
@@ -158,7 +159,7 @@ export class MatchReplayRecorder {
   private id = '';
   constructor(private readonly mode: ReplaySummary['mode'], private readonly newId: () => string) {}
 
-  capture(state: GameState, cues: ReplayCue[] = []): MatchReplay | undefined {
+  capture(state: GameState, cues: ReplayCue[] = [], visible: GameState | OnlineView = state): MatchReplay | undefined {
     if (this.finished && state.phase === 'finished') return undefined;
     // Series advances and replays of tied battles can reuse the same match number.
     if (this.finished) this.reset();
@@ -166,7 +167,7 @@ export class MatchReplayRecorder {
       this.finished = state.phase === 'finished' && !state.combatReveal;
       return undefined;
     }
-    const next = project(state);
+    const next = project(visible, Boolean(state.combatReveal?.deferredAfterCombatState));
     const combat = finalizedCombat(state);
     const final = state.phase === 'finished' && !state.combatReveal;
     if (this.previous === undefined) {
