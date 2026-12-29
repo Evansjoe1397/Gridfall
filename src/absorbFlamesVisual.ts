@@ -19,10 +19,12 @@ export type AbsorbFlamesPath = {
 };
 
 const flameNoise = /* glsl */ `
+  // Integer hash: a fractional one loses precision as time grows, leaving horizontal seams.
   float hashCell(vec2 cell) {
-    vec3 h = fract(cell.xyx * vec3(.1031, .1030, .0973));
-    h += dot(h, h.yzx + 33.33);
-    return fract((h.x + h.y) * h.z);
+    uvec2 q = uvec2(ivec2(cell)) * uvec2(1597334673u, 3812015801u);
+    uint h = (q.x ^ q.y) * 1597334673u;
+    h = (h ^ (h >> 16u)) * 2246822519u;
+    return float(h >> 8u) / 16777216.;
   }
   float noiseAt(vec2 point) {
     vec2 cell = floor(point);
