@@ -101,16 +101,16 @@ async function attachModel(root: THREE.Group, body: THREE.Group) {
   }
 }
 
-export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose, delta = 0, defeated = false, motion?: FyrebanksMotion, holdIdle = false, moving = false, inCombat = false): void {
+export function updateFyrebanksAnimation(root: THREE.Group, timeMs: number, pose: Pose, delta = 0, defeated = false, motion?: FyrebanksMotion, holdIdle = false, moving = false, inCombat = false, sliding = false): void {
   const animation = root.userData.fyrebanksAnimation as FyrebanksAnimation | undefined;
   if (animation) {
     if (pose === 'playing') animation.updatePreview(delta);
-    else animation.update(delta, defeated, motion, holdIdle, moving || pose !== 'idle', inCombat);
+    else animation.update(delta, defeated, motion, holdIdle, moving || pose !== 'idle', inCombat, sliding);
     return;
   }
   const rig = root.userData.fyreRig as FyreRig | undefined;
   if (!rig) return;
-  const sway = Math.sin(timeMs * .0024) * .055;
+  const sway = sliding ? 0 : Math.sin(timeMs * .0024) * .055;
   rig.leftArm.rotation.set(pose === 'defend' ? 1.2 : -.12 + sway, 0, -.12);
   rig.rightArm.rotation.set(pose === 'attack' ? 1.45 : -.12 - sway, 0, .12);
   rig.lens.emissiveIntensity = pose === 'attack' ? 1.3 : .12 + Math.abs(sway);

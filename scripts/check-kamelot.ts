@@ -280,13 +280,16 @@ function tileFunction(path: string, name: string) {
   return fn.getText(file);
 }
 const ownerColor = 0xff8296;
+const movementColor = 0x19d3a2;
 const scene = new THREE.Scene();
 const tileMeshes: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
-const renderTile = runInNewContext(ts.transpile(
+const { createCell: renderTile, setCellHighlight } = runInNewContext(ts.transpile(
   tileFunction('../src/trench-tile-textures.ts', 'textureTrenchTile')
     .replace('export function', 'function')
     .replace('import.meta.env.BASE_URL', '"/"')
-  + '\n' + tileFunction('../src/main.ts', 'createCell') + '\ncreateCell;',
+  + '\n' + tileFunction('../src/main.ts', 'createCell')
+  + '\n' + tileFunction('../src/main.ts', 'setCellHighlight')
+  + '\n({ createCell, setCellHighlight });',
   { target: ts.ScriptTarget.ES2022 },
 ), {
   THREE, scene, cellMeshes: tileMeshes, gameState: paintedTrench,
@@ -296,16 +299,21 @@ const renderTile = runInNewContext(ts.transpile(
   STANDARD_HIGHGROUND_HEIGHT: 0.5, STANDARD_HIGHGROUND_CENTER_Y: 0.2,
   worldPosition: () => new THREE.Vector3(), trenchTileDepth: () => 0.2,
   renderer: { capabilities: { getMaxAnisotropy: () => 1 } },
+  MOVEMENT_HIGHLIGHT_COLOR: movementColor,
+  movementBorderGeometry: new THREE.BufferGeometry(),
+  movementBorderMaterial: new THREE.MeshBasicMaterial({ color: movementColor }),
   samples: new Map(), loadGameTexture: async () => new THREE.Texture(),
   createSlideRamp: (_cell: Cell, color: number) => {
     const ramp = new THREE.Group();
     const surface = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color }));
     surface.name = 'SlideRampSurface';
-    ramp.add(surface);
+    const arrow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    arrow.name = 'SlideDirectionArrow';
+    ramp.add(surface, arrow);
     return ramp;
   },
-}) as (position: Cell) => void;
-for (const label of ['E5', 'F5', 'C5']) renderTile(cell(label));
+}) as { createCell: (position: Cell) => void; setCellHighlight: (mesh: THREE.Mesh, color: number, intensity: number) => void };
+for (const label of ['E5', 'F5', 'C5', 'D1', 'A4']) renderTile(cell(label));
 await new Promise<void>(resolve => setImmediate(resolve));
 for (const [index, tint] of [ownerColor, ownerColor, 0xffffff].entries()) {
   const tile = tileMeshes[index];
@@ -318,4 +326,27 @@ for (const [index, tint] of [ownerColor, ownerColor, 0xffffff].entries()) {
   }
 }
 
-console.log('Kamelot Stance rules and Trench paint checks passed.');
+for (const tile of [tileMeshes[0], tileMeshes[3], tileMeshes[4]]) {
+  const border = tile.userData.movementBorder as THREE.Mesh;
+  assert.equal(border.visible, false);
+  setCellHighlight(tile, 0, 0);
+  const restingColor = tile.material.color.clone();
+  setCellHighlight(tile, movementColor, 0.38);
+  assert.equal(border.visible, true);
+  assert.ok(tile.material.color.equals(restingColor));
+  assert.equal(tile.material.emissiveIntensity, 0);
+  setCellHighlight(tile, 0xffb52e, 0.68);
+  assert.equal(border.visible, false);
+  assert.equal(tile.material.emissive.getHex(), 0xffb52e);
+}
+const paintedRamp = tileMeshes[1];
+setCellHighlight(paintedRamp, movementColor, 0.38);
+const rampSurface = paintedRamp.getObjectByName('SlideRampSurface') as typeof paintedRamp;
+const rampArrow = paintedRamp.getObjectByName('SlideDirectionArrow') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+assert.equal(rampSurface.material.emissiveIntensity, 0);
+assert.equal(rampArrow.material.color.getHex(), movementColor);
+const ordinaryRamp = tileMeshes[2];
+setCellHighlight(ordinaryRamp, movementColor, 0.38);
+assert.equal(ordinaryRamp.material.emissive.getHex(), movementColor);
+
+console.log('Kamelot Stance rules, Trench paint and movement highlights passed.');

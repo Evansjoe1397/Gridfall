@@ -474,6 +474,32 @@ test('All Fyrebanks releases use authored poses at steady and unstable FPS, incl
   assert.equal(actor.casting, false);
 });
 
+test('Fyrebanks settles into a steady pose on Slide and resumes movement afterward', async () => {
+  const asset = await model('crimson-archmage');
+  const actor = new FyrebanksAnimation(asset.scene, asset.animations);
+  const motion = { squares: 2, travelledDistance: 1.5 };
+  actor.update(.1, false, motion);
+  assert.equal(actor.activeAction?.getClip().name, 'Look_around_walk');
+
+  actor.update(.15, false, undefined, false, true, false, true);
+  const slidePose = actor.activeAction;
+  assert.ok(slidePose?.paused);
+  assert.equal(slidePose.time, 0);
+  const head = asset.scene.getObjectByName('mixamorigHead')!;
+  const orientation = head.getWorldQuaternion(new THREE.Quaternion());
+  actor.update(.1, false, undefined, false, true, false, true);
+  assert.equal(actor.activeAction, slidePose);
+  assert.ok(head.getWorldQuaternion(new THREE.Quaternion()).equals(orientation));
+
+  actor.update(.05, false, motion);
+  assert.equal(actor.activeAction?.getClip().name, 'Look_around_walk');
+  assert.ok(slidePose.getEffectiveWeight() > 0 && slidePose.getEffectiveWeight() < 1);
+  actor.startCast('Finger');
+  actor.update(.1, false, undefined, false, true, false, true);
+  assert.equal(actor.activeAction?.getClip().name, 'Finger');
+  assert.ok(actor.castTime > 0);
+});
+
 test('Wreckna holds, interrupted casts, death and disposal across matches, and Kazka procedural poses', async () => {
   const asset = await model('wreckna');
   for (const schedule of steps) {

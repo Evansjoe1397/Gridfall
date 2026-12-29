@@ -11,6 +11,7 @@ import { installHeadlessTextures } from './headless-gltf-textures.ts';
 import * as fyre from '../src/fyrebanksAnimation.ts';
 import { FrameTrace } from '../src/frame-diagnostics.ts';
 import { startLoganBoltSequence } from '../src/loganAttackVisuals.ts';
+import { placeOrkkShieldAtRest } from '../src/orkk-shield-rest.ts';
 
 // Run the production handlers without bootstrapping a canvas or connecting to a room.
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
@@ -22,6 +23,7 @@ const names = new Set([
   'updateCharacterMovement', 'characterMovementElapsed', 'moveAlongAnimationRoute', 'finishObjectMotion',
   'interruptObjectMotion', 'setCharacterMotion', 'releaseRouteDamage', 'syncPocketLensCasts', 'updateFyrebanksCasts',
   'clearTransientVisuals', 'resetPerkUndoVisuals', 'collectVisualTrace', 'rootAttachment', 'finishMissingObjectEvent',
+  'teleportBoardObject', 'settleOrkkShieldAtRest',
 ]);
 const code = ast.statements.filter(fn => ts.isFunctionDeclaration(fn) && names.has(fn.name!.text))
   .map(fn => fn.getText(ast)).join('\n');
@@ -74,6 +76,45 @@ const failures: string[] = [];
 function check(label: string, run: () => void) {
   try { run(); } catch (error) { failures.push(label + ' — ' + String(error)); }
 }
+
+check('Bak Door grounds and reveals a shield as soon as it swaps cells', () => {
+  const { context: c } = setup();
+  const from = { x: 2, y: 1 };
+  const to = { x: 4, y: 3 };
+  const destination = new THREE.Vector3(4, 1.4, 3);
+  const shield = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1.8, 0.2));
+  mesh.position.set(0.6, -1.2, -0.3);
+  shield.add(mesh);
+  shield.userData.objectKind = 'orkk-shield';
+  const objectId = 'iron-shield';
+  const event = { id: '1-bak-door-2', objectId, from, to, teleport: true };
+  const throwId = '1-arkane-arow-1';
+  c.objectGroups.set(objectId, shield);
+  c.objectMovementAnimations.set(objectId, { animationId: throwId, startedAt: 0, delay: 500, releaseSource: new THREE.Group() });
+  Object.assign(c, {
+    placeOrkkShieldAtRest, spawnTeleportSquareVisual() {}, worldPosition: () => destination,
+    lastObjectVisualCells: new Map(), cellLabel: () => 'D4',
+  });
+  c.updateObjectMovement(100);
+  assert.equal(shield.visible, false, 'The previous throw is waiting for release');
+
+  c.teleportBoardObject(event);
+
+  assert.equal(shield.visible, true);
+  assert.equal(c.objectMovementAnimations.has(objectId), false);
+  assert.equal(c.completedObjectMovementAnimationIds.has(throwId), true);
+  assert.equal(c.completedObjectMovementAnimationIds.has(event.id), true);
+  assert.equal(c.lastObjectVisualCells.get(objectId), 'D4');
+  const bounds = new THREE.Box3().setFromObject(shield);
+  const center = bounds.getCenter(new THREE.Vector3());
+  assert.ok(Math.abs(bounds.min.y - destination.y - 0.025) < 0.00001);
+  assert.ok(Math.abs(center.x - destination.x) < 0.00001);
+  assert.ok(Math.abs(center.z - destination.z) < 0.00001);
+  const teleportedPosition = shield.position.clone();
+  c.settleOrkkShieldAtRest(shield);
+  assert.ok(shield.position.distanceTo(teleportedPosition) < 0.00001, 'A late model update keeps the new resting cell');
+});
 
 const target = new THREE.Vector3(3, 0, 0);
 for (const step of [1000 / 30, 1000 / 60, 1000 / 120, 1000 / 144]) {

@@ -62,7 +62,7 @@ const profiles: Record<SlidingCharacter, Profile> = {
   spectre:       { stance:  1.06, lean: 0.11, reach: -0.14, asymmetry: 0.25, kneeBend: 0.33, wobble: 0.05 },
   wreckna:       { stance: -0.69, lean: 0.15, reach:  0.03, asymmetry: 0.31, kneeBend: 0.00, wobble: 0.10 },
   merylin:       { stance: -1.11, lean: 0.27, reach: -0.03, asymmetry: 0.16, kneeBend: 0.54, wobble: 0.11 },
-  fyrebanks:     { stance:  0.80, lean: 0.23, reach: -0.02, asymmetry: 0.26, kneeBend: 0.37, wobble: 0.21 },
+  fyrebanks:     { stance:  0.63, lean: 0.11, reach: -0.16, asymmetry: 0.11, kneeBend: 0.24, wobble: 0.035 },
   kazka:         { stance:  0.71, lean: 0.14, reach:  0.07, asymmetry: 0.24, kneeBend: 0.00, wobble: 0.10 },
   dummy:         { stance:  0.83, lean: 0.20, reach: -0.05, asymmetry: 0.21, kneeBend: 0.00, wobble: 0.16 },
 };

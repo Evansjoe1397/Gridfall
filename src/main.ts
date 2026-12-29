@@ -5642,6 +5642,9 @@ const cellMeshes: THREE.Mesh[] = [];
 // Keep the owner color visible inside a Yellow Square's border. Reuse both
 // resources across board rebuilds as Kamelot paint changes or expires.
 const MOVEMENT_HIGHLIGHT_COLOR = 0x19d3a2;
+// Inset the movement outline so it can sit inside the painted draw-square border.
+const movementBorderGeometry = new THREE.RingGeometry(0.9, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
+const movementBorderMaterial = new THREE.MeshBasicMaterial({ color: MOVEMENT_HIGHLIGHT_COLOR, toneMapped: false });
 const paintedDrawBorder = new THREE.RingGeometry(1.03, 1.13, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
 const paintedDrawMaterial = new THREE.MeshBasicMaterial({ color: 0xffd34d, toneMapped: false });
 // Reuse the routes computed for green highlights instead of pathfinding on every frame.
@@ -6420,7 +6423,8 @@ renderer.setAnimationLoop((time) => {
     if (holdIdle || group.userData.holdIdle) syncCharacterIdleHold(group, holdIdle);
     group.userData.holdIdle = holdIdle;
     const moving = Boolean(movement);
-    const locomoting = moving && !movement?.teleport && !isCharacterSliding(movement, time);
+    const sliding = isCharacterSliding(movement, time);
+    const locomoting = moving && !movement?.teleport && !sliding;
     if (group.userData.character === 'fyrebanks') {
       const pose = fyrebanksCastCues.get(id)?.[0]?.startedAt !== undefined ? 'attack' : gameState.pendingAttack?.defenderId === id ? 'defend' : 'idle';
       const inCombat = gameState.pendingAttack?.attackerId === id || gameState.pendingAttack?.defenderId === id
@@ -6434,7 +6438,7 @@ renderer.setAnimationLoop((time) => {
         motion = { squares, travelledDistance, fastRun: movement.fastRun };
       }
       if (!updateFyrebanksDash(id, group, time, deltaSeconds)) {
-        updateFyrebanksAnimation(group, time, pose, deltaSeconds, false, motion, holdIdle, moving, inCombat);
+        updateFyrebanksAnimation(group, time, pose, deltaSeconds, false, motion, holdIdle, moving, inCombat, sliding);
       }
       if (movement?.completed) movementAnimations.delete(id);
     }
@@ -8124,6 +8128,25 @@ function finishMissingObjectEvent(id: string, objectId: string, time: number) {
   debugRecorder.event('animation.object-interrupted', { id, objectId, reason: 'snapshot-without-object' });
 }
 
+function teleportBoardObject(event: GameState['objectPushAnimations'][number]) {
+  processedObjectPushAnimations.add(event.id);
+  spawnTeleportSquareVisual(event.from);
+  spawnTeleportSquareVisual(event.to);
+  const group = objectGroups.get(event.objectId);
+  if (group) {
+    const target = worldPosition(event.to);
+    if (group.userData.objectKind === 'orkk-shield') {
+      // The shield's root is a hand socket. Restore the board pose immediately,
+      // including when the teleport supersedes a throw waiting for release.
+      settleOrkkShieldAtRest(group, undefined, target);
+      group.visible = true;
+    } else group.position.copy(target);
+  }
+  interruptObjectMotion(event.objectId, performance.now(), 'teleport');
+  completedObjectMovementAnimationIds.add(event.id);
+  lastObjectVisualCells.set(event.objectId, cellLabel(event.to));
+}
+
 function updateObjectMovement(time: number) {
   objectMovementAnimations.forEach((animation, objectId) => {
     const group = objectGroups.get(objectId);
@@ -8630,12 +8653,9 @@ function createCell(cell: Cell) {
   mesh.receiveShadow = true;
   mesh.castShadow = polishTile;
   mesh.userData.cell = cell;
-  // Keep each painted surface's hue when adding the movement glow.
-  mesh.userData.paintedMovementColor = baseColor !== null ? color
-    : drawSquare ? 0xffd34d
-    : waterSquare ? 0x3cb7e2
-    : buttonSquare ? 0xe88255
-    : undefined;
+  const outlineMovement = material.colorWrite && (baseColor !== null || drawSquare || Boolean(unclaimedPlacementBase));
+  mesh.userData.outlineMovement = outlineMovement;
+  mesh.userData.paintedMovementColor = waterSquare ? 0x3cb7e2 : buttonSquare ? 0xe88255 : undefined;
   if (drawSquare && kamelotPainted) {
     const border = new THREE.Mesh(paintedDrawBorder, paintedDrawMaterial);
     border.position.y = tileHeight / 2 + 0.006;
@@ -8681,6 +8701,15 @@ function createCell(cell: Cell) {
     }
     ramp.userData.cell = cell;
     mesh.add(ramp);
+  }
+  // On slopes the downhill arrow already follows the surface and carries the movement color.
+  if (outlineMovement && !mesh.getObjectByName('SlideDirectionArrow')) {
+    const border = new THREE.Mesh(movementBorderGeometry, movementBorderMaterial);
+    border.position.y = tileHeight / 2 + 0.006;
+    border.visible = false;
+    border.raycast = () => {};
+    mesh.userData.movementBorder = border;
+    mesh.add(border);
   }
 }
 
@@ -13565,14 +13594,7 @@ function syncBoard() {
       return;
     }
     if (event.teleport) {
-      processedObjectPushAnimations.add(event.id);
-      spawnTeleportSquareVisual(event.from);
-      spawnTeleportSquareVisual(event.to);
-      const group = objectGroups.get(event.objectId);
-      if (group) group.position.copy(worldPosition(event.to));
-      interruptObjectMotion(event.objectId, performance.now(), 'teleport');
-      completedObjectMovementAnimationIds.add(event.id);
-      lastObjectVisualCells.set(event.objectId, cellLabel(event.to));
+      teleportBoardObject(event);
       return;
     }
     let group = objectGroups.get(event.objectId);
@@ -14244,11 +14266,15 @@ function updateFyrebanksPreview() {
 }
 
 function setCellHighlight(mesh: THREE.Mesh, color: number, intensity: number) {
-  const paintedColor = color === MOVEMENT_HIGHLIGHT_COLOR ? mesh.userData.paintedMovementColor as number | undefined : undefined;
-  const surfaceColor = paintedColor ?? color;
+  const movement = color === MOVEMENT_HIGHLIGHT_COLOR;
+  const outlineMovement = movement && mesh.userData.outlineMovement === true;
+  const paintedColor = movement ? mesh.userData.paintedMovementColor as number | undefined : undefined;
+  const surfaceColor = outlineMovement ? 0 : paintedColor ?? color;
+  const movementBorder = mesh.userData.movementBorder as THREE.Mesh | undefined;
+  if (movementBorder) movementBorder.visible = outlineMovement;
   const material = mesh.material as THREE.MeshStandardMaterial;
   material.emissive.setHex(surfaceColor);
-  material.emissiveIntensity = paintedColor === undefined ? intensity : 0.58;
+  material.emissiveIntensity = outlineMovement ? 0 : paintedColor === undefined ? intensity : 0.58;
 
   const slideRamp = mesh.getObjectByName('SlideDirectionArrow')?.parent;
   slideRamp?.traverse((child) => {
@@ -14259,13 +14285,13 @@ function setCellHighlight(mesh: THREE.Mesh, color: number, intensity: number) {
       arrowMaterial.opacity = color ? 1 : 0.9;
     } else if (child.material instanceof THREE.MeshStandardMaterial) {
       child.material.emissive.setHex(surfaceColor);
-      child.material.emissiveIntensity = color ? Math.max(0.42, material.emissiveIntensity) : 0;
+      child.material.emissiveIntensity = surfaceColor ? Math.max(0.42, material.emissiveIntensity) : 0;
     }
   });
 
   const tombHighlight = mesh.userData.tombHighlight as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   if (tombHighlight) {
-    tombHighlight.visible = color !== 0;
+    tombHighlight.visible = surfaceColor !== 0;
     tombHighlight.material.color.setHex(surfaceColor);
     tombHighlight.material.opacity = paintedColor === undefined ? 0.46 : 0.3;
   }

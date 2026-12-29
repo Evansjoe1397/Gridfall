@@ -12,6 +12,9 @@ function setup(source: Cell, target: Cell, enemy: Cell) {
   state.armDaWiz = { casterId: 'P1', level: 2, range: 16, canCreate: true, canRecall: true, undo: null };
   return state;
 }
+function step(state: GameState, command: GameCommand): GameState {
+  const result = applyCommand(state, command); assert.ok(result.ok, result.ok ? '' : result.error); return result.state;
+}
 function assertNoSqueeze(state: GameState, path: Cell[]) {
   let previous = state.objects.find(o => o.id === 'shield')!.position;
   const solid = (cell: Cell) => state.objects.some(o => o.id !== 'shield' && !(o.kind === 'spectre-replica' && o.ownerId !== 'P1') && same(o.position, cell));
@@ -59,6 +62,28 @@ state.players.P2.position = { x: 3, y: 6 };
 path = armDaWizPath(state, state.objects[0], state.players.P1.position, 16);
 assert.equal(path.length, 4); assert.ok(!path.some(cell => same(cell, state.players.P2.position)), 'Do not extend a route merely to hit an enemy');
 
+// The shield can cross C2 on a three-step route, but the direct pull from C2 to B1 hits the crate.
+for (const level of [1, 2, 3]) {
+  state = setup({ x: 4, y: 1 }, { x: 1, y: 0 }, { x: 3, y: 1 });
+  state.armDaWiz!.level = level;
+  state.armDaWiz!.range = 3;
+  state.objects.push(box('crate', { x: 2, y: 0 }));
+  const preview = armDaWizPreview(state, 'shield');
+  assert.equal(preview?.path.length, 3);
+  assert.equal(preview.hits[0]?.pulls, true, 'The returning shield crosses C2');
+  const command = { type: 'arm-da-wiz-target', playerId: 'P1', objectId: 'shield' } as const;
+  const result = step(state, command);
+  assert.deepEqual(result.players.P2.position, { x: 2, y: 1 }, 'Pull to B2 when B1 is blocked');
+  assert.deepEqual(result.objectPushAnimations.find(event => event.equipPlayerId === 'P1')?.path, preview.path);
+
+  // The shield can fly through the replica on B2, which is already adjacent to Da Orkk.
+  state.objects.push(
+    { id: 'replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', hp: 999, maxHp: 999, position: { x: 2, y: 1 } },
+    box('crate-b3', { x: 2, y: 2 }),
+  );
+  assert.deepEqual(step(state, command).players.P2.position, { x: 3, y: 1 }, 'Stay put when every closer square is blocked');
+}
+
 // Even when both flanking Objects can be broken on entry, the Shield cannot
 // pass between them without entering either Square.
 state = setup({ x: 1, y: 0 }, { x: 2, y: 1 }, { x: 8, y: 7 });
@@ -77,9 +102,6 @@ path = armDaWizPath(state, state.objects[0], state.players.P1.position, 16);
 assert.equal(path.length, 4); assert.equal(shieldRecallEnemyCount(state, 'P1', path), 2);
 
 // Automatic combat recalls must obey the same route as the manual Perk.
-function step(state: GameState, command: GameCommand): GameState {
-  const result = applyCommand(state, command); assert.ok(result.ok, result.ok ? '' : result.error); return result.state;
-}
 for (const cardId of ['shield-bash', 'mana-baryer', 'arcane-shield'] as const) {
   state = setup({ x: 3, y: 3 }, { x: 5, y: 5 }, { x: 4, y: 4 });
   state.objects.push(box('crate', { x: 4, y: 3 }), box('column', { x: 3, y: 4 }, 'wall-pillar'));
@@ -99,4 +121,4 @@ for (const cardId of ['shield-bash', 'mana-baryer', 'arcane-shield'] as const) {
   const flight = state.objectPushAnimations.find(event => event.objectId === 'shield' && event.equipPlayerId === 'P1');
   assert.deepEqual(flight?.path, expected, `${cardId} shares the shortest valid enemy-crossing route`);
 }
-console.log('Shield recall routing passed: all corner orientations, shortest obstacle detours, enemy-first ties, range/no-route handling, breakable Tomb gaps, both recall modes, multiple enemies and preview/actual parity at every Arm da Wiz level.');
+console.log('Shield recall routing passed: corner rules, shortest detours, enemy-first ties, alternate pull squares, range limits, Tomb gaps, combat recalls, multiple enemies and preview parity.');

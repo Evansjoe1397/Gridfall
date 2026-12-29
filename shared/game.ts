@@ -10201,19 +10201,26 @@ function pullEnemiesAlongShieldRecall(state: GameState, shield: BoardObject, ork
     const pushTarget = pushEntityForBody(enemy);
     const current = getPushEntity(state, pushTarget.kind, pushTarget.id);
     if (!current) continue;
-    const destination = {
-      x: current.position.x + Math.sign(orkk.position.x - current.position.x),
-      y: current.position.y + Math.sign(orkk.position.y - current.position.y),
-    };
-    const blocked = (destination.x === orkk.position.x && destination.y === orkk.position.y)
-      || (current.kind === 'player' && isForbiddenHighGroundStep(state, current.position, destination))
-      || Object.values(state.players).some((entry) => !(current.kind === 'player' && entry.id === current.id) && entry.position.x === destination.x && entry.position.y === destination.y)
-      || state.objects.some((entry) => entry.id !== shield.id && !(current.kind === 'object' && entry.id === current.id) && entry.position.x === destination.x && entry.position.y === destination.y);
-    if (blocked) {
+    const from = { ...current.position };
+    const currentDistance = distance(from, orkk.position);
+    const closerSquares: Cell[] = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const next = { x: from.x + dx, y: from.y + dy };
+      const nextDistance = distance(next, orkk.position);
+      if (nextDistance > 0 && nextDistance < currentDistance
+        && next.x >= 1 && next.x <= boardWidth(state) && next.y >= 0 && next.y < boardHeight(state)) closerSquares.push(next);
+    }
+    // Prefer the direct step toward Da Orkk, then try other closer Squares if blocked.
+    const remainingOffset = (cell: Cell) => Math.abs(cell.x - orkk.position.x) + Math.abs(cell.y - orkk.position.y);
+    const destination = closerSquares.sort((a, b) => remainingOffset(a) - remainingOffset(b)).find((next) => !(
+      (current.kind === 'player' && isForbiddenHighGroundStep(state, from, next))
+      || Object.values(state.players).some((entry) => !(current.kind === 'player' && entry.id === current.id) && entry.position.x === next.x && entry.position.y === next.y)
+      || state.objects.some((entry) => entry.id !== shield.id && !(current.kind === 'object' && entry.id === current.id) && entry.position.x === next.x && entry.position.y === next.y)
+    ));
+    if (!destination) {
       state.log.unshift(`${sourceName} could not pull ${enemy.name} closer because the next Square toward ${orkk.name} was blocked.`);
       continue;
     }
-    const from = { ...current.position };
     if (current.kind === 'player') {
       const moved = state.players[current.id as PlayerId];
       recordQuestMovement(state, moved.id, 1, false, destination);

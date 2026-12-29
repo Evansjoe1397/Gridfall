@@ -4,7 +4,7 @@ import { FyrebanksPlayingFire } from './fyrebanksPlayingFire.ts';
 
 const playingClip = 'Fyrebanks Playing';
 const idleDelay = 6;
-// The opening Idle frame, held so the head does not look around during combat.
+// The opening Idle frame provides a steady base for combat and the procedural Slide pose.
 const stillClip = 'Fyrebanks Idle Still';
 
 export const FYREBANKS_SCALE = 1.65;
@@ -228,7 +228,7 @@ export class FyrebanksAnimation {
     }
   }
 
-  update(delta: number, defeated: boolean, motion?: FyrebanksMotion, holdIdle = false, busy = false, inCombat = false) {
+  update(delta: number, defeated: boolean, motion?: FyrebanksMotion, holdIdle = false, busy = false, inCombat = false, sliding = false) {
     // Authoritative HP may reach zero before the pending cast releases.
     // Preserve its exact hand pose until the cue has consumed that frame.
     if (this.cast && (!this.current || !canAdvanceClip(this.current))) this.cast = undefined;
@@ -243,7 +243,7 @@ export class FyrebanksAnimation {
     }
     if (!this.cast) {
       let name = motion ? fyrebanksGait(motion.squares, motion.fastRun) : 'Idle';
-      if (name === 'Idle' && inCombat) name = stillClip;
+      if (sliding || (name === 'Idle' && inCombat)) name = stillClip;
       if (name === 'Idle' && !holdIdle && !busy) {
         if (this.playingFire && this.current?.isRunning()) name = playingClip;
         else if (this.current?.getClip().name === 'Idle') {
@@ -252,7 +252,8 @@ export class FyrebanksAnimation {
         }
       } else this.idleSeconds = 0;
       if (this.current?.getClip().name !== name) {
-        this.play(name, name === playingClip, name === 'Look_around_walk' || holdIdle ? 0 : .12);
+        const startWalk = name === 'Look_around_walk' && this.current?.getClip().name !== stillClip;
+        this.play(name, name === playingClip, startWalk || holdIdle ? 0 : .12);
         if (name === stillClip) this.current!.paused = true;
         if (holdIdle && name === 'Idle') this.mixer.update(0);
       }
