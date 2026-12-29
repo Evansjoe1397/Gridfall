@@ -45,6 +45,25 @@ enemy.actions.Idle.paused = true;
 hold.sync(enemy, true); hold.sync(enemy, false);
 assert.equal(enemy.actions.Idle.paused, true, 'Preserve a naturally paused idle clip');
 
+// Spectre pauses naturally at the end of Alert. If a one-shot starts and
+// restarts Idle under the hold, it is now a fresh animation, not the old pause.
+hold.sync(enemy, true);
+enemy.actions.Idle.reset().play();
+hold.sync(enemy, true); hold.sync(enemy, false);
+enemy.mixer.update(.25);
+assert.equal(enemy.actions.Idle.time, .25, 'A fresh idle does not inherit an earlier paused state');
+
+let samples = 0;
+const update = enemy.mixer.update.bind(enemy.mixer);
+enemy.mixer.update = delta => { samples++; return update(delta); };
+for (let i = 0; i < 120; ++i) {
+  hold.sync(enemy, true);
+  enemy.mixer.update(1 / 60);
+  hold.sync(enemy, true);
+}
+assert.equal(samples, 121, 'One hold transition, then only the regular frame samples');
+hold.sync(enemy, false);
+
 assert.equal(effectIdleHoldActive('double-jump', false, false, false), true, 'Hold while choosing the second jump');
 assert.equal(effectIdleHoldActive('dance-through', false, false, false), true);
 assert.equal(effectIdleHoldActive('active', false, false, true), true, 'Hold through the final step after the rules phase changes');

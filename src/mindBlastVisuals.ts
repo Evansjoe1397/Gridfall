@@ -23,14 +23,18 @@ export function createMindBlast(): THREE.Mesh {
       }`,
   }));
   root.name = 'MindBlast';
+  const ripple = new THREE.TorusGeometry(0.55, 0.014, 5, 48, Math.PI * 1.85);
   for (let index = 0; index < 3; index++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.014, 5, 48, Math.PI * 1.85), new THREE.MeshBasicMaterial({ color: index ? 0xb16aff : 0xf0b4ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const ring = new THREE.Mesh(ripple, new THREE.MeshBasicMaterial({ color: index ? 0xb16aff : 0xf0b4ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     ring.name = 'PsychicRipple'; ring.userData.index = index;
     ring.rotation.set(index * 1.05, index * 0.72, index * 2.1);
     root.add(ring);
   }
+  const shardGeometry = new THREE.OctahedronGeometry(0.035, 0);
+  const shardMaterials = [0xf4d2ff, 0xab60ed].map(color =>
+    new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   for (let index = 0; index < 16; index++) {
-    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.035, 0), new THREE.MeshBasicMaterial({ color: index % 3 ? 0xab60ed : 0xf4d2ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const shard = new THREE.Mesh(shardGeometry, shardMaterials[index % 3 ? 1 : 0]);
     const y = 1 - 2 * (index + 0.5) / 16;
     const radius = Math.sqrt(1 - y * y), angle = index * 2.399963;
     const direction = new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);

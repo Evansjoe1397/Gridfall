@@ -3,6 +3,8 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { artworkForCharacters, assetsForScene } from './game-asset-catalog.ts';
 import { retryAssetLoad } from './retry-asset-load.ts';
+import { registerModelTemplate } from './model-resources.ts';
+import { prepareCrateFractures } from './crate-fracture.ts';
 
 const models = new Map<string, Promise<GLTF>>();
 const textures = new Map<string, Promise<THREE.Texture>>();
@@ -80,7 +82,11 @@ export function loadGameModel(url: string): Promise<GLTF> {
   let promise = models.get(key);
   if (!promise) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    promise = trackGameAssetPreparation(retryAssetLoad(assetUrl(key), value => loader.loadAsync(value))).catch(error => {
+    promise = trackGameAssetPreparation(retryAssetLoad(assetUrl(key), value => loader.loadAsync(value)).then(async asset => {
+      registerModelTemplate(asset.scene);
+      if (key === 'models/arena-crate-square.glb') await prepareCrateFractures(asset.scene);
+      return asset;
+    })).catch(error => {
       models.delete(key);
       throw error;
     });

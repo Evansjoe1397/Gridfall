@@ -101,7 +101,8 @@ const context: Record<string, any> = {
   returnToHotseatSetup: null, restartHotseat: null, botChallengeSession: null, mortalKombatSession: null,
   merylinBotTimer: undefined, merylinBotWorker: null, merylinBotRevision: 0,
   merylinBotBusy: false, merylinBotRequestedState: null, announcedTurnKey: 'last-round',
-  resetMatchEndPresentation() {}, cameraKeys: new Set<string>(), app: { querySelectorAll: () => [] },
+  resetMatchEndPresentation() {}, resetSeriesMatchVisuals() { route.push(['reset-match']); },
+  cameraKeys: new Set<string>(), app: { querySelectorAll: () => [] },
   onlineReplaySummary: undefined, cachedOnlineReplay: undefined,
   location: { protocol: 'http:', port: '2567', host: '127.0.0.1:2567' },
   Client: class { create() { return connection.promise; } },
@@ -200,6 +201,7 @@ assert.deepEqual(route.at(-1), ['closed', joined]);
 
 context.returnToHotseatSetup = () => context.showHotseatCharacterSelect('duel', 'pipe');
 context.returnFromMatchMenu();
+assert.ok(route.some(row => row[0] === 'reset-match'), 'Leaving a live game retires its queues before returning to setup.');
 assert.ok(context.game.classList.has('hidden'));
 assert.equal(context.hotseatBotSeats.length, 0);
 assert.ok(panel.querySelector('#backFromCharacterSelect'));

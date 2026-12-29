@@ -16,13 +16,21 @@ const context: any = {
   gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
   combatAnimationImpactPending: () => impact, actionMovementAndEffectsActive: () => movement,
   arcaneBarriersActive: () => false, wrecknaFigure: () => undefined, damageNumbers: [], statEffectBubbles: [],
-  dummyGroups: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
+  dummyGroups: new Map(), fyrebanksDashVisuals: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
   loganPowerWaits: new Map(), merylinImpactWaits: new Map(), orkkAttackImpactWaits: new Map(), obiWanAttackImpactWaits: new Map(), johnCastWaits: new Map(),
   loganAttackVisuals: [], repentFireAnimations: [], manaConsumeAnimations: [], stoicShellHealAnimations: [], counterspellVisuals: [],
   pendingDamageVisuals: new Map(), pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map(),
 };
 runInNewContext(ts.transpile(code, { target: ts.ScriptTarget.ES2022 }), context);
 assert.equal(context.botPresentationBusy(0), false);
+context.dummyGroups.set('P1', { userData: { playerId: 'P1', character: 'fyrebanks' } });
+const landing = { finished: false };
+context.fyrebanksDashVisuals.set('P1', { landing });
+assert.equal(context.finishingBlowVisualsActive(0), true, 'Wait for a lethal landing before the fall');
+landing.finished = true;
+assert.equal(context.finishingBlowVisualsActive(0), false);
+context.dummyGroups.clear();
+context.fyrebanksDashVisuals.clear();
 movement = true; assert.equal(context.botPresentationBusy(0), true); movement = false;
 context.dummyGroups.set('P2', { userData: { orkkAnimation: { oneShotUntil: 1000 } } });
 assert.equal(context.botPresentationBusy(0), true); context.dummyGroups.clear();

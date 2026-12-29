@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { canAdvanceClip } from './animation-playback.ts';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -165,6 +166,8 @@ class WrecknaFigure {
   }
 
   get inCombat() { return Boolean(this.mixer) && (this.current === 'Cast' || this.current === 'Ward'); }
+  get animationMixer() { return this.mixer; }
+  get activeAction() { return this.actions.get(this.current); }
 
   update(delta: number, time: number, moving = false, holdIdle = false, defeated = false) {
     if (!this.mixer) return;
@@ -174,7 +177,7 @@ class WrecknaFigure {
     }
     if (this.deathEnd === undefined) {
       const action = this.actions.get(this.current)!;
-      if (!this.inCombat || action.time >= action.getClip().duration) {
+      if (!this.inCombat || action.time >= action.getClip().duration || !canAdvanceClip(action)) {
         const next = moving ? 'Glide' : 'Hover';
         if (next !== this.current) this.play(next);
       }

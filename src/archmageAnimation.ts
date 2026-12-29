@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { canAdvanceClip } from './animation-playback.ts';
 import { ArchmageConjure } from './archmageConjure.ts';
 
 export const ARCHMAGE_SCALE = 2.75 / 1.7;
@@ -107,6 +108,7 @@ export class ArchmageAnimation {
     this.wall = false;
     if (this.current === 'Power') this.actions.Power.reset();
     this.play('Power');
+    this.actions.Power.setEffectiveTimeScale(1);
     this.power = power;
   }
   resolvePower(now: number) {
@@ -167,7 +169,7 @@ export class ArchmageAnimation {
     if (this.power) {
       this.advance(delta);
       if (this.power.phase === 'lowering') {
-        if (this.actions.PowerLower.time >= ARCHMAGE_LOWER_SECONDS - 1e-6) this.cancelPower();
+        if (this.actions.PowerLower.time >= ARCHMAGE_LOWER_SECONDS - 1e-6 || !canAdvanceClip(this.actions.PowerLower)) this.cancelPower();
       } else if (this.powerRaised) {
         this.actions.Power.paused = true;
         if (this.power.phase === 'playing') this.power.phase = 'holding';
@@ -176,6 +178,10 @@ export class ArchmageAnimation {
           this.play('PowerLower');
           this.actions.PowerLower.setEffectiveTimeScale(ARCHMAGE_LOWER_SECONDS / (this.power.lowerSeconds ?? ARCHMAGE_LOWER_SECONDS));
         }
+      } else if (this.power.phase === 'resolving' && effectFinished && !canAdvanceClip(this.actions.Power)) {
+        // The authoritative target has settled, but a cancelled raise cannot
+        // reach the point at which we normally start lowering the hand.
+        this.cancelPower();
       }
       return;
     }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export type IdleAnimationState = { mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string };
-const idleNames = new Set(['Idle', 'Idle_Wielding', 'IdleWithShield', 'IdleNoShield']);
+const idleNames = ['Idle', 'Idle_Wielding', 'IdleWithShield', 'IdleNoShield'];
 const ambientIdle: Record<string, string> = { Conjure: 'Idle', Alert: 'Idle', Alert_Wielding: 'Idle_Wielding', Boom_Dance: 'Idle', You_Groove: 'Idle' };
 
 export function effectIdleHoldActive(phase: string, postCombatSequence: boolean, effectsPending: boolean, specialMovementPending: boolean) {
@@ -14,7 +14,10 @@ export class IdleAnimationHold {
 
   sync(state: IdleAnimationState, hold: boolean) {
     if (!hold) {
-      for (const action of Object.values(state.actions)) {
+      if (!this.paused.size) return;
+      for (const name of idleNames) {
+        const action = state.actions[name];
+        if (!action) continue;
         const previous = this.paused.get(action);
         if (previous !== undefined) { action.paused = previous; this.paused.delete(action); }
       }
@@ -26,12 +29,17 @@ export class IdleAnimationHold {
       state.current = idle;
       state.actions[idle].reset().setEffectiveWeight(1).play();
     }
-    for (const [name, action] of Object.entries(state.actions)) {
-      if (!idleNames.has(name)) continue;
-      if (!this.paused.has(action)) this.paused.set(action, action.paused);
+    let changed = false;
+    for (const name of idleNames) {
+      const action = state.actions[name];
+      if (!action) continue;
+      // A new .reset().play() during a hold supersedes a natural idle pause.
+      if (!this.paused.has(action) || !action.paused) this.paused.set(action, action.paused);
+      if (action.time === 0 && action.paused) continue;
+      if (action.isScheduled() && action.enabled) changed = true;
       action.time = 0;
       action.paused = true;
     }
-    state.mixer.update(0);
+    if (changed) state.mixer.update(0);
   }
 }

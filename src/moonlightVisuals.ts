@@ -50,14 +50,15 @@ export function createMoonlightWave(): THREE.Mesh {
   for (let layer = 1; layer <= 2; layer++) {
     const echoMaterial = material.clone();
     echoMaterial.uniforms.layer.value = layer;
-    const echo = new THREE.Mesh(geometry.clone(), echoMaterial);
+    const echo = new THREE.Mesh(geometry, echoMaterial);
     echo.name = 'MoonlightEcho';
     echo.position.set(0, layer * 0.12, -layer * 0.24);
     echo.scale.setScalar(1 - layer * 0.09);
     root.add(echo);
   }
+  const motes = [0, 1, 2].map(size => new THREE.SphereGeometry(0.022 + size * 0.009, 6, 4));
   for (let index = 0; index < 18; index++) {
-    const mote = new THREE.Mesh(new THREE.SphereGeometry(0.022 + (index % 3) * 0.009, 6, 4), new THREE.MeshBasicMaterial({ color: index % 3 ? 0x69f5c2 : 0xe1fff3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const mote = new THREE.Mesh(motes[index % 3], new THREE.MeshBasicMaterial({ color: index % 3 ? 0x69f5c2 : 0xe1fff3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     mote.name = 'MoonlightMote'; mote.userData.seed = index;
     root.add(mote);
   }
@@ -83,15 +84,5 @@ export function updateMoonlightWave(root: THREE.Mesh, progress: number, time: nu
       child.scale.setScalar(0.5 + Math.sin(cycle * Math.PI));
       (child.material as THREE.MeshBasicMaterial).opacity = strength * Math.sin(cycle * Math.PI) * 0.65;
     }
-  });
-}
-
-export function disposeMoonlightWave(root: THREE.Mesh): void {
-  root.removeFromParent();
-  root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
-    child.geometry.dispose();
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
-    materials.forEach((material) => material.dispose());
   });
 }

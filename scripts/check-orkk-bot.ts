@@ -66,7 +66,11 @@ trench.objects.push({ id: 'thrown-box', kind: 'wooden-box', name: 'Wooden Box', 
 Object.assign(trench.players.P1, { position: { x: 4, y: 2 }, hp: 6, hand: [], deck: [],
   spellEcho: [{ instanceId: 'force-throw', cardId: 'force-throw' }, null, null] });
 Object.assign(trench.players.P2, { position: { x: 8, y: 3 }, hp: 1, hand: [{ instanceId: 'double', cardId: 'double' }],
-  freeMoveUsed: true, movementRemaining: 4 });
+  freeMoveUsed: true, movementRemaining: 5 });
+// The Trench ascent now needs an orthogonal step. Keep the lethal D8
+// alternative legal so the planner is still tested against the throw.
+assert.equal(applyCommand({ ...trench, players: { ...trench.players, P2: { ...trench.players.P2, movementRemaining: 4 } } },
+  { type: 'move', playerId: 'P2', to: { x: 4, y: 7 } }).ok, false);
 const intoThrow = step(trench, { type: 'move', playerId: 'P2', to: { x: 4, y: 7 } });
 const throwBox = (target: GameState) => {
   const armed = step(target, { type: 'use-echo-perk', playerId: 'P1', position: 1 });

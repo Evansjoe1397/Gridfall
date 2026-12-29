@@ -47,6 +47,28 @@ for (const value of [
   { log: ['new', 'old'], a: [1, 2], nested: { 'x/y': 2, 'a~b': true } },
   { log: ['old'], a: [], nested: { 'x/y': 3 } },
 ]) { changes.state(value); assert.deepEqual(reconstruct(changes), value); }
+// Repeated rows may be cloned or mutated in place between updates. A stable
+// object identity, key count or matching prefix alone must never hide a change.
+const history = new DebugRecorder();
+const damageLog: Record<string, unknown>[] = [{ targetId: 'P1', amount: 3 }, { targetId: 'P2', amount: 2 }];
+function checkHistory() {
+  const value = { damageLog, deck: structuredClone(damageLog) };
+  history.state(value);
+  assert.deepEqual(reconstruct(history), JSON.parse(JSON.stringify(projectDebugState(value))));
+}
+checkHistory();
+checkHistory();
+assert.equal(history.snapshot().events, 1);
+damageLog[0].amount = 1;
+damageLog[1] = { targetId: 'P2', healing: 2 };
+checkHistory();
+damageLog[0].detail = { amount: 4 };
+damageLog[1].secret = 'do-not-export';
+checkHistory();
+(damageLog[0].detail as any).amount = 5;
+damageLog.reverse();
+checkHistory();
+assert.ok(!history.exportLines().includes('do-not-export'));
 const dangerous: DebugChange[] = [{ p: '/__proto__/polluted', v: true }];
 assert.throws(() => applyDebugChanges({}, dangerous), /Unsafe/);
 assert.equal(({} as { polluted?: boolean }).polluted, undefined);

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { dentedShell } from './crate-damage.ts';
+import { fitArenaProp, shareModelGeometry } from './model-resources.ts';
+
+export const CRATE_SIZE = new THREE.Vector3(1.38, 1.38, 1.38);
 
 // Weld by position only for edge matching. The render vertices keep their UV
 // seams and their original normals on the painted faces.
@@ -137,24 +141,73 @@ function cratePanels(geometry: THREE.BufferGeometry, core: THREE.Vector3) {
   });
 }
 
+type Fragment = { geometry: THREE.BufferGeometry; pivot: THREE.Vector3 };
+const shells = new WeakMap<THREE.BufferGeometry, { transform: THREE.Matrix4; fragments: Fragment[] }>();
+
+// Compose from local transforms. Inverting the world matrix and multiplying
+// back introduces tiny per-square differences even for identical GLB clones.
+function localTransform(root: THREE.Group, source: THREE.Mesh) {
+  const transform = new THREE.Matrix4();
+  for (let part: THREE.Object3D | null = source; part && part !== root; part = part.parent) {
+    transform.premultiply(part.matrix);
+  }
+  return transform;
+}
+
+function split(source: THREE.BufferGeometry, transform: THREE.Matrix4, solid: boolean) {
+  const cached = solid ? undefined : shells.get(source);
+  if (cached?.transform.equals(transform)) return cached.fragments;
+  const geometry = source.index ? source.toNonIndexed() : source.clone();
+  geometry.applyMatrix4(transform);
+  geometry.computeBoundingBox();
+  const panels = solid ? [geometry] : cratePanels(geometry, geometry.boundingBox!.getCenter(new THREE.Vector3()));
+  const fragments = panels.map(shard => {
+    shard.computeBoundingBox();
+    const pivot = shard.boundingBox!.getCenter(new THREE.Vector3());
+    shard.translate(-pivot.x, -pivot.y, -pivot.z);
+    return { geometry: shard, pivot };
+  });
+  if (!solid) {
+    geometry.dispose();
+    // Keep just the standard transform of each imported shell. An unusual
+    // scale or pose must have its own shards, disposed with that instance.
+    if (!cached) {
+      for (const fragment of fragments) shareModelGeometry(fragment.geometry);
+      shells.set(source, { transform, fragments });
+    }
+  }
+  return fragments;
+}
+
+/** Pay for the two expensive clipping operations during arena preparation. */
+export async function prepareCrateFractures(template: THREE.Group) {
+  if (!template.children.length) return;
+  const model = template.clone(true);
+  const root = new THREE.Group();
+  root.add(model);
+  fitArenaProp(model, CRATE_SIZE);
+  root.updateWorldMatrix(true, true);
+  const shapes: { geometry: THREE.BufferGeometry; transform: THREE.Matrix4 }[] = [];
+  model.traverseVisible(part => {
+    if (part instanceof THREE.Mesh && !Array.isArray(part.material)) {
+      shapes.push({ geometry: part.geometry, transform: localTransform(root, part) });
+    }
+  });
+  for (const { geometry, transform } of shapes) {
+    split(geometry, transform, false);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    split(dentedShell(geometry), transform, false);
+  }
+}
+
 export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
   root.updateWorldMatrix(true, true);
-  const inverseRoot = root.matrixWorld.clone().invert();
   const fragments: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = [];
   model.traverseVisible(source => {
     if (!(source instanceof THREE.Mesh) || Array.isArray(source.material)) return;
-    const geometry: THREE.BufferGeometry = source.geometry.index
-      ? source.geometry.toNonIndexed() : source.geometry.clone();
-    geometry.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, source.matrixWorld));
-    geometry.computeBoundingBox();
-    const core = geometry.boundingBox!.getCenter(new THREE.Vector3());
     // The broken planks and fallback are already separate solid pieces.
     const solid = model.name === 'WoodenBoxProceduralFallback' || model.name === 'DamagedCrateBoards';
-    const panels = solid ? [geometry] : cratePanels(geometry, core);
-    for (const shard of panels) {
-      shard.computeBoundingBox();
-      const pivot = shard.boundingBox!.getCenter(new THREE.Vector3());
-      shard.translate(-pivot.x, -pivot.y, -pivot.z);
+    for (const { geometry: shard, pivot } of split(source.geometry, localTransform(root, source), solid)) {
       const material: THREE.Material = source.material.clone();
       if (!shard.hasAttribute('color')) material.vertexColors = false;
       material.side = THREE.FrontSide;
@@ -165,7 +218,6 @@ export function fractureCrate(root: THREE.Group, model: THREE.Object3D) {
       mesh.receiveShadow = source.receiveShadow;
       fragments.push(mesh);
     }
-    if (!panels.includes(geometry)) geometry.dispose();
   });
   return fragments;
 }

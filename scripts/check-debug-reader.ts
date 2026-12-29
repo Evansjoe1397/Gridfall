@@ -101,7 +101,19 @@ try {
   const invalid = run(missingCheckpoint, ['--state-at', '1']);
   assert.notEqual(invalid.status, 0);
   assert.match(invalid.stderr, /no initial checkpoint/i);
-  console.log(JSON.stringify({ result: 'PASS', cliRuns: assertions, checks: ['compact default', 'source ranges', 'kind/limit filtering', 'undo reconstruction', 'early stream termination', 'invalid input'] }));
+  const samples = new DebugRecorder({ source: 'client' });
+  samples.record('performance.sample', { value: { mode: 'match', clips: [{ time: 0 }] } });
+  const issue = samples.record('diagnostic.sample', { value: { mode: 'issue', clips: [] } });
+  const updated = samples.record('performance.sample.delta', { changes: [{ p: '/clips/0/time', v: .75 }] });
+  samples.record('performance.sample', { value: { mode: 'next' } });
+  const traces = fixture('traces.jsonl', samples.exportLines());
+  assert.deepEqual(success(traces, ['--sample-at', String(issue)])[0].sample, { mode: 'issue', clips: [] });
+  const reconstructedSample = success(traces, ['--sample-at', String(updated)])[0];
+  assert.deepEqual(reconstructedSample.sample, { mode: 'match', clips: [{ time: .75 }] });
+  assert.equal(reconstructedSample.lastSampleEvent, updated);
+  assert.notEqual(run(traces, ['--sample-at', '3', '--source', 'server']).status, 0);
+  assert.notEqual(run(traces, ['--sample-at', '3', '--state-at', '3']).status, 0);
+  console.log(JSON.stringify({ result: 'PASS', cliRuns: assertions, checks: ['compact default', 'source ranges', 'kind/limit filtering', 'undo reconstruction', 'sample reconstruction', 'early stream termination', 'invalid input'] }));
 } finally {
   const target = resolve(fixtureDirectory);
   assert.equal(dirname(target), resolve(tmpdir()));

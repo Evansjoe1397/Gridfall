@@ -47,12 +47,14 @@ export class FrameWorkProfiler {
   }
 
   record(hudMs: number, renderMs: number, programsBefore: number, programsAfter: number) {
-    const sample = { hudMs, renderMs, programCount: programsAfter, programGrowth: Math.max(0, programsAfter - programsBefore) };
-    if (this.samples.length < 600) this.samples.push(sample);
-    else { this.samples[this.next] = sample; this.next = (this.next + 1) % 600; }
+    // The returned slot is borrowed until the next wrap of this timing window.
+    const sample = this.samples[this.next] ??= { hudMs: 0, renderMs: 0, programCount: 0, programGrowth: 0 };
+    this.next = (this.next + 1) % 600;
+    sample.hudMs = hudMs; sample.renderMs = renderMs; sample.programCount = programsAfter;
+    sample.programGrowth = Math.max(0, programsAfter - programsBefore);
     this.peakHudMs = Math.max(this.peakHudMs, hudMs);
     this.peakRenderMs = Math.max(this.peakRenderMs, renderMs);
-    if (sample.programGrowth) { this.growthFrames++; this.lastGrowth = sample; }
+    if (sample.programGrowth) { this.growthFrames++; this.lastGrowth = { ...sample }; }
     return sample;
   }
 

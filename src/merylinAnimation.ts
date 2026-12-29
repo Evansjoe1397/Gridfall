@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { canAdvanceClip } from './animation-playback.ts';
 import { merylinHitSeconds, type MerylinWeapon } from './merylinWeapons.ts';
 
 export const MERYLIN_SCALE = 2.5 / 1.7;
@@ -121,7 +122,7 @@ export class MerylinAnimation {
     this.wasBusy = true;
   }
 
-  get isAttacking() { return (this.current === 'Attack_Swing' || this.current === 'Attack_DoubleSwing' || this.current === 'Attack') && this.actions[this.current].isRunning(); }
+  get isAttacking() { return (this.current === 'Attack_Swing' || this.current === 'Attack_DoubleSwing' || this.current === 'Attack') && canAdvanceClip(this.actions[this.current]); }
   get hasSwingImpact() { return this.swingImpactReached; }
   get hasMoonlightRelease() { return this.actions.Attack_Swing.time >= MERYLIN_MOONLIGHT_RELEASE_SECONDS; }
 

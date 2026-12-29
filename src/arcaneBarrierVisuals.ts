@@ -49,18 +49,27 @@ export function spawnArcaneBarrier(scene: THREE.Scene, defender: THREE.Vector3, 
   effects.push({ root, shield, wave, sparks, startedAt: performance.now(), travel: distance + (blocked ? 0 : destination.distanceTo(attacker)), blocked });
 }
 
+function disposeBarrier(effect: BarrierEffect) {
+  effect.root.removeFromParent();
+  effect.root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+    }
+  });
+}
+
+export function clearArcaneBarriers() {
+  for (const effect of effects) disposeBarrier(effect);
+  effects.length = 0;
+}
+
 export function updateArcaneBarriers(time: number): void {
   for (let index = effects.length - 1; index >= 0; index--) {
     const effect = effects[index];
     const t = Math.max(0, (time - effect.startedAt) / 1400);
     if (t >= 1) {
-      effect.root.removeFromParent();
-      effect.root.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
-          child.geometry.dispose();
-          (child.material as THREE.Material).dispose();
-        }
-      });
+      disposeBarrier(effect);
       effects.splice(index, 1);
       continue;
     }

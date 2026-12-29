@@ -3,20 +3,24 @@ import * as THREE from 'three';
 export class CombatVisualPool<T> {
   private readonly visuals: T[] = [];
 
-  constructor(private readonly create: () => T, private readonly root: (visual: T) => THREE.Object3D) {}
+  constructor(private readonly create: () => T, private readonly root: (visual: T) => THREE.Object3D,
+    private readonly capacity = Infinity) {}
 
   acquire(): T {
     return this.visuals.find(visual => !this.root(visual).parent) ?? this.add();
   }
 
   reserve(count: number) {
-    while (this.visuals.length < count) this.add();
+    while (this.visuals.length < Math.min(count, this.capacity)) this.add();
     return this.visuals.map(this.root).filter(root => !root.parent);
   }
 
+  /** Excess overlapping casts still run, but the caller must dispose them on release. */
+  retains(visual: T) { return this.visuals.includes(visual); }
+
   private add(): T {
     const visual = this.create();
-    this.visuals.push(visual);
+    if (this.visuals.length < this.capacity) this.visuals.push(visual);
     return visual;
   }
 }

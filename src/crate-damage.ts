@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { rewardCard } from './swamp-pickups.ts';
+import { shareModelGeometry } from './model-resources.ts';
 
 // Keep the ironwork and painted wood of the arena GLB. Cave in the inset
 // panels behind the broken planks, and buckle the rim at one corner.
 const dentedShells = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-function dentedShell(source: THREE.BufferGeometry) {
+export function dentedShell(source: THREE.BufferGeometry) {
   const cached = dentedShells.get(source);
   if (cached) return cached;
   const geometry = source.clone();
@@ -35,6 +36,7 @@ function dentedShell(source: THREE.BufferGeometry) {
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
+  shareModelGeometry(geometry);
   dentedShells.set(source, geometry);
   return geometry;
 }

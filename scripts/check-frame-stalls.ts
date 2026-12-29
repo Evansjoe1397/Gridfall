@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { WebGLPrograms } from 'three/src/renderers/webgl/WebGLPrograms.js';
 import { OverlayMeasurements, positionOverlay, statusOverlayBounds } from '../src/overlay-layout.ts';
-import { isScenePrewarming, prewarmPointLightVariants, visiblePointLightCount } from '../src/shader-warmup.ts';
+import { combatLightVariants, isScenePrewarming, prewarmPointLightVariants, scheduleCombatShaders, visiblePointLightCount } from '../src/shader-warmup.ts';
+import { assign, createActor, setup } from 'xstate';
 import { FrameWorkProfiler } from '../src/frame-work.ts';
 import { CombatVisualPool, withCombatVisualsForWarmup } from '../src/combat-visual-pool.ts';
 import { JohnBlessedBeam } from '../src/johnBlessedBeam.ts';
@@ -76,8 +78,63 @@ for (const name of hotFunctions) {
 const arenaLoop = source.statements.find(node => ts.isExpressionStatement(node)
   && node.expression.getText(source).startsWith('renderer.setAnimationLoop('));
 assert.ok(arenaLoop);
-assert.match(arenaLoop.getText(source), /if \([^\n]*!assetLoading\.hidden[^\n]*\) return;[\s\S]*renderer\.render\(scene, camera\)/,
-  'The arena loop must not submit a frame while the loading screen owns rendering.');
+// Register the actual callback in a Node context. No WebGL or DOM is bootstrapped.
+let tick!: (time: number) => void;
+let blocked = '', skipped = 0;
+const enteredGame = new Error('Reached playback');
+const loopContext = {
+  previousFrameTime: 0, scene: {}, camera: {},
+  renderer: { setAnimationLoop(cb: typeof tick) { tick = cb; }, render() { assert.fail('Rendered a suspended frame'); } },
+  document: { get hidden() { return blocked === 'background'; } },
+  assetLoading: { get hidden() { return blocked !== 'loading'; } },
+  game: { classList: { contains: (key: string) => key === 'hidden' && blocked === 'lobby' } },
+  isScenePrewarming: () => blocked === 'prewarming',
+  replayLibrary: { get active() { return blocked === 'library'; } },
+  debugRecorder: { recordingEnabled: false, skipFrame() { skipped++; } },
+  developerPanel: { visible: false }, isReplayViewer: true,
+  updateReplayPlayback() { throw enteredGame; },
+};
+runInNewContext(ts.transpile(arenaLoop.getText(source), { target: ts.ScriptTarget.ES2022 }), loopContext);
+for (const reason of ['background', 'loading', 'lobby', 'prewarming', 'library']) {
+  blocked = reason;
+  const previous = skipped;
+  const now = loopContext.previousFrameTime + 60_000;
+  tick(now);
+  assert.equal(skipped, previous + 1, reason + ' must break the recorder frame baseline');
+  assert.equal(loopContext.previousFrameTime, now, reason + ' must rebase the animation delta');
+}
+blocked = '';
+assert.throws(() => tick(loopContext.previousFrameTime + 16), error => error === enteredGame, 'Resume gameplay after loading');
+
+// Production XState notifications are synchronous. A state application must
+// publish the hand once, after latching and synchronizing the scene.
+{
+  const names = new Set(['selectionMachine', 'selection', 'fullRenderPending', 'diagnosticSelectionKey']);
+  const logic = source.statements.filter(node =>
+    ts.isVariableStatement(node) && node.declarationList.declarations.some(d => names.has(d.name.getText(source)))
+    || ts.isFunctionDeclaration(node) && ['clearSelectionForRender', 'renderAll'].includes(node.name!.text)
+    || ts.isExpressionStatement(node) && node.getText(source).startsWith('selection.subscribe('));
+  const events: string[] = [];
+  const state: any = {
+    assign, createActor, setup, performance, debugRecorder: { event() {} }, quickAttackEligibilityCache: null,
+    pendingObjectAttackConfirmation: null, pendingQuickAttackTargetId: null, byId: () => ({ classList: { contains: () => true } }),
+    renderCombatReveal() { events.push('reveal'); }, syncBoard() { events.push('board'); },
+    updateCharacterHealthBars() {}, scheduleMerylinBot() {},
+    renderUI(already = false) { if (!already) events.push('reveal'); events.push('ui'); },
+  };
+  runInNewContext(ts.transpile(logic.map(n => n.getText(source)).join('\n') + '\nglobalThis.actor=selection;', { target: ts.ScriptTarget.ES2022 }), state);
+  state.actor.send({ type: 'SELECT_MOVE' });
+  assert.deepEqual(events.splice(0), ['reveal', 'ui']);
+  for (let i = 0; i < 100; i++) {
+    state.clearSelectionForRender();
+    assert.equal(state.actor.getSnapshot().context.selection.kind, 'none');
+    state.renderAll();
+    assert.deepEqual(events.splice(0), ['reveal', 'board', 'ui']);
+  }
+  state.actor.send({ type: 'SELECT_ATTACK', cardInstanceId: 'c1' });
+  assert.deepEqual(events, ['reveal', 'ui']);
+  state.actor.stop();
+}
 const prepareGraphics = source.statements.find(node => ts.isFunctionDeclaration(node)
   && node.name?.text === 'prepareArenaGraphics');
 assert.ok(prepareGraphics);
@@ -88,6 +145,63 @@ assert.match(prepareGraphics.getText(source), /resize\(\);[\s\S]*prewarmPointLig
 const programs = WebGLPrograms({ outputColorSpace: THREE.SRGBColorSpace }, {}, {}, { precision: 'highp', logarithmicDepthBuffer: false }, {}, {});
 const keyFor = (count: number) => programs.getProgramCacheKey({ shaderID: 'physical', isRawShaderMaterial: false, numPointLights: count, customProgramCacheKey: '' });
 assert.notEqual(keyFor(1), keyFor(2), 'A spell light changes the real Three shader key');
+{
+  const world = new THREE.Scene(), eye = new THREE.PerspectiveCamera();
+  const skin = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+  world.add(skin);
+  for (let i = 0; i < 16; i++) world.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()));
+  world.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()));
+  const original = [...world.children];
+  const prepared = new Set<string>();
+  let pending: IdleRequestCallback | undefined, playing = true, completed = 0, submitted = 0;
+  const idle = {
+    requestIdleCallback(cb: IdleRequestCallback) { assert.equal(pending, undefined); pending = cb; return 1; },
+    cancelIdleCallback() { pending = undefined; },
+  };
+  function runIdle(budget = 10) {
+    assert.ok(pending);
+    const work = pending; pending = undefined;
+    work({ timeRemaining: () => budget, didTimeout: false });
+    assert.equal(isScenePrewarming(world), false);
+    assert.equal(visiblePointLightCount(world, eye), 0);
+  }
+  const compiler = { compile(batch: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null) {
+    assert.equal(camera, eye);
+    assert.equal(target, world);
+    let lights = 0;
+    batch.traverseVisible(node => { if (node instanceof THREE.PointLight) lights++; });
+    const materials = new Set<THREE.Material>();
+    batch.traverse(node => {
+      assert.ok(node instanceof THREE.Mesh && node.parent === world);
+      assert.ok(node.material instanceof THREE.MeshStandardMaterial);
+      materials.add(node.material);
+      if (node === skin) prepared.add(keyFor(lights));
+    });
+    assert.ok(materials.size <= 8);
+    submitted++;
+    return materials;
+  } };
+  const schedule = () => scheduleCombatShaders(compiler, world, eye, combatLightVariants(false, true), idle,
+    () => !playing, stats => { completed++; assert.equal(stats.meshes, 17); }, e => { throw e; });
+  const cancel = schedule();
+  runIdle();
+  playing = false;
+  runIdle(.5);
+  assert.equal(submitted, 0);
+  runIdle();
+  cancel();
+  assert.equal(pending, undefined);
+  assert.deepEqual(world.children, original);
+  const stop = schedule();
+  runIdle();
+  world.remove(original[9]); // A later state has retired this object.
+  for (let i = 0; i < 20 && !completed; i++) runIdle();
+  assert.equal(completed, 1);
+  assert.deepEqual([...prepared], [1, 2, 3, 4].map(keyFor));
+  assert.equal(pending, undefined);
+  assert.equal(combatLightVariants(true, true), 5);
+  stop();
+}
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
 const original = new THREE.PointLight(0xffaa00, 0, 5);
 const hidden = new THREE.Group(); hidden.visible = false; hidden.add(new THREE.PointLight());

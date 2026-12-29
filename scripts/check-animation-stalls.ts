@@ -96,7 +96,7 @@ assert.ok(questPhases);
 assert.equal(questPhases.usedQuestIds, undefined);
 
 const ast = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
-const names = ['renderUI', 'syncBlessingPresentationEvents', 'displayedStoicShell', 'startJohnBlessingAnimation',
+const names = ['renderUI', 'syncBlessingPresentationEvents', 'displayedStoicShell', 'playCharacterClip', 'startJohnBlessingAnimation',
   'releaseBlessingPresentation', 'finishBlessingPresentation', 'updateBlessingPresentationQueues', 'updateJohnAnimation'];
 const code = ast.statements.filter(statement => ts.isFunctionDeclaration(statement) && names.includes(statement.name?.text ?? '')
   || ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => declaration.name.getText(ast).startsWith('BLESSING_')))

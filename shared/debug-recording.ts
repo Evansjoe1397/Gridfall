@@ -9,9 +9,13 @@ const escapePath = (key: string) => key.replaceAll('~', '~0').replaceAll('/', '~
 
 /** Undo JSON contains another entire state, sometimes nested. Preserve its presence and size only. */
 export function projectDebugState(input: unknown): DebugValue {
+  return project(input);
+}
+
+function project(input: unknown, previous?: DebugValue): DebugValue {
   const parents = new Set<object>();
   let remaining = 200_000;
-  function visit(value: unknown, depth: number): DebugValue {
+  function visit(value: unknown, depth: number, prior?: DebugValue, arrayItem = false): DebugValue {
     if (--remaining < 0 || depth > 32) return '[diagnostic projection limit]';
     if (value === null || value === undefined) return null;
     if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
@@ -21,21 +25,41 @@ export function projectDebugState(input: unknown): DebugValue {
     if (parents.has(value)) return '[circular]';
     parents.add(value);
     let result: DebugValue;
-    if (Array.isArray(value)) result = value.map((item) => visit(item, depth + 1));
+    if (Array.isArray(value)) {
+      const rows = Array.isArray(prior) ? prior : undefined;
+      result = value.map((item, i) => visit(item, depth + 1, rows?.[i], true));
+    }
     else {
+      const row = value as Record<string, unknown>;
+      const keys = Object.keys(row);
+      const before = prior && typeof prior === 'object' && !Array.isArray(prior) ? prior : undefined;
+      // Damage logs and card piles are cloned by the game even when unchanged.
+      // Compare every scalar, reusing only our private projection, never the input.
+      if (arrayItem && before && depth < 32 && remaining >= keys.length && keys.length === Object.keys(before).length) {
+        let matches = true;
+        for (const key of keys) {
+          if (!Object.hasOwn(before, key) || row[key] !== before[key]) { matches = false; break; }
+        }
+        if (matches) {
+          remaining -= keys.length;
+          parents.delete(value);
+          return before;
+        }
+      }
       const object: Record<string, DebugValue> = Object.create(null);
-      for (const [key, item] of Object.entries(value)) {
+      for (const key of keys) {
+        const item = row[key];
         if (item === undefined) continue;
         if (key === 'stateJson' && typeof item === 'string') object[key] = { omittedUndoCharacters: item.length };
         else if (/^(password|reconnectionToken|authorization|accessToken|secret|apiKey)$/i.test(key)) object[key] = '[redacted]';
-        else object[key] = visit(item, depth + 1);
+        else object[key] = visit(item, depth + 1, before?.[key]);
       }
       result = object;
     }
     parents.delete(value);
     return result;
   }
-  return visit(input, 0);
+  return visit(input, 0, previous);
 }
 
 function diff(before: DebugValue, after: DebugValue, path: string, changes: DebugChange[]): void {
@@ -50,13 +74,16 @@ function diff(before: DebugValue, after: DebugValue, path: string, changes: Debu
       if (head !== before.length || head !== after.length) changes.push({ p: path, s: [head, before.length - head - tail, after.slice(head, after.length - tail)] });
       return;
     }
-    for (let index = 0; index < Math.min(before.length, after.length); index++) diff(before[index], after[index], `${path}/${index}`, changes);
+    for (let index = 0; index < Math.min(before.length, after.length); index++) {
+      if (before[index] !== after[index]) diff(before[index], after[index], `${path}/${index}`, changes);
+    }
     if (before.length !== after.length) changes.push({ p: path, s: [Math.min(before.length, after.length), Math.max(0, before.length - after.length), after.slice(before.length)] });
     return;
   }
   if (before && after && !Array.isArray(before) && !Array.isArray(after) && typeof before === 'object' && typeof after === 'object') {
     for (const key of Object.keys(before)) if (!Object.hasOwn(after, key)) changes.push({ p: `${path}/${escapePath(key)}` });
     for (const key of Object.keys(after)) {
+      if (before[key] === after[key]) continue;
       const next = `${path}/${escapePath(key)}`;
       if (!Object.hasOwn(before, key)) changes.push({ p: next, v: after[key] });
       else diff(before[key], after[key], next, changes);
@@ -127,6 +154,10 @@ export class DebugRecorder {
     return this.append(kind, data, priority, false);
   }
 
+  get eventCount(): number { return this.lines.length; }
+  get telemetryFull(): boolean { return this.bytes >= this.maxBytes * 0.8 - EXPORT_RESERVE; }
+  get elapsedMs(): number { return Math.round(now() - this.started); }
+
   private append(kind: string, data: unknown, priority: DebugPriority, prepared: boolean): number {
     const begin = now();
     const sequence = ++this.sequence;
@@ -152,7 +183,7 @@ export class DebugRecorder {
     const begin = now();
     const beforeRecordingMs = this.recordingMs;
     try {
-      const next = projectDebugState(input);
+      const next = project(input, this.previous);
       const revision = ++this.revision;
       if (this.previous === undefined) this.append('state', { revision, value: next, ...(context === undefined ? {} : { context: projectDebugState(context) }) }, 'critical', true);
       else {

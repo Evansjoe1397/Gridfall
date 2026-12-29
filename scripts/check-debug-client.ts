@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { BrowserDebugRecorder, DebugChunkCollector, buildDebugBundle, DEBUG_DUMP_LIMIT_BYTES } from '../src/debug-recorder';
+import type { VisualTraceWriter } from '../src/debug-recorder';
+import { FrameWorkProfiler } from '../src/frame-work';
 import { createDeveloperPanel } from '../src/developerPanel';
 
 const lines = (text: string) => text.trim().split('\n').map((line) => JSON.parse(line));
@@ -28,7 +31,7 @@ const listeners = new Map<string, (() => void)[]>();
 const downloads: Blob[] = [];
 const sessions = new Map<string, any>(), chunks = new Map<string, any>();
 const tabStorage = new Map<string, string>();
-let longTaskCallback: ((list: { getEntries: () => { duration: number }[] }) => void) | undefined;
+let longTaskCallback: ((list: { getEntries: () => Partial<PerformanceResourceTiming>[] }) => void) | undefined;
 function fakeRequest<T>(result: T) {
   const value: any = { result, onsuccess: null, onerror: null };
   queueMicrotask(() => value.onsuccess?.());
@@ -67,12 +70,12 @@ const fakeDb = { transaction: () => fakeTransaction() };
 const on = (name: string, listener: () => void) => listeners.set(name, [...(listeners.get(name) ?? []), listener]);
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'test', language: 'en', onLine: true, hardwareConcurrency: 4 } });
 Object.assign(globalThis, {
-  window: { addEventListener: on, devicePixelRatio: 1, innerWidth: 100, innerHeight: 100, prompt: () => { throw new Error('Native dialogs must not be used'); } },
+  window: { addEventListener: on, location: { origin: 'https://local.test' }, devicePixelRatio: 1, innerWidth: 100, innerHeight: 100, prompt: () => { throw new Error('Native dialogs must not be used'); } },
   document: { hidden: false, addEventListener: on, createElement: () => ({ click() {}, href: '', download: '' }) },
   indexedDB: { open: () => fakeRequest(fakeDb) },
   sessionStorage: { getItem: (key: string) => tabStorage.get(key) ?? null, setItem: (key: string, value: string) => tabStorage.set(key, value) },
   PerformanceObserver: class {
-    static supportedEntryTypes = ['longtask'];
+    static supportedEntryTypes = ['longtask', 'resource'];
     constructor(callback: typeof longTaskCallback) { longTaskCallback = callback; }
     observe() {}
   },
@@ -110,6 +113,7 @@ browser.sample(() => ({ calls: 10, triangles: 20, animations: [] }), true);
 await browser.exportDump({ turn: 1 });
 const offlineDump = lines(await downloads.at(-1)!.text());
 assert.ok(!offlineDump.some((event) => event.k === 'performance.frame-gap'), 'Hidden-tab duration must not look like a gameplay stall');
+assert.equal(offlineDump.find(event => event.k === 'performance.frames').d.p95Ms, 16, 'Ignore hidden-tab intervals in percentiles');
 assert.equal(offlineDump.at(-1).incomplete, false);
 assert.equal(offlineDump.filter((event) => event.k === 'runtime.error').length, 1);
 assert.equal(offlineDump.find((event) => event.k === 'runtime.error-repeats').d.count, 199);
@@ -203,6 +207,178 @@ await (botHistory as any).persistence;
 assert.equal(uploads.length, countUploads, 'Non-bot/online games must not enter bot history');
 globalThis.fetch = actualFetch;
 
+// Actual clock changes, plateaus and deliberate pauses with Three.js actions.
+// The project uses rAF timestamps for frame intervals, independent of CPU work.
+const diagnostics = new BrowserDebugRecorder();
+async function exportEvents() {
+  await diagnostics.exportDump({});
+  return lines(await downloads.at(-1)!.text());
+}
+const stage = { worldMs: .2, charactersMs: .7, renderMs: 2, calls: 51, triangles: 100, programs: 12, pendingDamage: 1 };
+const mixer = new THREE.AnimationMixer(new THREE.Object3D());
+const action = mixer.clipAction(new THREE.AnimationClip('TestCast', 12, [])).setLoop(THREE.LoopOnce, 1).play();
+let observations = 0, hold = false, waitDeadline: number | undefined;
+function visual(trace: VisualTraceWriter, now: number) {
+  observations++;
+  trace.clip('P1', 'mage', 'TestCast', mixer, action, 'windup', hold);
+  if (waitDeadline !== undefined) trace.wait('P1', 'release', waitDeadline - now, 'waiting for projectile', 'attack-3');
+}
+diagnostics.start({ match: 'stable' });
+for (const hz of [30, 60, 120, 144]) {
+  diagnostics.skipFrame();
+  for (let frame = 0; frame <= hz; frame++) {
+    mixer.update(1 / hz);
+    diagnostics.frame(frame * 1000 / hz, 3, stage, visual);
+  }
+}
+assert.ok(observations <= 20, 'Detailed animation inspection is bounded by elapsed time');
+assert.equal((diagnostics as any).recorder.snapshot().events, 0, 'Ordinary frames never emit event lines');
+const stable = await exportEvents();
+const stableSummary = stable.find(e => e.k === 'performance.frames').d;
+assert.equal(stableSummary.count, 354);
+assert.equal(stableSummary.overMs[33], 30);
+assert.equal(stableSummary.p50Ms, 8.33);
+assert.equal(stableSummary.p99Ms, 33.33);
+assert.ok(!stable.some(e => e.k === 'performance.trace-anomaly'));
+
+diagnostics.start({ match: 'irregular' });
+let time = 0;
+diagnostics.frame(time);
+const durations = [10, 33, 34, 50, 51, 100, 101, 250, 251, 500, 501, 2000];
+for (const duration of durations) {
+  stage.charactersMs = duration === 100 ? 83 : 2;
+  diagnostics.frame(time += duration, stage.charactersMs + 3, stage, visual);
+}
+diagnostics.skipFrame();
+diagnostics.frame(time += 300_000, 2, stage, visual);
+diagnostics.frame(time += 16, 2, stage, visual);
+const irregular = await exportEvents();
+const gaps = irregular.find(e => e.k === 'performance.frame-gap').d;
+assert.equal(gaps.count, 13);
+assert.equal(gaps.maxMs, 2000);
+assert.equal(gaps.p50Ms, 100);
+assert.equal(gaps.p95Ms, 2000);
+assert.deepEqual(gaps.overMs, { 33: 10, 50: 8, 100: 6, 250: 4, 500: 2 }, 'Counts strictly exceed the threshold');
+assert.deepEqual(gaps.gapsMs, [250, 251, 500, 501, 2000], 'Retain the legacy inclusive 250ms threshold');
+assert.equal(gaps.stageMaxMs.charactersMs, 83);
+assert.ok(gaps.recorder.traceBytes > 0);
+const gapHistory = irregular.find(e => e.k === 'performance.trace-anomaly').d;
+assert.equal(gapHistory.reason, 'frame-gap');
+assert.equal(gapHistory.windows.at(-1).stageMs[gapHistory.columns.stageMs.indexOf('charactersMs')], 83);
+assert.equal(gapHistory.windows.at(-1).counters[gapHistory.columns.counters.indexOf('programs')], 12);
+assert.equal(irregular.filter(e => e.k === 'performance.trace-anomaly').length, 1, 'Suppress back-to-back gap traces');
+
+const expectedFlags = new Map([
+  ['intentional-pause', 'paused'], ['expected-hold', 'hold'], ['loop-alias', 'running'],
+  ['stopped', 'stopped'], ['disabled', 'disabled'], ['zero-mixer', 'zero-scale'], ['zero-action', 'zero-scale'],
+]);
+for (const reason of ['mixer-stationary', 'clip-stationary', 'wait-overdue', ...expectedFlags.keys()]) {
+  diagnostics.start({ match: reason });
+  mixer.timeScale = reason === 'zero-mixer' ? 0 : 1;
+  action.reset().setLoop(reason === 'loop-alias' ? THREE.LoopRepeat : THREE.LoopOnce, Infinity)
+    .setEffectiveTimeScale(reason === 'zero-action' ? 0 : 1).play();
+  if (reason === 'stopped') action.stop();
+  if (reason === 'disabled') action.enabled = false;
+  waitDeadline = reason === 'wait-overdue' ? 1000 : undefined;
+  hold = reason === 'expected-hold';
+  for (let frame = 0; frame < 480; frame++) {
+    if (reason === 'intentional-pause') action.paused = true;
+    if (reason !== 'mixer-stationary') mixer.update(1 / 60);
+    if (reason === 'clip-stationary' || reason === 'loop-alias' || hold) action.time = .5;
+    diagnostics.frame(frame * 1000 / 60, 4, stage, visual);
+  }
+  const events = await exportEvents();
+  const alerts = events.filter(e => e.k === 'performance.trace-anomaly');
+  if (expectedFlags.has(reason)) {
+    assert.equal(alerts.length, 0, reason);
+    const trace = events.find(e => e.k === 'performance.trace').d;
+    assert.equal(trace.windows.at(-1).clips[0][trace.columns.clips.indexOf('flags')], expectedFlags.get(reason), reason);
+    continue;
+  }
+  assert.equal(alerts.length, 1, 'A persistent stall emits one automatic trace');
+  assert.equal(alerts[0].d.reason, reason);
+  assert.ok(events[0].index.some((entry: any) => entry.n === alerts[0].n));
+  const latest = alerts[0].d.windows.at(-1);
+  assert.deepEqual(latest.clips[0].slice(0, 4), ['P1', 'mage', 'TestCast', 'windup']);
+  if (reason === 'wait-overdue') assert.deepEqual(latest.waits[0].slice(0, 3), ['P1', 'release', 'attack-3']);
+  else assert.ok(latest.clips[0].at(-1) >= 1000);
+  const manual = events.find(e => e.k === 'performance.trace').d;
+  assert.equal(manual.windows.length, 16, 'Manual export keeps the bounded tail');
+  assert.ok(manual.windows[0].agoMs >= 3750 && manual.windows[0].agoMs < 5000);
+}
+
+diagnostics.start({ match: 'card-comparisons' });
+const base = performance.now();
+diagnostics.frame(base);
+diagnostics.cardVisual('P1', 'mage', 'test-cast', 'first');
+for (let f = 1; f <= 140; f++) diagnostics.frame(base + 16 * f, 2);
+diagnostics.cardVisual('P1', 'mage', 'test-cast', 'repeat');
+diagnostics.cardVisual('P2', 'mage', 'other', 'overlap');
+diagnostics.skipFrame();
+diagnostics.frame(base + 400_000, 1, stage, () => { throw new Error('Bad sampler'); });
+diagnostics.frame(base + 400_016);
+assert.equal(diagnostics.markIssue({}, 'Check this trace'), true);
+const cards = await exportEvents();
+const launches = cards.filter(e => e.k === 'animation.card-start');
+assert.deepEqual(launches.map(e => e.d.play), [1, 2, 1]);
+const timings = cards.filter(e => e.k === 'performance.card');
+assert.equal(timings[0].d.startEvent, launches[0].n);
+assert.ok(timings[0].d.observedMs >= 2000 && !timings[0].d.incomplete && !timings[0].d.overlapping);
+assert.equal(timings[0].d.p99Ms, 16);
+assert.equal(timings.length, 3);
+assert.ok(timings.slice(1).every(e => e.d.overlapping && e.d.incomplete === 'frame-loop-inactive'));
+assert.equal(cards.find(e => e.k === 'performance.frames').d.recorder.traceFailures, 1, 'Sampler faults are observable and isolated');
+assert.equal(cards.filter(e => e.k === 'performance.trace').length, 1, 'Issue and export reuse the same observation');
+assert.equal(cards.find(e => e.k === 'performance.trace').d.reason, 'issue');
+
+diagnostics.start({ match: 'assets' });
+const resource = (name: string, duration: number, startTime = performance.now()) =>
+  ({ name, duration, transferSize: 100, entryType: 'resource', startTime });
+longTaskCallback!({ getEntries: () => [
+  resource('https://local.test/assets/shield.glb?token=do-not-copy', 150),
+  resource('https://local.test/assets/arm.png', 220), resource('https://local.test/head.webp', 30),
+  resource('https://local.test/flash.ktx2', 70), resource('https://local.test/api/do-not-copy', 500),
+  resource('https://remote.test/do-not-copy.glb', 900), resource('https://local.test/do-not-copy.glb', 1000, 0),
+] });
+const assets = await exportEvents();
+const loads = assets.find(e => e.k === 'performance.resources').d;
+assert.equal(loads.count, 4);
+assert.equal(loads.transferBytes, 400);
+assert.deepEqual(loads.slowest.map((r: any) => r.asset), ['arm.png', 'shield.glb', 'flash.ktx2']);
+assert.ok(!JSON.stringify(assets).includes('do-not-copy'));
+
+const profiler = new FrameWorkProfiler();
+const slots = new Set();
+for (let i = 0; i < 20_000; i++) slots.add(profiler.record(1, i === 0 ? 7 : 2, 3, i === 0 ? 6 : 3));
+assert.equal(slots.size, 600, 'Timing slots are reused after wraparound');
+assert.deepEqual(profiler.snapshot().lastGrowth, { programs: 6, added: 3, renderMs: 7 });
+
+diagnostics.start({ match: 'delayed-summary' });
+for (let frame = 0; frame <= 10_000; frame++) diagnostics.frame(frame === 0 ? 0 : 510 + frame * 10, 2, stage, trace => {
+  for (let i = 0; i < 10; i++) trace.clip('P' + i, 'mage', 'TestCast', mixer, action, 'hold', true);
+  for (let i = 0; i < 20; i++) trace.wait('P1', 'impact', 120, 'hit', i);
+});
+const delayed = await exportEvents();
+const delayedSummary = delayed.find(e => e.k === 'performance.frame-gap').d;
+assert.equal(delayedSummary.count, 10_000);
+assert.equal(delayedSummary.percentileCount, 2048);
+assert.equal(delayedSummary.p99Ms, 10);
+assert.equal(delayedSummary.overMs[500], 1, 'Keep threshold counts after the quantile window wraps');
+const lastPoint = delayed.find(e => e.k === 'performance.trace').d.windows.at(-1);
+assert.equal(lastPoint.omitted, 10);
+assert.equal(lastPoint.clips.length, 8);
+assert.equal(lastPoint.waits.length, 12);
+
+diagnostics.start({ match: 'trace-reset' });
+diagnostics.frame(0);
+diagnostics.frame(1000);
+diagnostics.start({ match: 'fresh' });
+diagnostics.frame(20_000);
+diagnostics.frame(20_017);
+const fresh = await exportEvents();
+assert.ok(!fresh.some(e => e.k === 'performance.trace-anomaly'), 'Deferred traces cannot cross recordings');
+assert.equal(fresh.find(e => e.k === 'performance.frames').d.maxMs, 17);
+
 // Exercise the actual panel buttons and form with DOM fakes, including cancellation and failure.
 const elements: any[] = [];
 (document as any).createElement = (tag: string) => {
@@ -241,4 +417,4 @@ button('Mark issue').fire('click'); textarea.value = 'Keep on failure'; form.fir
 assert.equal(form.hidden, false);
 assert.equal(textarea.value, 'Keep on failure');
 
-console.log('Debug client checks passed: byte cap, incomplete history, chunk validation, offline/timeout exports, visibility, pause/resume, paused markers, error grouping, long-task aggregation, server correlation, and isolated match/tab persistence.');
+console.log('Debug client checks passed for lifecycle, persistence, exports, frame timing, Three.js clocks, waits, card comparisons, resources and bounded trace history.');

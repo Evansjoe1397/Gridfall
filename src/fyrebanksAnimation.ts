@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { canAdvanceClip } from './animation-playback.ts';
 import { FyrebanksPlayingFire } from './fyrebanksPlayingFire.ts';
 
 const playingClip = 'Fyrebanks Playing';
@@ -42,7 +43,7 @@ export type FyrebanksMotion = { squares: number; travelledDistance: number; fast
 export class FyrebanksAnimation {
   readonly wardAnchor?: THREE.Object3D;
   readonly dashHips?: THREE.Object3D;
-  private readonly mixer: THREE.AnimationMixer;
+  readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private readonly fingers: THREE.Object3D[];
   private readonly clawFingers: THREE.Object3D[];
@@ -162,6 +163,10 @@ export class FyrebanksAnimation {
   }
 
   get casting() { return this.cast !== undefined; }
+  ownsCast(clip: FyrebanksCast) {
+    return this.cast === clip && this.current === this.actions.get(clip)
+      && (this.reachedRelease(clip) || Boolean(this.current && canAdvanceClip(this.current)));
+  }
 
   cancelCast() {
     if (!this.cast) return;
@@ -170,6 +175,7 @@ export class FyrebanksAnimation {
   }
 
   get castTime() { return this.current?.time ?? 0; }
+  get activeAction() { return this.current; }
 
   clawTips() {
     const tips = this.clawFingers.map(bone => bone.getWorldPosition(new THREE.Vector3()));
@@ -223,7 +229,10 @@ export class FyrebanksAnimation {
   }
 
   update(delta: number, defeated: boolean, motion?: FyrebanksMotion, holdIdle = false, busy = false, inCombat = false) {
-    if (defeated) { this.mixer.update(delta); return; }
+    // Authoritative HP may reach zero before the pending cast releases.
+    // Preserve its exact hand pose until the cue has consumed that frame.
+    if (this.cast && (!this.current || !canAdvanceClip(this.current))) this.cast = undefined;
+    if (defeated && !this.cast) { this.mixer.update(delta); return; }
     if (this.deathEndsAt !== undefined) {
       this.deathEndsAt = undefined;
       this.play('Idle', false);
@@ -232,7 +241,6 @@ export class FyrebanksAnimation {
       this.play('Idle', false);
       this.mixer.update(0);
     }
-    if (this.cast && !this.current?.isRunning()) this.cast = undefined;
     if (!this.cast) {
       let name = motion ? fyrebanksGait(motion.squares, motion.fastRun) : 'Idle';
       if (name === 'Idle' && inCombat) name = stillClip;
