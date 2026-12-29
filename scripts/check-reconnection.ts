@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { Client, CloseCode, type Room } from '@colyseus/sdk';
+import { connectRoom } from '../src/network/connection.ts';
 import { OnlineSessions, trackOnlineSession } from '../src/online-session.ts';
 
 function memoryStorage() {
@@ -34,7 +35,7 @@ const port = (probe.address() as { port: number }).port;
 await new Promise<void>(resolve => probe.close(() => resolve()));
 const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
   windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, PORT: String(port), GRIDFALL_STATS_OUTBOX: 'tmp/reconnection-check', GRIDFALL_STATS_URL: 'http://127.0.0.1:9', GRIDFALL_STATS_WRITE_KEY: '' },
+  env: { ...process.env, GRIDFALL_BIND_HOST: '127.0.0.1', PORT: String(port), GRIDFALL_STATS_OUTBOX: 'tmp/reconnection-check', GRIDFALL_STATS_URL: 'http://127.0.0.1:9', GRIDFALL_STATS_WRITE_KEY: '' },
 });
 let log = '';
 child.stdout.on('data', data => { log = (log + data).slice(-8000); });
@@ -103,7 +104,15 @@ try {
   await until(() => restoredState.seat === 'P1' && Boolean(restoredState.game), 'Return after tab closure lost the seat or state');
   assert.equal(restored.sessionId, sessionId);
   assert.equal(restoredState.game.players.P1.character, 'merylin');
-  await assert.rejects(client.reconnect(`${host.roomId}:invalid-secret`), 'Invalid credentials cannot reclaim a seat');
+  const isolated = new OnlineSessions(memoryStorage, () => legacy);
+  isolated.save(host.roomId, host.roomId + ':invalid-secret');
+  const connect = () => connectRoom('', 'join', host.roomId, {}, isolated, () => {}, client);
+  await assert.rejects(connect(), /expired/, 'Invalid credentials cannot reclaim a seat or join another');
+  assert.equal(isolated.read(host.roomId), null);
+  const offline = new Client('ws://127.0.0.1:1');
+  isolated.save(host.roomId, host.roomId + ':keep');
+  await assert.rejects(connectRoom('', 'join', host.roomId, {}, isolated, () => {}, offline), /kept/);
+  assert.equal(isolated.read(host.roomId), host.roomId + ':keep', 'Transient failures preserve the token');
   await assert.rejects(client.joinById(host.roomId, { password: 'private' }), 'Another browser cannot take an occupied seat');
 
   const lobby = await client.create('duel', {});

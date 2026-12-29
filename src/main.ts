@@ -12,7 +12,12 @@ import { AppleObjects } from './apple-objects.ts';
 import { loadGameArtworkTexture, loadGameModel, prepareGameResources, setAssetPreparationStatus, settleGameAssetPreparations, trackGameAssetPreparation } from './game-assets.ts';
 import { initializeSceneTextures } from './material-warmup.ts';
 import { STARTUP_CHARACTERS } from './game-asset-catalog.ts';
-import { OnlineSessions, trackOnlineSession } from './online-session.ts';
+import { OnlineSessions, waitForOnlineMatchResources } from './online-session.ts';
+import { connectRoom, subscribeRoom, closeOnlineRoom } from './network/connection.ts';
+import { OnlineSnapshots } from './network/online-snapshots.ts';
+import { onlineInfo, presentationState } from '../shared/online-view.ts';
+import { send } from './network/messages.ts';
+import type { GameFormat, OnlineLobbyState, ClientArgs, ClientMessages } from '../shared/protocol.ts';
 import { clearSweetPotatoEffects, spawnSweetPotatoEffect, updateSweetPotatoEffects } from './sweetPotatoVisuals.ts';
 import { clearSwiftness, spawnSwiftness, updateSwiftness } from './swiftnessVisuals.ts';
 import { clearThorns, spawnThorns, THORNS_STRIKE_MS, updateThorns } from './thornsVisuals.ts';
@@ -159,7 +164,7 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { Client, type Room } from '@colyseus/sdk';
+import type { Room } from '@colyseus/sdk';
 import { assign, createActor, setup } from 'xstate';
 import { DUEL_ARENAS, type DuelArenaId, LORDAERON_ARENA, type ArenaDefinition, type ArenaId } from '../shared/arenas.ts';
 import { CARD_RULES_RU, UI_RU_EXACT } from './i18n.ts';
@@ -474,8 +479,6 @@ function showMerylinRetry() {
 let localSeat: PlayerId | null = null;
 let room: Room | null = null;
 let selectedPerkMode = false;
-type GameFormat = 'duel' | 'ffa' | 'bo3';
-type OnlineLobbyState = { perkMode?: boolean; playerCount: number; requiredPlayerCount: 2 | 3; selections: Partial<Record<PlayerId, OnlineCharacter>>; characters: Partial<Record<PlayerId, OnlineCharacter>>; seriesCharacters?: Partial<Record<PlayerId, readonly [OnlineCharacter, OnlineCharacter]>>; seriesMode?: BestOfThreeMode | null; arena: string; mode: string; started: boolean };
 let onlineLobbyState: OnlineLobbyState | null = null;
 let tournamentFirstChoice: OnlineCharacter | null = null;
 let roomIdAutoSelected = false;
@@ -483,9 +486,7 @@ const ROOM_ID_QUERY_PARAM = 'roomId';
 const onlineSessions = new OnlineSessions(() => localStorage, () => sessionStorage);
 let pendingOnlineConnection: symbol | null = null;
 let onlineLobbyBack: { label: string; open: () => void } | null = null;
-let combatStackSelectionKey = '';
-let selectedCombatCardIds = new Set<string>();
-let combatStackSubmittedPlayerIds: PlayerId[] = [];
+let onlineSnapshots = new OnlineSnapshots();
 let hiddenQuestRewardId: string | null = null;
 let actionQuestCollapsed = false;
 let compactHandMode = false;
@@ -784,7 +785,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyZ' && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !game.classList.contains('hidden')) {
     event.preventDefault();
     if (!event.repeat && canLocalAct(actingPlayer())) {
-      if (canUndoLastAction(gameState, actingPlayer())) dispatch({ type: 'undo-last-action', playerId: actingPlayer() });
+      if (onlineInfo(gameState)?.canUndo ?? canUndoLastAction(gameState, actingPlayer())) dispatch({ type: 'undo-last-action', playerId: actingPlayer() });
       else notify('There is no movement or Perk available to undo.');
     }
     return;
@@ -1619,16 +1620,6 @@ function matchMenuBackLabel() {
   return mode === 'hotseat' && returnToHotseatSetup ? 'Back to Match Setup' : 'Back to Main Menu';
 }
 
-async function closeOnlineRoom(leavingRoom: Room) {
-  // The SDK's leave promise never resolves for an already closed socket.
-  leavingRoom.reconnection.maxRetries = 0;
-  if (!leavingRoom.connection.isOpen) return;
-  let leaveTimeout: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    leavingRoom.leave().catch(() => undefined),
-    new Promise<void>(resolve => { leaveTimeout = setTimeout(resolve, 1500); }),
-  ]).finally(() => clearTimeout(leaveTimeout));
-}
 
 async function leaveMatch() {
   disposeLobbyModelPreviews();
@@ -1654,11 +1645,13 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     : format === 'duel' ? { label: 'Back to Arena Selection', open: showOnlineArenaSelect }
     : { label: 'Back to Game Format', open: () => showFormatSelect('online') };
   let connectedRoom: Room | undefined;
+  let subscriptions: ReturnType<typeof subscribeRoom> | undefined;
   let releaseMatchWait: (() => void) | undefined;
   const back = () => {
     const currentRoom = connectedRoom && room === connectedRoom ? connectedRoom : null;
     if (pendingOnlineConnection !== attempt && !currentRoom) return;
     if (pendingOnlineConnection === attempt) pendingOnlineConnection = null;
+    subscriptions?.dispose();
     room = null;
     localSeat = null;
     onlineLobbyState = null;
@@ -1694,43 +1687,24 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     roomIdAutoSelected = false;
     tournamentFirstChoice = null;
     const endpoint = location.port === '5173' ? `ws://${location.hostname}:2567` : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`;
-    const client = new Client(endpoint);
-    const password = (document.querySelector<HTMLInputElement>('#password')!).value;
-    if (action === 'create') {
-      connectedRoom = await client.create('duel', { password, format, arena, seriesMode });
-    } else {
-      const savedToken = onlineSessions.read(roomId);
-      if (savedToken) {
-        try {
-          connectedRoom = await client.reconnect(savedToken);
-        } catch (error) {
-          debugRecorder.event('network.saved-session-rejected', { error: error instanceof Error ? error.message : String(error) });
-          // A transient failure must not destroy the only proof of seat ownership
-          // or silently join a different seat. The same link can be retried.
-          throw new Error('Could not restore your session. Try the room link again. Your saved session has been kept.', { cause: error });
-        }
-      } else {
-        connectedRoom = await client.joinById(roomId, { password });
-      }
-    }
+    const password = document.querySelector<HTMLInputElement>('#password')!.value;
+    connectedRoom = await connectRoom(endpoint, action, roomId, { password, format, arena, seriesMode }, onlineSessions,
+      error => debugRecorder.event('network.saved-session-rejected', { error }));
     if (pendingOnlineConnection !== attempt) {
       await closeOnlineRoom(connectedRoom);
       return;
     }
     room = connectedRoom;
     if (action === 'create') document.querySelector<HTMLInputElement>('#roomId')!.value = connectedRoom.roomId;
-    function receive<Payload>(type: string, listener: (data: Payload) => void) {
-      connectedRoom?.onMessage<Payload>(type, data => {
-        if (room === connectedRoom) listener(data);
-      });
-    }
+    subscriptions = subscribeRoom(room, onlineSessions, () => room === connectedRoom);
+    const { receive } = subscriptions;
     mode = 'online';
     byId('leaveGame').textContent = 'Leave match';
     onlineReplaySummary = undefined;
     cachedOnlineReplay = undefined;
     onlineReplayDownload.cancel();
     receive('match-replay-ready', (summary: ReplaySummary) => {
-      if (room !== connectedRoom) return;
+      if (room !== connectedRoom || onlineReplaySummary?.id === summary.id) return;
       onlineReplaySummary = summary;
       if (cachedOnlineReplay?.summary.id !== summary.id) cachedOnlineReplay = undefined;
       if (gameState.phase === 'finished' && gameState.matchEndedAt === summary.endedAt
@@ -1746,8 +1720,12 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     debugRecorder.attachRoom(room);
     resetCombatSummary();
     updateRoomUrl(room.roomId);
-    trackOnlineSession(room, onlineSessions, () => room === connectedRoom);
-    receive('seat', (seat: PlayerId) => { debugRecorder.event('network.seat', seat); localSeat = seat; renderAll(); });
+    receive('seat', seat => {
+      if (localSeat === seat) return;
+      debugRecorder.event('network.seat', seat);
+      localSeat = seat;
+      renderAll();
+    });
     receive('character-activity', (event: { playerId: PlayerId }) => { debugRecorder.event('network.character-activity', event); noteObiWanActivity(event.playerId); });
     receive('lobby-state', (state: OnlineLobbyState) => {
       debugRecorder.event('network.lobby-state', state);
@@ -1756,7 +1734,12 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       if (previousState && sameLobbyExceptSelections(previousState, state)) renderOnlineSelectionFrames();
       else renderOnlineLobby();
     });
-    receive('combat-stack-status', (state: { submittedPlayerIds: PlayerId[] }) => { debugRecorder.event('network.combat-stack-status', state); combatStackSubmittedPlayerIds = state.submittedPlayerIds; renderCombatReveal(); });
+    const snapshots = onlineSnapshots = new OnlineSnapshots();
+    receive('debug-meta', (meta: { revision: number }) => { snapshots.revision = meta.revision; });
+    receive('combat-stack-status', (state: { revision: number; submittedPlayerIds: PlayerId[] }) => {
+      debugRecorder.event('network.combat-stack-status', state);
+      if (snapshots.update(state)) renderCombatReveal();
+    });
     receive('orkk-action', (event: OrkkActionEvent) => {
       debugRecorder.event('network.orkk-action', event);
       pendingOnlineOrkkVisualIntent = orkkVisualIntentForAction(event);
@@ -1775,19 +1758,30 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
     });
     receive('perk-used', (event: PerkUseEvent) => { debugRecorder.event('network.perk-used', event); spawnPerkUseLabel(event); });
     let matchLoadToken = 0;
-    let acknowledgedLoadToken = 0;
+    let preparedLoadToken = 0;
+    let pendingLoadSeats: PlayerId[] = [];
+    const acknowledgeMatchLoad = () => {
+      if (matchLoadToken && preparedLoadToken === matchLoadToken && localSeat && pendingLoadSeats.includes(localSeat)) {
+        sendRoomMessage('assets-ready', { token: preparedLoadToken });
+      }
+    };
     receive('match-loading', (loading: { token: number; pendingSeats: PlayerId[] }) => {
       if (loading.token < matchLoadToken) return;
       matchLoadToken = loading.token;
-      if (loading.pendingSeats.length > 0 && !releaseMatchWait) {
-        void trackGameAssetPreparation(new Promise<void>(resolve => { releaseMatchWait = resolve; }), true);
-      } else if (loading.pendingSeats.length === 0) {
+      pendingLoadSeats = loading.pendingSeats;
+      debugRecorder.event('network.match-loading', loading);
+      if (pendingLoadSeats.length > 0) {
+        if (!releaseMatchWait) void trackGameAssetPreparation(new Promise<void>(resolve => { releaseMatchWait = resolve; }), true);
+        if (preparedLoadToken === matchLoadToken) setAssetPreparationStatus('Waiting for other Players to finish loading…');
+        acknowledgeMatchLoad();
+      } else {
         setAssetPreparationStatus();
         releaseMatchWait?.();
         releaseMatchWait = undefined;
       }
     });
-    const applyOnlineState = (state: GameState) => {
+    const applyOnlineState = (state: GameState, revision: number) => {
+      snapshots.display(revision);
       const stateStartedAt = performance.now();
       const enteringBattle = game.classList.contains('hidden');
       if (enteringBattle) disposeLobbyModelPreviews();
@@ -1807,7 +1801,6 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       else startResolvedFireSpell(previousGameState, gameState);
       const arenaChanged = previousArenaId !== visualArena().id || previousBoardSize !== gameState.boardSize;
       const shouldFitCamera = enteringBattle || arenaChanged;
-      if (gameState.phase !== 'choosing-combat-stack') { combatStackSelectionKey = ''; selectedCombatCardIds.clear(); combatStackSubmittedPlayerIds = []; }
       const onlineArena = visualArena();
       if (enteringBattle || arenaChanged) {
         lightingArenaId = onlineArena.id;
@@ -1841,32 +1834,48 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       arena: (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
       characters: Object.values(state.players).map(player => player.character),
     });
-    let queuedState: GameState | undefined;
+    const scenePreparations = new Map<string, Promise<void>>();
+    const prepareOnlineScene = (resources: ReturnType<typeof resourceSelection>) => {
+      const key = JSON.stringify(resources);
+      let preparation = scenePreparations.get(key);
+      if (!preparation) {
+        preparation = waitForOnlineMatchResources(prepareGameResources(resources.arena, resources.characters)).then(ready => {
+          if (!ready) debugRecorder.event('render.online-assets-in-background', { arena: resources.arena });
+        }).catch(error => reportDiagnosticError('Could not prepare some online match resources.', error));
+        scenePreparations.set(key, preparation);
+      }
+      return preparation;
+    };
+    let queuedState: { state: GameState; token: number; revision: number } | undefined;
     let preparingState = false;
-    receive('state', (state: GameState) => {
-      if (preparingState) { queuedState = state; return; }
+    receive('state', view => {
+      if (!view.online) {
+        notify('Multiplayer versions differ. Update the server and reload the game.');
+        return;
+      }
+      if (!snapshots.acceptState()) return;
+      const state = presentationState(view);
+      const revision = snapshots.revision;
+      if (preparingState) { queuedState = { state, token: matchLoadToken, revision }; return; }
       const resources = resourceSelection(state);
       const previousResources = resourceSelection(gameState);
-      const needsPreparation = game.classList.contains('hidden') || matchLoadToken !== acknowledgedLoadToken
+      const needsPreparation = game.classList.contains('hidden') || matchLoadToken !== preparedLoadToken
         || JSON.stringify(resources) !== JSON.stringify(previousResources);
-      if (!needsPreparation) { applyOnlineState(state); return; }
+      if (!needsPreparation) { applyOnlineState(state, revision); return; }
       preparingState = true;
-      queuedState = state;
+      queuedState = { state, token: matchLoadToken, revision };
       void trackGameAssetPreparation((async () => {
         while (queuedState) {
           const next = queuedState;
           queuedState = undefined;
-          const required = resourceSelection(next);
-          await prepareGameResources(required.arena, required.characters);
+          await prepareOnlineScene(resourceSelection(next.state));
           if (queuedState) continue;
           if (room !== connectedRoom) return;
-          applyOnlineState(next);
-          await new Promise(resolve => setTimeout(resolve, 0));
-          await prepareVisibleGameGraphics();
+          applyOnlineState(next.state, next.revision);
+          preparedLoadToken = next.token;
+          acknowledgeMatchLoad();
+          if (releaseMatchWait) setAssetPreparationStatus('Waiting for other Players to finish loading…');
         }
-        acknowledgedLoadToken = matchLoadToken;
-        if (matchLoadToken && connectedRoom && room === connectedRoom) connectedRoom.send('assets-ready', { token: matchLoadToken });
-        if (releaseMatchWait) setAssetPreparationStatus('Waiting for other Players to finish loading…');
       })(), true).catch(error => reportDiagnosticError('Could not prepare online match resources.', error)).finally(() => { preparingState = false; });
     });
     receive('error', (message: string) => {
@@ -1880,39 +1889,41 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       notify(message);
     });
     receive('notice', (message: string) => { debugRecorder.event('network.notice', message); notify(message); });
-    room.onError((code, message) => debugRecorder.event('network.error', { code, message }));
-    room.onDrop((code, reason) => {
-      if (room !== connectedRoom) return;
-      onlineReplayDownload.cancel();
-      pendingOnlineDanceSteps.clear();
-      debugRecorder.event('network.drop', { code, reason });
-      byId('connection').classList.add('reconnecting');
-      byId('connection').innerHTML = `<span></span> Reconnecting to room ${room?.roomId ?? ''}`;
-      notify('Connection lost. Reconnecting automatically…');
-    });
-    room.onReconnect(() => {
-      if (!room || room !== connectedRoom) return;
-      debugRecorder.event('network.reconnected');
-      byId('connection').classList.remove('reconnecting', 'disconnected');
-      byId('connection').innerHTML = `<span></span> Room ${room.roomId}`;
-      sendRoomMessage('ready');
-      notify('Reconnected to the room.');
-    });
-    room.onLeave((code, reason) => {
-      if (room !== connectedRoom) return;
-      onlineReplayDownload.cancel();
-      releaseMatchWait?.();
-      releaseMatchWait = undefined;
-      setAssetPreparationStatus();
-      pendingOnlineDanceSteps.clear();
-      debugRecorder.event('network.left', { code, reason });
-      if (!room) return;
-      // Keep credentials after transport failures and session takeover by another
-      // tab. Only the explicit Leave action forgets the saved session.
-      byId('connection').classList.remove('reconnecting');
-      byId('connection').classList.add('disconnected');
-      byId('connection').innerHTML = '<span></span> Disconnected';
-      notify('Could not reconnect to the room. Use the room link to try again.');
+    subscriptions.lifecycle({
+      error: (code, message) => debugRecorder.event('network.error', { code, message }),
+      drop(code, reason) {
+        if (room !== connectedRoom) return;
+        onlineReplayDownload.cancel();
+        pendingOnlineDanceSteps.clear();
+        debugRecorder.event('network.drop', { code, reason });
+        byId('connection').classList.add('reconnecting');
+        byId('connection').innerHTML = `<span></span> Reconnecting to room ${room?.roomId ?? ''}`;
+        notify('Connection lost. Reconnecting automatically…');
+      },
+      reconnect() {
+        if (!room || room !== connectedRoom) return;
+        debugRecorder.event('network.reconnected');
+        byId('connection').classList.remove('reconnecting', 'disconnected');
+        byId('connection').innerHTML = `<span></span> Room ${room.roomId}`;
+        sendRoomMessage('ready');
+        notify('Reconnected to the room.');
+      },
+      leave(code, reason) {
+        if (room !== connectedRoom) return;
+        onlineReplayDownload.cancel();
+        releaseMatchWait?.();
+        releaseMatchWait = undefined;
+        setAssetPreparationStatus();
+        pendingOnlineDanceSteps.clear();
+        debugRecorder.event('network.left', { code, reason });
+        if (!room) return;
+        // Keep credentials after transport failures and session takeover by another
+        // tab. Only the explicit Leave action forgets the saved session.
+        byId('connection').classList.remove('reconnecting');
+        byId('connection').classList.add('disconnected');
+        byId('connection').innerHTML = '<span></span> Disconnected';
+        notify('Could not reconnect to the room. Use the room link to try again.');
+      },
     });
     sendRoomMessage('ready');
     document.querySelector('.mode-grid')?.classList.add('hidden');
@@ -1933,14 +1944,14 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
   }
 }
 
-function sendRoomMessage(type: string, data?: unknown) {
+function sendRoomMessage<K extends keyof ClientMessages>(type: K, ...args: ClientArgs<K>) {
   if (!room) {
     debugRecorder.event('network.send-unavailable', { type });
     return;
   }
-  debugRecorder.event('network.send', { type, data });
+  debugRecorder.event('network.send', { type, data: args[0] });
   try {
-    room.send(type, data);
+    send(room, type, ...args);
   } catch (error) {
     debugRecorder.event('network.send-failed', { type, error: error instanceof Error ? error.message : String(error) });
     throw error;
@@ -2072,7 +2083,7 @@ function renderOnlineLobby() {
         return;
       }
       highlight();
-      if (joined) sendRoomMessage('select-character', button.dataset.character);
+      if (joined) sendRoomMessage('select-character', button.dataset.character as OnlineCharacter);
     });
   });
   renderLobbyModelPreviews();
@@ -2230,14 +2241,14 @@ function dispatch(command: GameCommand, fromBot = false) {
   const obiWanPowerVisualIntent = obiWanPowerVisualIntentForCommand(gameState, command);
   const orkkVisualIntent = orkkVisualIntentForCommand(gameState, command);
   const spectreVisualIntent = spectreVisualIntentForCommand(gameState, command);
-  const movementCancellationTarget = command.type === 'cancel-movement' || command.type === 'undo-last-action' && canUndoMovement(gameState, command.playerId) ? obiWanMovementCancellationTarget(gameState, command.playerId) : null;
+  const movementCancellationTarget = command.type === 'cancel-movement' || command.type === 'undo-last-action' && (onlineInfo(gameState)?.canUndoMovement ?? canUndoMovement(gameState, command.playerId)) ? obiWanMovementCancellationTarget(gameState, command.playerId) : null;
   if (mode === 'online') {
     if (!room || !localSeat) {
       debugRecorder.event('command.rejected', { command, error: 'Waiting for seat assignment' });
       return notify('Waiting for your seat assignment.');
     }
     if (movementCancellationTarget) {
-      const path = movementCancellationPath(gameState, command.playerId, movementCancellationTarget);
+      const path = onlineInfo(gameState)?.returnPath ?? movementCancellationPath(gameState, command.playerId, movementCancellationTarget);
       beginObiWanCancellationReturn(command.playerId, movementCancellationTarget,
         movementCancellationVisualPath(command.playerId, gameState.players[command.playerId].position, path));
     }
@@ -2410,10 +2421,11 @@ function renderUI(combatAlreadyRendered = false) {
   byId('activeStats').innerHTML = `<span>MOV <b>${actor.movementRemaining}/${effectiveMoveRange(actor)}</b></span><span>ACTIONS <b>${actor.actionsRemaining}/2</b></span><span>ATT. RANGE <b>${effectiveAttackRange(gameState, actor)}</b></span>`;
   const privatelyKnownTopIds = (actor.knownTopCardIds ?? []).filter((cardId, index) => actor.deck.at(-1 - index)?.cardId === cardId);
   const knownTopIds = privatelyKnownTopIds.length > 0 ? privatelyKnownTopIds : actor.knownTopCardId ? [actor.knownTopCardId] : [];
-  const knownDeckMarkup = knownTopIds.length > 0 ? `<span>DECK <b>${actor.deck.length}</b></span>${knownTopIds.map((cardId, index) => { const card = cardDefinition({ instanceId: '', cardId }); return `<button class="pile-button pile-clickable known-deck" data-known-top-card="${card.id}" title="Known Deck Card ${index + 1}: ${escapeHtml(card.name)}">TOP ${index + 1}</button>`; }).join('')}` : `<span>DECK <b>${actor.deck.length}</b></span>`;
+  const zoneSizes = onlineInfo(gameState)?.zones[actor.id];
+  const knownDeckMarkup = knownTopIds.length > 0 ? `<span>DECK <b>${zoneSizes?.deck ?? actor.deck.length}</b></span>${knownTopIds.map((cardId, index) => { const card = cardDefinition({ instanceId: '', cardId }); return `<button class="pile-button pile-clickable known-deck" data-known-top-card="${card.id}" title="Known Deck Card ${index + 1}: ${escapeHtml(card.name)}">TOP ${index + 1}</button>`; }).join('')}` : `<span>DECK <b>${zoneSizes?.deck ?? actor.deck.length}</b></span>`;
   const weaverMatch = Object.values(gameState.players).some((player) => player.character === 'kazka');
   const removedSinceChoice = Math.max(0, (actor.removedDeck?.length ?? 0) - (actor.weaverRemovedAtLastChoice ?? 0));
-  byId('piles').innerHTML = `${knownDeckMarkup}<span>HAND <b>${actor.hand.length}</b></span>${actor.discard.length > 0 ? `<button class="pile-button pile-clickable" id="discardPileButton" title="Open Discard Deck">DISCARD <b>${actor.discard.length}</b></button>` : `<span>DISCARD <b>0</b></span>`}${weaverMatch ? `<button class="pile-button pile-clickable" id="removedPileButton" title="Open Removed Deck · ${removedSinceChoice} added since the last Choice Event">REMOVE <b>${actor.removedDeck?.length ?? 0}</b></button>` : ''}`;
+  byId('piles').innerHTML = `${knownDeckMarkup}<span>HAND <b>${zoneSizes?.hand ?? actor.hand.length}</b></span>${actor.discard.length > 0 ? `<button class="pile-button pile-clickable" id="discardPileButton" title="Open Discard Deck">DISCARD <b>${actor.discard.length}</b></button>` : `<span>DISCARD <b>0</b></span>`}${weaverMatch ? `<button class="pile-button pile-clickable" id="removedPileButton" title="Open Removed Deck · ${removedSinceChoice} added since the last Choice Event">REMOVE <b>${actor.removedDeck?.length ?? 0}</b></button>` : ''}`;
   byId('discardPileButton')?.addEventListener('click', () => { discardViewerPlayerId = actor.id; discardViewerKind = 'discard'; renderDiscardModal(); });
   byId('removedPileButton')?.addEventListener('click', () => { discardViewerPlayerId = actor.id; discardViewerKind = 'removed'; renderDiscardModal(); });
   document.querySelectorAll<HTMLElement>('[data-known-top-card]').forEach((button) => {
@@ -2612,7 +2624,7 @@ function renderUI(combatAlreadyRendered = false) {
     cancelDanceButton.disabled = !canLocalAct(actor.id); cancelDanceButton.title = 'End this Dash and its penalty immunity, keeping your turn and any unused pre-Dash MOV.';
   }
   const canCancelMovement = select.kind !== 'perk' && !hasPendingPerkChoice(gameState)
-    && canUndoMovement(gameState, actor.id) && canLocalAct(actor.id);
+    && (onlineInfo(gameState)?.canUndoMovement ?? canUndoMovement(gameState, actor.id)) && canLocalAct(actor.id);
   cancelMovementButton.textContent = 'Cancel movement (C / Ctrl+Z)';
   cancelMovementButton.classList.toggle('hidden', !canCancelMovement);
   cancelMovementButton.disabled = !canCancelMovement;
@@ -2794,7 +2806,7 @@ async function useCompletedReplay(save: boolean) {
     let replay = mode === 'hotseat' ? completedHotseatReplay : cachedOnlineReplay;
     const replayRoom = room;
     if (!replay && mode === 'online' && replayRoom) {
-      replay = await onlineReplayDownload.request(summary, id => replayRoom.send('match-replay-request', id));
+      replay = await onlineReplayDownload.request(summary, id => send(replayRoom, 'match-replay-request', id));
       if (room === replayRoom && onlineReplaySummary?.id === summary.id) cachedOnlineReplay = replay;
     }
     if (!replay) return notify('The match replay is unavailable.');
@@ -2911,8 +2923,8 @@ function characterTraitHtml(ru: boolean) {
         ? 'Spirit Form запрещает использовать карты, в названии которых есть “Bless”. Негативные модификаторы MOV применяются к общему запасу John и не уменьшают собственный 1 MOV формы. Исключение: если John в одном ходу вошёл в Form, потратил её MOV, вышел, затем потратил весь оставшийся общий MOV и вошёл снова, повторный вход даёт 0 MOV. Если общий MOV ещё остался, повторный вход даёт 1 MOV. Полностью потраченный MOV формы уменьшает общий запас на 1 при выходе; возвраты за занятые клетки его не увеличивают. Форма проходит сквозь врагов, Объекты, Щиты и Стены. Blessing создаёт Stoic Shell: восстанавливает 1 HP в начале хода, без накопления. Урон снимает Stoic Shell.'
         : 'Spirit Form prevents Cards containing “Bless” in their name from being used. Judgement cannot pay for Guard or Dash and is automatically Removed during overstacking or at the end of John’s turn. Negative MOV modifiers affect John’s cumulative pool and never reduce the Form’s own 1 MOV. Exception: if John enters the Form, spends its MOV, exits, spends all remaining cumulative MOV, and enters again during the same turn, that second entry has 0 MOV. If cumulative MOV remains, re-entry still grants 1 MOV. Fully spending the Form’s MOV subtracts 1 from the cumulative pool on exit; occupied-Square refunds do not increase it. The Form crosses enemies, Objects, Shields, and Walls. Blessings create Stoic Shell: restore 1 HP at turn start, without stacking. HP Damage removes Stoic Shell.',
       status: ru
-        ? `Сейчас: ${player.spiritForm ? 'Spirit Form активна' : 'обычная форма'} · Stoic Shell ${player.stoicShell ? 'активна' : 'неактивна'} · отложено Blessing: ${player.queuedBlessingCardIds.length}.`
-        : `Current state: ${player.spiritForm ? 'Spirit Form active' : 'normal form'} · Stoic Shell ${player.stoicShell ? 'active' : 'inactive'} · queued Blessings: ${player.queuedBlessingCardIds.length}.`,
+        ? `Сейчас: ${player.spiritForm ? 'Spirit Form активна' : 'обычная форма'} · Stoic Shell ${player.stoicShell ? 'активна' : 'неактивна'} · отложено Blessing: ${onlineInfo(gameState)?.zones[player.id]?.queuedBlessings ?? player.queuedBlessingCardIds.length}.`
+        : `Current state: ${player.spiritForm ? 'Spirit Form active' : 'normal form'} · Stoic Shell ${player.stoicShell ? 'active' : 'inactive'} · queued Blessings: ${onlineInfo(gameState)?.zones[player.id]?.queuedBlessings ?? player.queuedBlessingCardIds.length}.`,
     },
   }[traitCharacter];
   return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>${ru ? 'ОСОБЕННОСТЬ ПЕРСОНАЖА' : 'CHARACTER TRAIT'}</small><h3>${escapeHtml(copy.trait)}</h3></div></header><p>${escapeHtml(copy.description)}</p>${copy.detail ? `<p class="character-hint-detail">${escapeHtml(copy.detail)}</p>` : ''}<strong>${escapeHtml(copy.status)}</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>${ru ? 'ДАЛЬНОСТЬ АТАКИ' : 'ATTACK RANGE'} <b>${player.attackRange}</b></span></footer></article>`;
@@ -3108,7 +3120,7 @@ function renderKamelotRemovalModal() {
   ].filter(({ card }) => isNegativeStatusCard(card));
   const cards = options.map(({ card: instance, pile, position }) => {
     const card = cardDefinition(instance);
-    return `<button type="button" class="kamelot-removal-card card ${cardVisualClass(card)}" data-kamelot-remove="${escapeHtml(instance.instanceId)}"><span>${pile.toUpperCase()} · ${position} FROM TOP</span><strong>${cardNameHtml(card, true)}</strong><div><b>${card.value}</b> STATUS VALUE</div><small>${cardRulesHtml(card)}</small></button>`;
+    return `<button type="button" class="kamelot-removal-card card ${cardVisualClass(card)}" data-kamelot-remove="${escapeHtml(instance.instanceId)}"><span>${pile.toUpperCase()}${pile === 'Deck' && mode === 'online' ? '' : ' · ' + position + ' FROM TOP'}</span><strong>${cardNameHtml(card, true)}</strong><div><b>${card.value}</b> STATUS VALUE</div><small>${cardRulesHtml(card)}</small></button>`;
   }).join('');
   modal.innerHTML = `<div class="choice-dialog kamelot-removal-dialog"><span>KAMELOT STANCE · LEVEL 3</span><h2 id="kamelotRemovalTitle">Remove Cards or gain Overpower</h2><p>Remove up to ${pending.remaining} more negative Card${pending.remaining === 1 ? '' : 's'} from Hand, Deck or Discard. Finish now to gain ${pending.remaining} Overpower Card${pending.remaining === 1 ? '' : 's'} instead.</p><div class="kamelot-removal-grid">${cards}</div><button type="button" class="choice-decline" id="kamelotRemovalFinish">Finish · gain ${pending.remaining} Overpower</button></div>`;
   modal.querySelectorAll<HTMLButtonElement>('[data-kamelot-remove]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'kamelot-remove', playerId: pending.playerId, cardInstanceId: button.dataset.kamelotRemove! })));
@@ -4448,7 +4460,7 @@ function renderCombatReveal() {
     const pending = gameState.pendingAttack;
     const combatants = [pending.attackerId, pending.defenderId];
     const localCombatSelections = (gameState as GameState & { combatStackSelections?: Partial<Record<PlayerId, string[]>> }).combatStackSelections ?? {};
-    const submittedIds = [...new Set([...(mode === 'online' ? combatStackSubmittedPlayerIds : []), ...combatants.filter((id) => localCombatSelections[id] !== undefined)])];
+    const submittedIds = mode === 'online' ? onlineSnapshots.submitted : combatants.filter(id => localCombatSelections[id] !== undefined);
     if (viewer && !combatants.includes(viewer)) {
       const submissionStatus = combatants
         .map((id) => `${escapeHtml(gameState.players[id].name)}: ${submittedIds.includes(id) ? 'SUBMITTED' : 'CHOOSING'}`)
@@ -4458,14 +4470,12 @@ function renderCombatReveal() {
     }
     const combatSeat = viewer ?? combatants.find((id) => localCombatSelections[id] === undefined);
     if (!combatSeat) return;
-    const key = `${pending.cardInstanceId}:${pending.defenderId}`;
-    if (combatStackSelectionKey !== key) { combatStackSelectionKey = key; selectedCombatCardIds.clear(); combatStackSubmittedPlayerIds = []; }
-    if (mode === 'hotseat') combatStackSubmittedPlayerIds = submittedIds;
+    const combatStackSubmittedPlayerIds = submittedIds;
     const player = gameState.players[combatSeat];
     const attacker = combatSeat === pending.attackerId;
-    const applicableIds = new Set(applicableCombatCardInstanceIds(gameState, combatSeat));
+    const applicableIds = new Set(onlineInfo(gameState)?.combatCards ?? applicableCombatCardInstanceIds(gameState, combatSeat));
     const applicable = player.hand.filter((instance) => applicableIds.has(instance.instanceId));
-    const mightAvailable = !pending.heatedDebateStackOnly && combatSeat === pending.attackerId && combatAttackBoostApplicable(gameState) && player.character === 'wreckna' && player.movementRemaining > 0 && Boolean(activeWrecknaPhylactery(gameState, player.id, 'might'));
+    const mightAvailable = onlineInfo(gameState)?.might ?? (!pending.heatedDebateStackOnly && combatSeat === pending.attackerId && combatAttackBoostApplicable(gameState) && player.character === 'wreckna' && player.movementRemaining > 0 && Boolean(activeWrecknaPhylactery(gameState, player.id, 'might')));
     const submitted = submittedIds.includes(combatSeat);
     const opponentId = combatSeat === pending.attackerId ? pending.defenderId : pending.attackerId;
     const heldExhaust = player.hand.filter((card) => card.cardId === 'exhaust').length;
@@ -4484,7 +4494,7 @@ function renderCombatReveal() {
     const zeroValueExhaustNote = heldExhaust && ownResolvedValue <= 0
       ? `Exhaust cannot be attached: your played ${attacker ? 'Attack' : 'Defend'} Card resolved to 0 Value or less.`
       : '';
-    if (applicable.length === 0 && localCombatSelections[combatSeat] !== undefined) {
+    if (applicable.length === 0 && submitted && (mode === 'hotseat' || !mightAvailable)) {
       modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT STACK · LIVE</span><h2>Attack and Defence Revealed</h2><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div><div class="combat-stack-private combat-stack-waiting"><h3>No applicable Combat Card</h3>${zeroValueExhaustNote ? `<p class="combat-stack-rule-note">${escapeHtml(zeroValueExhaustNote)}</p>` : '<p>Your no-card choice was submitted automatically.</p>'}<div class="combat-ack-status">Waiting for ${escapeHtml(gameState.players[opponentId].name)} to finish their private choice.</div></div></div>`;
       return;
     }
@@ -4783,6 +4793,9 @@ function renderOpponentHand() {
     const opponent = gameState.players[opponentId];
     const ownerColor = playerUiColor(opponentId);
     const visibleHand = opponent.hand.filter((card) => !unreleasedBlessingForCard(card.instanceId));
+    const hidden = Math.max(0, (onlineInfo(gameState)?.zones[opponentId]?.hand ?? opponent.hand.length) - opponent.hand.length);
+    const hiddenCards = '<div class="opponent-card card-back" title="Unrevealed opponent card"></div>'.repeat(hidden);
+    const total = visibleHand.length + hidden;
     const cards = visibleHand.map((instance) => {
       const card = cardDefinition(instance);
       if (!isCardRevealedToOpponents(opponent, instance, viewerId) && card.kind !== 'status') return `<div class="opponent-card card-back" title="Unrevealed opponent card"></div>`;
@@ -4792,7 +4805,7 @@ function renderOpponentHand() {
       const title = forcedLabel ? `Soul Strike: ${forcedLabel.toLowerCase()} with ${card.name} next` : `Revealed: ${card.name} — value ${value}`;
       return `<div class="opponent-card revealed ${cardVisualClass(card)} ${forcedUse ? 'soul-strike-marked' : ''}"${oraclePulseAttributes(instance.instanceId)} data-preview-card="${card.id}" data-preview-instance="${escapeHtml(instance.instanceId)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><span>${card.kind}</span><strong>${cardNameHtml(card)}</strong><b>${value}</b>${forcedLabel ? `<em>${forcedLabel}</em>` : ''}</div>`;
     }).join('');
-    return `<section class="opponent-hand-panel seat-${opponentId.toLowerCase()} opponent-row-${index + 1}" style="--owner-color:${ownerColor}"><span><strong class="opponent-owner-name">${escapeHtml(opponent.name.toUpperCase())}</strong><span> · ${visibleHand.length} CARD${visibleHand.length === 1 ? '' : 'S'}</span></span><div class="opponent-hand">${cards}</div></section>`;
+    return `<section class="opponent-hand-panel seat-${opponentId.toLowerCase()} opponent-row-${index + 1}" style="--owner-color:${ownerColor}"><span><strong class="opponent-owner-name">${escapeHtml(opponent.name.toUpperCase())}</strong><span> · ${total} CARD${total === 1 ? '' : 'S'}</span></span><div class="opponent-hand">${cards}${hiddenCards}</div></section>`;
   }).join('');
   if (!updateCardPanelMarkup(container, markup)) return;
   container.querySelectorAll<HTMLElement>('[data-preview-card]').forEach((element) => {
@@ -11841,6 +11854,8 @@ function updateObiWanLightsaberLightPosition(group: THREE.Group) {
 }
 
 function obiWanMovementCancellationTarget(state: GameState, playerId: PlayerId): Cell | null {
+  const permissions = onlineInfo(state);
+  if (permissions) return permissions.returnSquare ?? null;
   if (state.players[playerId]?.character !== 'shinobi' || state.movementUndo?.playerId !== playerId) return null;
   try {
     const restored = JSON.parse(state.movementUndo.stateJson) as GameState;

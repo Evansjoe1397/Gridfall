@@ -3,6 +3,18 @@ import { RECONNECT_MAX_DELAY_MS, RECONNECT_MAX_RETRIES } from '../shared/reconne
 
 type SessionStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+export async function waitForOnlineMatchResources(resources: Promise<void>, waitMs = 12_000): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      resources.then(() => true),
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), waitMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Shared across tabs on the same origin. Retain sessionStorage as a migration
 // source for sessions created before shared storage was introduced.
 export class OnlineSessions {
@@ -34,13 +46,15 @@ export class OnlineSessions {
   }
 }
 
-export function trackOnlineSession(room: Room, sessions: OnlineSessions, isCurrent = () => true): void {
+export function trackOnlineSession(room: Room, sessions: OnlineSessions, isCurrent = () => true) {
   sessions.save(room.roomId, room.reconnectionToken);
   room.reconnection.minUptime = 0;
   room.reconnection.maxRetries = RECONNECT_MAX_RETRIES;
   room.reconnection.maxDelay = RECONNECT_MAX_DELAY_MS;
-  room.onReconnect(() => {
+  const onReconnect = () => {
     // The SDK emits onReconnect before assigning the rotated token.
     queueMicrotask(() => { if (isCurrent()) sessions.save(room.roomId, room.reconnectionToken); });
-  });
+  };
+  room.onReconnect(onReconnect);
+  return () => room.onReconnect.remove(onReconnect);
 }

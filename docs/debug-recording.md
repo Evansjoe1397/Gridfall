@@ -1,5 +1,7 @@
 # Match debug dumps
 
+For online games, the server timeline and `server.current` contain only the common view. A reconstructed server state omits private hands, draw order, submitted card IDs, undo payloads and private decisions. Client records can include the recording player's own cards and inputs. See [Multiplayer visibility and diagnostics](colyseus.md#diagnostic-and-replay-boundaries).
+
 Recording starts automatically when a local game starts or an online connection is attempted. It continues with the developer panel closed. This is a diagnostic recording, not a deterministic replay or a video.
 
 ## Player workflow

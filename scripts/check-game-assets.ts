@@ -39,6 +39,15 @@ assert.equal(loading.acknowledge(first, 'P1'), false, 'Late acknowledgements can
 assert.ok(loading.acknowledge(loading.snapshot().token, 'P1'));
 assert.ok(loading.remove('P2'));
 assert.equal(loading.blocked, false);
+assert.deepEqual(loading.expire(loading.snapshot().token), [], 'An already loaded round has no seats to expire.');
+assert.ok(loading.prepare('pipe:3', ['P1', 'P2']));
+const third = loading.snapshot().token;
+assert.equal(loading.acknowledge(third, 'P1'), true);
+assert.deepEqual(loading.expire(first), [], 'A timed-out earlier round cannot release the current round.');
+assert.equal(loading.blocked, true);
+assert.deepEqual(loading.expire(third), ['P2'], 'The deadline releases the remaining seat without changing the match token.');
+assert.equal(loading.blocked, false);
+assert.deepEqual(loading.snapshot(), { token: third, pendingSeats: [] });
 
 // Exercise the actual build hook and production static middleware, without a browser.
 const plugin = gameAssetsPlugin();
