@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, cardDefinition, createPipeTestState, createTrenchTestState, distance, effectiveMoveRange, isShallowWater, movementCost, movementPath, type BoardObject, type Cell, type GameState } from '../shared/game.ts';
+import { applyCommand, cardDefinition, createPipeTestState, createTrenchTestState, distance, effectiveMoveRange, isShallowWater, isWindwalkerEnemyTransit, movementCost, movementPath, type BoardObject, type Cell, type GameState } from '../shared/game.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 const step = (state: GameState, command: Parameters<typeof applyCommand>[1]): GameState => {
@@ -8,7 +8,7 @@ const step = (state: GameState, command: Parameters<typeof applyCommand>[1]): Ga
   return result.state;
 };
 
-assert.equal(cardDefinition({ instanceId: 'windwalker-description', cardId: 'windwalker-stance' }).levelEffects?.[2], 'Move between adjacent Squares for 1 MOV. May pass through enemies and Objects, but not Wall Objects. Finish on an unoccupied Square. Ignore negative movement effects.');
+assert.equal(cardDefinition({ instanceId: 'windwalker-description', cardId: 'windwalker-stance' }).levelEffects?.[2], 'Move between adjacent Squares across any terrain for 1 MOV. May pass through enemies and Objects, but not Wall Objects. Finish on an unoccupied Square. Ignore negative movement effects.');
 assert.equal(cardDefinition({ instanceId: 'windwalker-description', cardId: 'windwalker-stance' }).levelEffects?.[1], '+2 MOV, instead');
 const windwalkerAt = (level: 1 | 2 | 3, movementRemaining: number, moveRange = 2): GameState => {
   const state = createPipeTestState(true, 'merylin', 'dummy');
@@ -121,9 +121,37 @@ assert.deepEqual(crossed.players.P2.position, cell('C4'));
 assert.equal(crossed.players.P2.hp, corridor.players.P2.hp, 'Passing through an enemy causes no Damage.');
 assert.equal(crossed.objects.find((object) => object.id === 'transit-box')?.hp, 3, 'Passing through a Box leaves it intact.');
 for (const destination of ['C4', 'D4']) {
-  assert.deepEqual(movementPath(corridor, corridor.players.P1, cell(destination)), [], 'An occupied Square cannot be a final destination.');
-  assert.equal(applyCommand(corridor, { type: 'move', playerId: 'P1', to: cell(destination) }).ok, false);
+  assert.deepEqual(movementPath(corridor, corridor.players.P1, cell(destination)), [], 'Routes meant to finish movement keep empty destinations.');
 }
+const stopOnEnemy = { type: 'move', playerId: 'P1', to: cell('C4') } as const;
+const inTransit = step(corridor, stopOnEnemy);
+assert.equal(isWindwalkerEnemyTransit(inTransit, inTransit.players.P1), true);
+assert.equal(inTransit.players.P1.movementRemaining, 3, 'A step onto an enemy costs 1 MOV.');
+assert.equal(applyCommand(inTransit, { type: 'end-turn', playerId: 'P1' }).ok, false, 'Windwalker cannot end the turn on an enemy.');
+assert.equal(applyCommand(inTransit, { type: 'guard', playerId: 'P1' }).ok, false, 'Guard cannot end Windwalker movement on an enemy.');
+assert.equal(applyCommand(corridor, { type: 'move', playerId: 'P1', to: cell('D4') }).ok, false, 'Objects can be crossed as part of a route.');
+const afterTransit = step(inTransit, { type: 'move', playerId: 'P1', to: cell('E4') });
+assert.equal(isWindwalkerEnemyTransit(afterTransit, afterTransit.players.P1), false);
+assert.equal(afterTransit.players.P1.movementRemaining, crossed.players.P1.movementRemaining, 'Split and complete routes cost the same MOV.');
+assert.equal(step(afterTransit, { type: 'end-turn', playerId: 'P1' }).activePlayerId, 'P2');
+const undone = step(inTransit, { type: 'cancel-movement', playerId: 'P1' });
+assert.deepEqual(undone.players.P1.position, corridor.players.P1.position);
+assert.equal(undone.players.P1.movementRemaining, corridor.players.P1.movementRemaining);
+
+const lastStep = corridorState();
+lastStep.players.P1.movementRemaining = 1;
+assert.equal(applyCommand(lastStep, stopOnEnemy).ok, false, 'The last MOV cannot be spent to enter an enemy Square.');
+
+const crowded = corridorState();
+crowded.objects.find(object => object.id === 'transit-box')!.position = cell('E4');
+crowded.players.P3 = { ...structuredClone(crowded.players.P2), id: 'P3', position: cell('D4') };
+crowded.players.P1.movementRemaining = 3;
+assert.equal(applyCommand(crowded, { type: 'move', playerId: 'P1', to: cell('D4') }).ok, false, 'One MOV is insufficient if both exits are beyond another occupied Square.');
+crowded.players.P1.movementRemaining = 4;
+const insideCrowd = step(step(crowded, stopOnEnemy), { type: 'move', playerId: 'P1', to: cell('D4') });
+assert.equal(insideCrowd.players.P1.movementRemaining, 2);
+const escapedCrowd = step(insideCrowd, { type: 'move', playerId: 'P1', to: cell('F4') });
+assert.equal(escapedCrowd.players.P1.movementRemaining, 0, 'Windwalker can spend her final MOV reaching a free Square past a group.');
 const noExitMovement = corridorState();
 noExitMovement.players.P1.movementRemaining = 2;
 assert.equal(applyCommand(noExitMovement, { type: 'move', playerId: 'P1', to: cell('E4') }).ok, false, 'Merylin must have enough MOV to finish beyond the occupied Squares.');
@@ -155,18 +183,22 @@ diagonal.players.P2.position = cell('C2');
 assert.deepEqual(movementPath(diagonal, diagonal.players.P1, cell('C3')), [cell('C3')], 'Passable occupants do not close a diagonal corner.');
 assert.equal(applyCommand(diagonal, { type: 'move', playerId: 'P1', to: cell('C3') }).ok, true);
 
-for (const origin of ['C7', 'D5']) {
+for (const [origin, exit] of [['C7', 'C6'], ['D5', 'D6'], ['D5', 'E6'], ['C4', 'D3'], ['B2', 'C3']] as const) {
   const highground = createTrenchTestState(true, 'merylin', 'dummy');
   highground.phase = 'active'; highground.activePlayerId = 'P1'; highground.objects = [];
   highground.players.P1.position = cell(origin);
   highground.players.P2.position = cell('H8');
   highground.players.P1.freeMoveUsed = true;
   highground.players.P1.movementRemaining = 1;
-  highground.players.P1.spellEcho = [null, null, { instanceId: `climb-${origin}`, cardId: 'windwalker-stance' }];
+  highground.players.P1.spellEcho = [null,
+    { instanceId: 'climb-level-two', cardId: 'windwalker-stance' },
+    { instanceId: 'climb-level-three', cardId: 'windwalker-stance' }];
+  const destination = cell(exit);
+  const lowerLevel = step(highground, { type: 'use-echo-perk', playerId: 'P1', position: 2 });
+  assert.notDeepEqual(movementPath(lowerLevel, lowerLevel.players.P1, destination), [destination], `Level 2 still follows the terrain rule at ${origin}–${exit}.`);
   const used = step(highground, { type: 'use-echo-perk', playerId: 'P1', position: 3 });
   used.players.P1.movementRemaining = 1;
-  const destination = cell(origin === 'C7' ? 'C6' : 'D6');
-  assert.deepEqual(movementPath(used, used.players.P1, destination), [destination], 'Level 3 can climb from a Slide or Trench to adjacent High Ground.');
+  assert.deepEqual(movementPath(used, used.players.P1, destination), [destination], `Level 3 can take the direct step from ${origin} to ${exit}.`);
   const climbed = step(used, { type: 'move', playerId: 'P1', to: destination });
   assert.equal(climbed.players.P1.movementRemaining, 0, 'The ascent costs exactly 1 MOV.');
 }

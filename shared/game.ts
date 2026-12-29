@@ -182,7 +182,7 @@ export const CARDS: readonly Card[] = [
   { id: 'heated-debate', name: '(Heated Debate)', kind: 'combat', value: 0, narrative: true, effectText: "Use in combat to cancel the enemy Card's post-combat effects. Remove when Discarded." },
   { id: 'escalation', name: '(Escalation)', kind: 'attack', value: 2, narrative: true, effectText: "Before combat: deal 1 Damage to the target if Headache is on top of their Removed Deck or in their Hand. After combat: add Headache to the target's Hand, then trigger a Narration effect." },
   { id: 'mockingjay', name: 'Mockingjay', kind: 'attack', value: 1, effectText: 'Before combat: unless Blocked, the target chooses to discard their chosen Defend Card or let Kazka draw 1 Card after combat.', specialEffectText: 'After combat: you may discard a Narrative Card from your Hand to trigger a Narrative effect.' },
-  { id: 'windwalker-stance', name: 'Windwalker Stance', kind: 'perk', value: 1, levelEffects: ['Restore 1 spent MOV. Summon until end of turn', '+2 MOV, instead', 'Move between adjacent Squares for 1 MOV. May pass through enemies and Objects, but not Wall Objects. Finish on an unoccupied Square. Ignore negative movement effects.'] },
+  { id: 'windwalker-stance', name: 'Windwalker Stance', kind: 'perk', value: 1, levelEffects: ['Restore 1 spent MOV. Summon until end of turn', '+2 MOV, instead', 'Move between adjacent Squares across any terrain for 1 MOV. May pass through enemies and Objects, but not Wall Objects. Finish on an unoccupied Square. Ignore negative movement effects.'] },
   { id: 'barbarian-stance', name: 'Barbarian Stance', kind: 'perk', value: 1, levelEffects: ['Lose 1 MOV, then gain +1 ATT for your next Attack', '+1 ATT. Summon', 'Restore all MOV. Your next Attack applies Headache to its target'] },
   { id: 'kamelot-stance', name: 'Kamelot Stance', kind: 'perk', value: 1, levelEffects: ['Turn a Square you occupy into your Base Square or add +1 to its value. Maximum 3 changes.', 'Summon', 'Remove up to 2 negative cards. Gain 1 Overpower for each card you didn’t remove.'] },
   { id: 'overpower', name: 'Overpower', kind: 'combat', value: 1, effectText: 'Add +1 to Attack Card value when attacking a diagonal enemy. Discard automatically. Remove when Discarded.' },
@@ -266,7 +266,7 @@ export const CARDS: readonly Card[] = [
     extraInfo: 'Chain Lightning favors longer chains that destroy Objects and hit enemies repeatedly. Columns and Flood Buttons can be targeted but remain intact.',
   },
   { id: 'magic-hand', name: 'Magic Hand', kind: 'perk', value: 1, levelEffects: ['Move an Object up to 3 Squares in a straight line to the chosen Square. Target Range 5', 'Global target Range', 'Can push enemies; global movement distance. Move the target to the chosen Square, transferring unused travel distance to a collided Object or character'], effectText: 'Consume: Gain 1 Action.' },
-  { id: 'shizzle', name: 'Shizzle', kind: 'perk', value: 1, levelEffects: ['Dash in a direct line for up to 2 Squares; may pass through all characters and board Objects. Ignore Slide effects; cannot climb from a Trench Slide onto High Ground', 'Deal 1 Damage to each enemy passed through', 'Increase the maximum Dash distance by 1 Square, up to 3'], effectText: 'Consume: Complete the Dash one Square at a time in any direction (3 Squares at Level 3).' },
+  { id: 'shizzle', name: 'Shizzle', kind: 'perk', value: 1, levelEffects: ['Dash in a straight line up to 2 Squares through characters and board Objects. Ignore Slide effects. Climbing directly from the Trench is blocked', 'Deal 1 Damage to each enemy passed through', 'Increase the maximum Dash distance by 1 Square, up to 3'], effectText: 'Consume: Complete the Dash one Square at a time in any direction (3 Squares at Level 3).' },
   { id: 'arcane-bolt', name: 'Arcane Bolt', kind: 'attack', value: 2, effectText: 'Gain +1 ATT until the end of the turn.', consumeText: 'Consume: Gain +2 ATT until the end of the turn instead.' },
   { id: 'snowball-effect', name: 'Snowball Effect', kind: 'attack', value: 1, effectText: "After combat, return this Card to Logan's Hand.", consumeText: 'Consume: After combat, draw 1 Card, then discard 1 Card.' },
   { id: 'mana-blast', name: 'Mana Blast', kind: 'attack', value: 1, effectText: 'The target may discard 1 Card. Gain 1 Mana Point if they refuse.', consumeText: 'Consume: +2 ATT. Gain 3 MP if the target refuses to discard.' },
@@ -2370,14 +2370,30 @@ export function isShallowWater(state: GameState, cell: Cell): boolean {
     || (THE_PIPE_ARENA.waterZones?.[2].includes(label) && isPipeZoneFlooded(state, 2))
     || false;
 }
-export function movementPath(state: GameState, player: PlayerState, destination: Cell): Cell[] {
+function hasOtherLivingPlayer(state: GameState, player: PlayerState, cell: Cell): boolean {
+  return Object.values(state.players).some(candidate => candidate.id !== player.id && candidate.hp > 0 && distance(candidate.position, cell) === 0);
+}
+
+export function isWindwalkerEnemyTransit(state: GameState, player: PlayerState, cell: Cell = player.position): boolean {
+  return player.character === 'merylin' && Boolean(player.windwalkerUnrestrictedMovement) && hasOtherLivingPlayer(state, player, cell);
+}
+
+export function movementPath(state: GameState, player: PlayerState, destination: Cell, options?: { allowWindwalkerTransit: boolean }): Cell[] {
   const windwalkerTraversal = player.character === 'merylin' && Boolean(player.windwalkerUnrestrictedMovement);
-  if (windwalkerTraversal) {
-    if (destination.x < 1 || destination.x > boardWidth(state) || destination.y < 0 || destination.y >= boardHeight(state)) return [];
-    const occupiedDestination = Object.values(state.players).some((candidate) => candidate.id !== player.id && candidate.hp > 0 && candidate.position.x === destination.x && candidate.position.y === destination.y)
-      || state.objects.some((object) => object.position.x === destination.x && object.position.y === destination.y);
-    if (occupiedDestination) return [];
+  const endsOnEnemy = windwalkerTraversal && hasOtherLivingPlayer(state, player, destination);
+  if (windwalkerTraversal && ((endsOnEnemy && !options?.allowWindwalkerTransit)
+    || state.objects.some(object => distance(object.position, destination) === 0))) return [];
+  const route = findMovementPath(state, player, destination);
+  if (endsOnEnemy && route.length > 0) {
+    // Windwalker steps each cost 1 MOV. Reserve enough to reach an empty Square.
+    const remaining = player.movementRemaining - route.length;
+    if (remaining < 1 || !findMovementPath(state, { ...player, position: destination }, undefined, remaining).length) return [];
   }
+  return route;
+}
+
+function findMovementPath(state: GameState, player: PlayerState, destination?: Cell, maximumCost = Infinity): Cell[] {
+  const windwalkerTraversal = player.character === 'merylin' && Boolean(player.windwalkerUnrestrictedMovement);
   const key = (cell: Cell) => `${cell.x},${cell.y}`;
   type MovementRoute = { cell: Cell; path: Cell[]; cost: number; diagonalSteps: number };
   const queue: MovementRoute[] = [{ cell: player.position, path: [], cost: 0, diagonalSteps: 0 }];
@@ -2389,27 +2405,30 @@ export function movementPath(state: GameState, player: PlayerState, destination:
     const current = queue.shift()!;
     const currentBest = bestRouteTo.get(key(current.cell));
     if (!currentBest || currentBest.cost !== current.cost || currentBest.diagonalSteps !== current.diagonalSteps) continue;
-    if (current.cell.x === destination.x && current.cell.y === destination.y) return current.path;
+    if (destination ? distance(current.cell, destination) === 0 : current.path.length > 0
+      && !hasOtherLivingPlayer(state, player, current.cell)
+      && !state.objects.some(object => distance(object.position, current.cell) === 0)) return current.path;
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       if (!dx && !dy) continue;
       const next = { x: current.cell.x + dx, y: current.cell.y + dy };
       if (next.x < 1 || next.x > boardWidth(state) || next.y < 0 || next.y >= boardHeight(state)) continue;
       const shadowEdge = isSpectreShadowEdge(state, player, current.cell, next);
-      if (isForbiddenSlideAscentForPlayer(state, player, current.cell, next)) continue;
+      if (isForbiddenHighGroundAscentForPlayer(state, player, current.cell, next)) continue;
       if (!player.spiritForm && diagonalMovementBlockedByObject(state, current.cell, next, windwalkerTraversal) && !shadowEdge) continue;
       if (windwalkerTraversal && state.objects.some((object) => object.position.x === next.x && object.position.y === next.y
         && (isWallObject(object) || object.kind === 'pipe-button'))) continue;
       const nextObject = state.objects.find((object) => object.position.x === next.x && object.position.y === next.y);
-      const wrecknaEnteringDestinationTomb = player.character === 'wreckna' && nextObject?.kind === 'tomb' && next.x === destination.x && next.y === destination.y;
-      const shadowTransit = shadowEdge && (next.x !== destination.x || next.y !== destination.y);
-      const shadowBoxDestination = shadowEdge && nextObject?.kind === 'wooden-box' && next.x === destination.x && next.y === destination.y;
-      const enemyOccupiesNext = Object.values(state.players).some((candidate) => candidate.hp > 0 && candidate.id !== player.id && candidate.position.x === next.x && candidate.position.y === next.y);
-      const shadowOccupiedDestination = shadowEdge && next.x === destination.x && next.y === destination.y && (Boolean(enemyOccupiesNext) || Boolean(nextObject && nextObject.kind !== 'wooden-box'));
+      const reachesDestination = destination !== undefined && distance(next, destination) === 0;
+      const wrecknaEnteringDestinationTomb = player.character === 'wreckna' && nextObject?.kind === 'tomb' && reachesDestination;
+      const shadowTransit = shadowEdge && !reachesDestination;
+      const shadowBoxDestination = shadowEdge && nextObject?.kind === 'wooden-box' && reachesDestination;
+      const enemyOccupiesNext = hasOtherLivingPlayer(state, player, next);
+      const shadowOccupiedDestination = shadowEdge && reachesDestination && (enemyOccupiesNext || Boolean(nextObject && nextObject.kind !== 'wooden-box'));
       if (!player.spiritForm && nextObject && !windwalkerTraversal && !wrecknaEnteringDestinationTomb && !shadowTransit && !shadowBoxDestination && !shadowOccupiedDestination) continue;
       if (enemyOccupiesNext && !windwalkerTraversal && !shadowTransit && !shadowOccupiedDestination && !player.swiftformCanPassEnemies && !player.spiritForm) continue;
-      if (isHighGroundSlideEntry(state, current.cell, next) && !ignoresSlideEffects(state, player, next) && (next.x !== destination.x || next.y !== destination.y)) continue;
-      const edgeCost = movementEdgeCost(state, player, current.cell, next);
-      const cost = current.cost + edgeCost;
+      if (isHighGroundSlideEntry(state, current.cell, next) && !ignoresSlideEffects(state, player, next) && !reachesDestination) continue;
+      const cost = current.cost + movementEdgeCost(state, player, current.cell, next);
+      if (cost > maximumCost) continue;
       const diagonalSteps = current.diagonalSteps + Number(dx !== 0 && dy !== 0);
       const knownRoute = bestRouteTo.get(key(next));
       if (knownRoute && (knownRoute.cost < cost || (knownRoute.cost === cost && knownRoute.diagonalSteps <= diagonalSteps))) continue;
@@ -3279,11 +3298,22 @@ export function canDrawSquareBonus(state: GameState, player: PlayerState): boole
   const paint = kamelotChangeAt(state, cellLabel(player.position));
   return !paint || (paint.ownerId === player.id && player.character === 'merylin');
 }
-export function isForbiddenSlideAscent(state: GameState, from: Cell, to: Cell): boolean {
+export function isForbiddenHighGroundStep(state: GameState, from: Cell, to: Cell): boolean {
+  if (distance(from, to) !== 1 || isHighGround(state, from) || !isHighGround(state, to)) return false;
+  const arena = arenaForState(state);
+  const start = cellLabel(from);
+  const diagonal = from.x !== to.x && from.y !== to.y;
+  return Boolean(arena.trenchSquares?.includes(start) || (diagonal && !arena.slideSquares?.includes(start)));
+}
+
+export function isForbiddenHighGroundAscent(state: GameState, from: Cell, to: Cell): boolean {
+  return isForbiddenHighGroundStep(state, from, to) || isForbiddenSlideAscent(state, from, to);
+}
+
+function isForbiddenSlideAscent(state: GameState, from: Cell, to: Cell): boolean {
   const arena = arenaForState(state);
   if (arena.id === 'pipe') return false;
-  const startsOnRestrictedLowSquare = arena.slideSquares?.includes(cellLabel(from)) || arena.trenchSquares?.includes(cellLabel(from));
-  return Boolean(startsOnRestrictedLowSquare && arena.highground.includes(cellLabel(to)) && distance(from, to) === 1);
+  return Boolean(arena.slideSquares?.includes(cellLabel(from)) && arena.highground.includes(cellLabel(to)) && distance(from, to) === 1);
 }
 export function ignoresSlideEffects(state: GameState, player: PlayerState, cell: Cell): boolean {
   if (player.swiftformCanPassEnemies || (player.spiritForm && !player.traitBlocked)
@@ -3295,14 +3325,11 @@ export function ignoresSlideEffects(state: GameState, player: PlayerState, cell:
   return player.character === 'spectre' && shadow?.casterId === player.id
     && [...shadow.trail, ...(shadow.originPosition ? [shadow.originPosition] : [])].some((position) => position.x === cell.x && position.y === cell.y);
 }
-export function isForbiddenSlideAscentForPlayer(state: GameState, player: PlayerState, from: Cell, to: Cell): boolean {
-  const arena = arenaForState(state);
-  if (arena.slideSquares?.includes(cellLabel(from)) && (ignoresSlideEffects(state, player, from) || isSpectreShadowEdge(state, player, from, to))) {
-    return Boolean(arena.trenchSquares?.includes(cellLabel(from)) && arena.highground.includes(cellLabel(to)) && distance(from, to) === 1);
-  }
-  return isForbiddenSlideAscent(state, from, to)
-    && !(player.character === 'merylin' && player.windwalkerUnrestrictedMovement)
-    && state.shizzle?.casterId !== player.id && !isSpectreShadowEdge(state, player, from, to);
+export function isForbiddenHighGroundAscentForPlayer(state: GameState, player: PlayerState, from: Cell, to: Cell): boolean {
+  if (player.character === 'merylin' && player.windwalkerUnrestrictedMovement) return false;
+  return isForbiddenHighGroundStep(state, from, to)
+    || (isForbiddenSlideAscent(state, from, to)
+      && !ignoresSlideEffects(state, player, from) && !isSpectreShadowEdge(state, player, from, to));
 }
 function isHighGroundSlideEntry(state: GameState, from: Cell, to: Cell): boolean {
   return isHighGround(state, from) && Boolean(arenaForState(state).slideSquares?.includes(cellLabel(to))) && distance(from, to) === 1;
@@ -3609,6 +3636,7 @@ function resolveArcaneBarrier(state: GameState, pending: PendingAttack, afterPyr
     const dy = Math.sign(attackerPosition.y - defenderPosition.y);
     const destination = { x: attackerPosition.x + dx, y: attackerPosition.y + dy };
     const blocked = destination.x < 1 || destination.x > boardWidth(state) || destination.y < 0 || destination.y >= boardHeight(state)
+      || (!attackerReplica && isForbiddenHighGroundStep(state, attackerPosition, destination))
       || Object.values(state.players).some((entry) => (Boolean(attackerReplica) || entry.id !== attacker.id) && entry.position.x === destination.x && entry.position.y === destination.y)
       || state.objects.some((entry) => entry.id !== attackerReplica?.id && entry.position.x === destination.x && entry.position.y === destination.y);
     const barrierAnimationId = `${state.turn}-arcane-barrier-pulse-${++instanceSequence}`;
@@ -4721,6 +4749,11 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
       break;
     }
 
+    if (isForbiddenHighGroundStep(state, player.position, forced)) {
+      handleImpact();
+      state.log.unshift(`${player.name}'s Slide stopped at the High Ground edge after ${fromLabel}.`);
+      break;
+    }
     const blockingObject = state.objects.find((object) => object.position.x === forced.x && object.position.y === forced.y);
     if (blockingObject) {
       handleImpact();
@@ -4759,7 +4792,7 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
       if (blockingPlayer.hp > 0) {
         const pushedTo = { x: forced.x + dx, y: forced.y + dy };
         const pushBlocked = pushedTo.x < 1 || pushedTo.x > boardWidth(state) || pushedTo.y < 0 || pushedTo.y >= boardHeight(state)
-          || isForbiddenSlideAscent(state, forced, pushedTo)
+          || isForbiddenHighGroundAscent(state, forced, pushedTo)
           || state.objects.some((object) => object.position.x === pushedTo.x && object.position.y === pushedTo.y)
           || Object.values(state.players).some((candidate) => candidate.id !== blockingPlayer.id && candidate.hp > 0 && candidate.position.x === pushedTo.x && candidate.position.y === pushedTo.y);
         if (pushBlocked) {
@@ -5157,6 +5190,10 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
   if (command.type === 'lens-square') return resolveLensSquare(state, command.playerId, command.to);
   if (command.type === 'lens-push') return resolveLensPush(state, command.playerId, command.to);
   if (command.type === 'undo-last-action') return undoLastAction(state, command.playerId);
+  if ((state.phase === 'active' || state.phase === 'dashing') && command.playerId === state.activePlayerId
+    && command.type !== 'move' && isWindwalkerEnemyTransit(state, state.players[command.playerId])) {
+    return fail(source, 'Finish Windwalker movement on an unoccupied Square before taking another action or ending the turn.');
+  }
   if (command.type === 'press-pipe-button') return pressPipeButton(state, command.playerId, command.buttonId);
   if (command.type === 'combat-stack-choice') return submitLocalCombatStackChoice(state, command.playerId, command.cardInstanceId);
   if (command.type === 'wreckna-might-choice') return resolveWrecknaMightChoice(state, command.playerId, command.use);
@@ -5320,8 +5357,9 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     const destinationTomb = state.objects.find((object) => object.kind === 'tomb' && object.position.x === command.to.x && object.position.y === command.to.y);
     const currentTomb = player.wrecknaInsideTombId ? state.objects.find((object) => object.id === player.wrecknaInsideTombId && object.kind === 'tomb') : null;
     const freeTombTransfer = player.character === 'wreckna' && !player.traitBlocked && Boolean(currentTomb) && Boolean(destinationTomb) && currentTomb!.id !== destinationTomb!.id
-      && distance(currentTomb!.position, destinationTomb!.position) === 1;
-    const path = freeTombTransfer ? [{ ...command.to }] : movementPath(state, player, command.to);
+      && distance(currentTomb!.position, destinationTomb!.position) === 1
+      && !isForbiddenHighGroundStep(state, currentTomb!.position, destinationTomb!.position);
+    const path = freeTombTransfer ? [{ ...command.to }] : movementPath(state, player, command.to, { allowWindwalkerTransit: true });
     const enteringTomb = player.character === 'wreckna' && !player.traitBlocked && Boolean(destinationTomb) && player.wrecknaInsideTombId !== destinationTomb!.id;
     const cost = freeTombTransfer ? 0 : enteringTomb ? 2 : movementCost(state, player, path);
     if (player.movementRemaining <= 0 && cost > 0) return fail(source, 'No movement remains. Use Free Move + Draw Card first.');
@@ -5344,7 +5382,8 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     if (targetEnemy && isHighGroundSlideEntry(state, player.position, command.to) && !ignoresSlideEffects(state, player, command.to)) return fail(source, 'An occupied Slide Square cannot be entered from adjacent High Ground.');
     if (targetObject?.kind === 'pipe-button' && !spiritTraversalActive) return fail(source, 'A Flood Button Square cannot be occupied.');
     if (targetObject && !spiritTraversalActive && !enteringTomb && !shadowBoxDestination && !shadowTransitDestination) return fail(source, 'That square is occupied by an Object.');
-    if (targetEnemy && !spiritTraversalActive && !shadowTransitDestination && (!player.swiftformCanPassEnemies || player.movementRemaining - cost <= 0)) return fail(source, 'Shinobi may pass through an enemy with Swiftform, but must retain enough movement to leave their square.');
+    if (targetEnemy && !spiritTraversalActive && !shadowTransitDestination && !isWindwalkerEnemyTransit(state, player, command.to)
+      && (!player.swiftformCanPassEnemies || player.movementRemaining - cost <= 0)) return fail(source, 'Shinobi may pass through an enemy with Swiftform, but must retain enough movement to leave their square.');
     const previousUnderfoot = player.swiftformEnemyUnderfoot;
     const movementOrigin = { ...player.position };
     captureMovementUndo(state, player);
@@ -7473,7 +7512,7 @@ function resolveYamatoMove(state: GameState, playerId: PlayerId, to: Cell | null
     if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return fail(state, 'That Square is outside the Board.');
     if (Object.values(state.players).some((player) => player.id !== defender.id && player.hp > 0 && player.position.x === to.x && player.position.y === to.y) || state.objects.some((object) => object.position.x === to.x && object.position.y === to.y)) return fail(state, 'Yamato requires an empty destination Square.');
     if (diagonalMovementBlockedByObject(state, defender.position, to)) return fail(state, 'An Object blocks that diagonal movement.');
-    if (isForbiddenSlideAscent(state, defender.position, to)) return fail(state, 'Yamato cannot move up that Slide edge.');
+    if (isForbiddenHighGroundAscent(state, defender.position, to)) return fail(state, 'Yamato cannot climb onto High Ground from that direction.');
     const origin = { ...defender.position };
     moveCharacterTo(state, defender, to, [to], true);
     pending.defenderPosition = { ...to };
@@ -8256,12 +8295,12 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const blockedByEdge = destination.x < 1 || destination.x > boardWidth(state) || destination.y < 0 || destination.y >= boardHeight(state);
     const blockingPlayer = Object.values(state.players).find((player) => player.hp > 0 && player.id !== defender.id && player.position.x === destination.x && player.position.y === destination.y);
     const blockingObject = state.objects.find((object) => object.id !== targetObject?.id && object.position.x === destination.x && object.position.y === destination.y);
-    const blockedByAscent = !targetObject && isForbiddenSlideAscent(state, targetPosition, destination);
+    const blockedByAscent = !targetObject && isForbiddenHighGroundAscent(state, targetPosition, destination);
     const blocked = blockedByDirection || blockedByEdge || Boolean(blockingPlayer) || Boolean(blockingObject) || blockedByAscent;
     if (blocked) {
       if (blockingObject && !blockingPlayer && !blockedByAscent) collideWithBox(state, blockingObject, pending.attackerId);
       dealCombatCardEffectDamage(state, defender, 1, pending.attackerId, 'attack');
-      const reason = blockedByAscent ? 'the push cannot move a character directly from a Slide or Trench Square onto High Ground'
+      const reason = blockedByAscent ? 'the terrain blocks the push onto High Ground'
         : blockingPlayer ? `${blockingPlayer.name} occupies ${cellLabel(destination)}`
         : blockingObject ? `${blockingObject.name} occupies ${cellLabel(destination)}`
         : blockedByEdge ? `${cellLabel(destination)} is outside the board`
@@ -9981,7 +10020,7 @@ function shortestPullPath(state: GameState, target: PushEntity, casterCell: Cell
     for (const { cell: next } of neighbors) {
       if (next.x < 1 || next.x > boardWidth(state) || next.y < 0 || next.y >= boardHeight(state) || visited.has(key(next))) continue;
       if (next.x === casterCell.x && next.y === casterCell.y) continue;
-      if (target.kind === 'player' && isForbiddenSlideAscent(state, current.cell, next)) continue;
+      if (target.kind === 'player' && isForbiddenHighGroundAscent(state, current.cell, next)) continue;
       if (entityAt(state, next, target)) continue;
       visited.add(key(next)); queue.push({ cell: next, path: [...current.path, next] });
     }
@@ -10167,6 +10206,7 @@ function pullEnemiesAlongShieldRecall(state: GameState, shield: BoardObject, ork
       y: current.position.y + Math.sign(orkk.position.y - current.position.y),
     };
     const blocked = (destination.x === orkk.position.x && destination.y === orkk.position.y)
+      || (current.kind === 'player' && isForbiddenHighGroundStep(state, current.position, destination))
       || Object.values(state.players).some((entry) => !(current.kind === 'player' && entry.id === current.id) && entry.position.x === destination.x && entry.position.y === destination.y)
       || state.objects.some((entry) => entry.id !== shield.id && !(current.kind === 'object' && entry.id === current.id) && entry.position.x === destination.x && entry.position.y === destination.y);
     if (blocked) {
@@ -10465,7 +10505,7 @@ function resolveShizzleDestination(state: GameState, playerId: PlayerId, to: Cel
   if (steps < 1 || steps > shizzle.stepsRemaining || !linear) return fail(state, `Choose a Square in a direct line up to ${shizzle.stepsRemaining} Squares away.`);
   const dx = Math.sign(dxTotal); const dy = Math.sign(dyTotal);
   const path = Array.from({ length: steps }, (_, index) => ({ x: player.position.x + dx * (index + 1), y: player.position.y + dy * (index + 1) }));
-  if (path.some((cell, index) => isForbiddenSlideAscentForPlayer(state, player, index === 0 ? player.position : path[index - 1], cell))) return fail(state, 'A Slide Square that is also a Trench Square cannot be used to climb onto High Ground.');
+  if (path.some((cell, index) => isForbiddenHighGroundAscentForPlayer(state, player, index === 0 ? player.position : path[index - 1], cell))) return fail(state, 'Choose a route that climbs onto High Ground orthogonally from an eligible Square.');
   if (state.objects.some((object) => object.position.x === to.x && object.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   if (Object.values(state.players).some((entry) => entry.id !== playerId && entry.hp > 0 && entry.position.x === to.x && entry.position.y === to.y)) return fail(state, 'Shizzle must finish on an empty Square.');
   const passedEnemies = shizzle.level >= 2 ? enemyBodies(state, playerId).filter((entry) => path.slice(0, -1).some((cell) => cell.x === entry.position.x && cell.y === entry.position.y)) : [];
@@ -10488,7 +10528,7 @@ function moveShizzle(state: GameState, player: PlayerState, to: Cell): CommandRe
   if (state.phase !== 'shizzle-move' || !shizzle || shizzle.casterId !== player.id) return fail(state, 'Shizzle Consume movement is not active.');
   if (distance(player.position, to) !== 1) return fail(state, 'Shizzle Consume moves exactly one Square at a time.');
   if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return fail(state, 'That Square is outside the board.');
-  if (isForbiddenSlideAscentForPlayer(state, player, player.position, to)) return fail(state, 'A Slide Square that is also a Trench Square cannot be used to climb onto High Ground.');
+  if (isForbiddenHighGroundAscentForPlayer(state, player, player.position, to)) return fail(state, 'Choose a route that climbs onto High Ground orthogonally from an eligible Square.');
   const targetObject = state.objects.find((object) => object.position.x === to.x && object.position.y === to.y);
   if (targetObject && shizzle.stepsRemaining <= 1) return fail(state, 'Shizzle must finish on an empty Square.');
   const targetEnemy = enemyBodyAt(state, player.id, to);
@@ -10648,8 +10688,8 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
     const current = getPushEntity(state, entity.kind, entity.id); if (!current) return false;
     const movementOrigin = { ...current.position };
     const next = { x: current.position.x + dx, y: current.position.y + dy };
-    if (current.kind === 'player' && isForbiddenSlideAscent(state, current.position, next)) {
-      state.log.unshift(`${entityName(state, current)} could not be moved directly from a Slide or Trench Square onto High Ground.`);
+    if (current.kind === 'player' && isForbiddenHighGroundAscent(state, current.position, next)) {
+      state.log.unshift(`${entityName(state, current)} could not be pushed onto High Ground from that direction.`);
       finishObjectAnimation(true);
       return true;
     }
@@ -10721,7 +10761,7 @@ function resolveSmartPush(state: GameState, body: CharacterBody, casterId: Playe
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
     if (!dx && !dy) continue;
     const to = { x: from.x + dx, y: from.y + dy };
-    if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state) || isForbiddenSlideAscent(state, from, to)) continue;
+    if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state) || isForbiddenHighGroundAscent(state, from, to)) continue;
     if (characterBodies(state).some((other) => other.id !== body.id && other.position.x === to.x && other.position.y === to.y)) continue;
     const objects = state.objects.filter((object) => object.id !== body.id && object.position.x === to.x && object.position.y === to.y);
     if (objects.length > 1) continue;
@@ -11134,7 +11174,7 @@ function moveDanceThrough(state: GameState, player: PlayerState, to: Cell): Comm
   if (!dance || state.phase !== 'dance-through') return fail(state, 'Dance Through is not active.');
   if (distance(player.position, to) !== 1) return fail(state, 'Dance Through moves exactly one square at a time.');
   if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return fail(state, 'That Square is outside the board.');
-  if (isForbiddenSlideAscentForPlayer(state, player, player.position, to)) return fail(state, 'A Slide Square that is also a Trench Square cannot be used to climb onto High Ground.');
+  if (isForbiddenHighGroundAscentForPlayer(state, player, player.position, to)) return fail(state, 'Choose a route that climbs onto High Ground orthogonally from an eligible Square.');
   const targetEnemyBody = enemyBodyAt(state, player.id, to);
   const targetEnemy = targetEnemyBody?.kind === 'player' ? state.players[targetEnemyBody.ownerId] : null;
   const targetObject = state.objects.find((object) => object.position.x === to.x && object.position.y === to.y);
@@ -11182,7 +11222,7 @@ function moveDoubleJump(state: GameState, player: PlayerState, to: Cell): Comman
   if (!jump || state.phase !== 'double-jump' || jump.playerId !== player.id) return fail(state, 'Double Jump is not active.');
   if (distance(player.position, to) !== 1) return fail(state, 'Double Jump moves exactly one square at a time.');
   if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return fail(state, 'That Square is outside the board.');
-  if (isForbiddenSlideAscentForPlayer(state, player, player.position, to)) return fail(state, 'A Slide Square that is also a Trench Square cannot be used to climb onto High Ground.');
+  if (isForbiddenHighGroundAscentForPlayer(state, player, player.position, to)) return fail(state, 'Choose a route that climbs onto High Ground orthogonally from an eligible Square.');
   const targetEnemyBody = enemyBodyAt(state, player.id, to);
   const targetEnemy = targetEnemyBody?.kind === 'player' ? state.players[targetEnemyBody.ownerId] : null;
   const targetObject = state.objects.find((object) => object.position.x === to.x && object.position.y === to.y);
@@ -11355,7 +11395,7 @@ function spendMovementRandomly(state: GameState, player: PlayerState, effectName
       if (!dx && !dy) continue;
       const candidate = { x: player.position.x + dx, y: player.position.y + dy };
       if (candidate.x < 1 || candidate.x > boardWidth(state) || candidate.y < 0 || candidate.y >= boardHeight(state)) continue;
-      if (isForbiddenSlideAscent(state, player.position, candidate)) continue;
+      if (isForbiddenHighGroundAscent(state, player.position, candidate)) continue;
       if (diagonalMovementBlockedByObject(state, player.position, candidate)) continue;
       if (state.objects.some((object) => object.position.x === candidate.x && object.position.y === candidate.y)) continue;
       if (Object.values(state.players).some((entry) => entry.id !== player.id && entry.position.x === candidate.x && entry.position.y === candidate.y)) continue;

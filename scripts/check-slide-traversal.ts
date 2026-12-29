@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createPipeTestState, createTrenchTestState, movementPath, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, createPipeTestState, createTrenchTestState, movementPath, type Cell, type GameCommand, type GameState } from '../shared/game.ts';
 import { MatchReplayRecorder, ReplayCursor } from '../shared/match-replay.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
@@ -27,6 +27,39 @@ const setup = (mode: Mode, origin = 'C6'): GameState => {
 };
 const move = (state: GameState, label: string) => step(state, { type: 'move', playerId: 'P1', to: cell(label) });
 
+const ridge = createHotseatTestState(false, 'shinobi', 2, 'dummy');
+ridge.phase = 'active';
+ridge.activePlayerId = 'P1';
+ridge.objects = [];
+ridge.players.P1.position = cell('C3');
+ridge.players.P1.movementRemaining = 1;
+ridge.players.P2.position = cell('H8');
+const diagonalClimb = { type: 'move', playerId: 'P1', to: cell('D4') } as const;
+assert.equal(applyCommand(ridge, diagonalClimb).ok, false, 'One MOV cannot climb diagonally onto High Ground.');
+assert.deepEqual(move(ridge, 'B2').players.P1.visualMovement?.path, [cell('B2')], 'Low Ground still permits diagonal movement.');
+ridge.players.P1.movementRemaining = 2;
+const climbed = step(ridge, diagonalClimb);
+const climbPath = climbed.players.P1.visualMovement?.path;
+assert.equal(climbPath?.length, 2, 'The pathfinder takes two steps to the diagonal destination.');
+const climbFrom = climbPath![0];
+assert.equal(Math.abs(climbFrom.x - 4) + Math.abs(climbFrom.y - 3), 1, 'The last step climbs orthogonally.');
+climbed.players.P1.movementRemaining = 1;
+assert.deepEqual(move(climbed, 'E5').players.P1.visualMovement?.path, [cell('E5')], 'High Ground still permits diagonal movement.');
+assert.deepEqual(move(climbed, 'C3').players.P1.visualMovement?.path, [cell('C3')], 'Descending diagonally is allowed.');
+
+for (const mode of modes) {
+  const lowGround = setup(mode, 'B2');
+  lowGround.players.P1.movementRemaining = 1;
+  assert.equal(applyCommand(lowGround, { type: 'move', playerId: 'P1', to: cell('C3') }).ok, mode === 'windwalker', `${mode}: only Level 3 Windwalker can ascend diagonally from ordinary Low Ground.`);
+  lowGround.players.P1.position = cell('B3');
+  assert.deepEqual(move(lowGround, 'C3').players.P1.position, cell('C3'), `${mode}: orthogonal ascent from ordinary Low Ground is allowed.`);
+}
+
+const diagonalShizzle = setup('shizzle', 'B2');
+diagonalShizzle.phase = 'choosing-shizzle-destination';
+diagonalShizzle.shizzle!.consume = false;
+assert.equal(applyCommand(diagonalShizzle, { type: 'shizzle-destination', playerId: 'P1', to: cell('D4') }).ok, false, 'Linear Shizzle checks intermediate steps for diagonal ascent.');
+
 function forcedSlideSetup(casterAt: string, obstacleAt?: string, flooded = false): GameState {
   const state = createPipeTestState(false, 'shinobi', 'dummy');
   state.phase = 'active';
@@ -44,6 +77,19 @@ function forceThrow(state: GameState): GameState {
   state.phase = 'choosing-force-throw-direction';
   state.forceThrow = { casterId: 'P1', level: 3, distance: 3, targetRange: 3, targetKind: 'player', targetId: 'P2', undo: null };
   return step(state, { type: 'force-throw-direction', playerId: 'P1', to: cell('E3') });
+}
+
+for (const [caster, target, direction, landing] of [
+  ['B2', 'C3', 'D4', 'C3'],
+  ['B4', 'C4', 'D4', 'D4'],
+] as const) {
+  const state = structuredClone(ridge);
+  state.players.P1.position = cell(caster);
+  state.players.P2.position = cell(target);
+  state.phase = 'choosing-force-throw-direction';
+  state.forceThrow = { casterId: 'P1', level: 3, distance: 1, targetRange: 3, targetKind: 'player', targetId: 'P2', undo: null };
+  const pushed = step(state, { type: 'force-throw-direction', playerId: 'P1', to: cell(direction) });
+  assert.deepEqual(pushed.players.P2.position, cell(landing), 'A forced ascent from ordinary Low Ground also requires an orthogonal step.');
 }
 
 for (const flooded of [false, true]) {
@@ -123,14 +169,24 @@ for (const mode of modes) {
   assertNoSlide(trench, 'C4', `${mode} on a Trench Slide`);
   trench.players.P1.movementRemaining = 1;
   for (const exit of ['C3', 'D3']) {
-    assert.equal(applyCommand(trench, { type: 'move', playerId: 'P1', to: cell(exit) }).ok, false, `${mode}: a Trench Slide cannot be used to climb onto High Ground.`);
-    if (['spirit', 'swiftform', 'windwalker', 'shadow'].includes(mode)) assert.notDeepEqual(movementPath(trench, trench.players.P1, cell(exit)), [cell(exit)], `${mode}: pathfinding must not offer the forbidden ascent.`);
+    assert.equal(applyCommand(trench, { type: 'move', playerId: 'P1', to: cell(exit) }).ok, mode === 'windwalker', `${mode}: only Level 3 Windwalker can climb directly from a Trench Slide.`);
+    if (['spirit', 'swiftform', 'shadow'].includes(mode)) assert.notDeepEqual(movementPath(trench, trench.players.P1, cell(exit)), [cell(exit)], `${mode}: pathfinding must not offer the forbidden ascent.`);
   }
   assert.deepEqual(move(trench, 'B4').players.P1.position, cell('B4'), `${mode}: a Trench Slide still permits a non-High-Ground exit.`);
+
+  const trenchFloor = setup(mode, 'D5');
+  trenchFloor.players.P1.movementRemaining = 1;
+  if (mode === 'shadow') {
+    Object.assign(trenchFloor, { spectreShadow: { casterId: 'P1', level: 1, originPosition: cell('D5'), trail: [cell('D6'), cell('E6')], undo: null } });
+  }
+  for (const exit of ['D6', 'E6']) {
+    assert.equal(applyCommand(trenchFloor, { type: 'move', playerId: 'P1', to: cell(exit) }).ok, mode === 'windwalker', `${mode}: only Level 3 Windwalker can climb directly from the Trench floor to ${exit}.`);
+  }
+  assert.deepEqual(move(trenchFloor, 'D4').players.P1.position, cell('D4'), `${mode}: movement along the Trench floor is allowed.`);
 }
 
 for (const mode of modes) {
-  // Windwalker crosses occupants inside a route and never stops on one.
+  // Windwalker uses the route and enemy-transit checks below.
   if (mode === 'windwalker') continue;
   for (const occupant of ['enemy', 'box'] as const) {
     if (mode === 'swiftform' && occupant === 'box') continue;
@@ -155,7 +211,7 @@ for (const occupant of ['enemy', 'box'] as const) {
   assert.deepEqual(crossed.players.P1.visualMovement?.path, [cell('C7'), cell('C8')]);
   assertNoSlide(crossed, 'C8', `Windwalker through ${occupant}`);
   assert.equal(crossed.players.P1.movementRemaining, 0);
-  assert.equal(applyCommand(state, { type: 'move', playerId: 'P1', to: cell('C7') }).ok, false, 'Windwalker must finish beyond the occupied Slide.');
+  assert.equal(applyCommand(state, { type: 'move', playerId: 'P1', to: cell('C7') }).ok, occupant === 'enemy', 'Windwalker can step onto an enemy on a Slide while reserving exit MOV.');
 }
 
 const linearShizzle = setup('shizzle');
@@ -164,6 +220,16 @@ assertNoSlide(step(linearShizzle, { type: 'shizzle-destination', playerId: 'P1',
 const trenchLine = setup('shizzle', 'C5');
 trenchLine.phase = 'choosing-shizzle-destination'; trenchLine.shizzle!.consume = false;
 assert.equal(applyCommand(trenchLine, { type: 'shizzle-destination', playerId: 'P1', to: cell('C7') }).ok, false, 'Linear Shizzle cannot cross a forbidden Trench Slide ascent as an intermediate step.');
+
+const trenchFloorLine = setup('shizzle', 'D4');
+trenchFloorLine.phase = 'choosing-shizzle-destination';
+trenchFloorLine.shizzle!.consume = false;
+assert.equal(applyCommand(trenchFloorLine, { type: 'shizzle-destination', playerId: 'P1', to: cell('D6') }).ok, false, 'Linear Shizzle cannot climb orthogonally from the Trench floor.');
+
+const detour = setup('swiftform', 'D5');
+detour.players.P1.swiftformCanPassEnemies = false;
+const aroundTrench = move(detour, 'D6');
+assert.deepEqual(aroundTrench.players.P1.visualMovement?.path, [cell('C5'), cell('B6'), cell('C6'), cell('D6')], 'A character can leave the Trench, then climb from ordinary Low Ground.');
 
 const shadowEntry = setup('shadow', 'C5');
 Object.assign(shadowEntry, { spectreShadow: { casterId: 'P1', level: 1, originPosition: cell('A1'), trail: [cell('D6')], undo: null } });
@@ -181,6 +247,8 @@ pipe.players.P1.swiftformCanPassEnemies = true;
 const traversingPipe = move(pipe, 'E3');
 assertNoSlide(traversingPipe, 'E3', 'Swiftform on the Pipe');
 assert.deepEqual(move(traversingPipe, 'D3').players.P1.position, cell('D3'), 'A Pipe Slide-only Square permits a High Ground exit.');
+
+assert.deepEqual(move(traversingPipe, 'D2').players.P1.visualMovement?.path, [cell('D2')], 'A Pipe Slide still permits a diagonal High Ground exit.');
 
 const ordinary = setup('swiftform'); ordinary.players.P1.swiftformCanPassEnemies = false;
 assert.deepEqual(move(ordinary, 'C7').players.P1.position, cell('C8'), 'Without a traversal ability, ordinary Slide effects remain active.');

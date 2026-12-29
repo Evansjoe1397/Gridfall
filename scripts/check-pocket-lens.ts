@@ -129,8 +129,16 @@ for (const stack of [false, true]) {
   state = setup(stack); Object.assign(state, { arenaId: 'trench' }); state.elevations = { D4: 1 };
   state = acknowledge(fight(state)); assert.deepEqual(state.players.P1.position, cell('A4'), 'High Ground into C4 Slide grants the extra step.'); assert.deepEqual(lenses(state)[0].position, cell('D4'));
   state = setup(stack); state.players.P1.position = cell('E4'); state.players.P2.position = cell('F4'); state.players.P1.attackRange = 3;
-  Object.assign(state, { arenaId: 'trench' }); state.elevations = { D4: 1 }; state.objects.push(object('Sliding Box', 'D4'));
-  state = acknowledge(fight(state)); assert.deepEqual(state.players.P1.position, cell('E4')); assert.deepEqual(state.objects.find((entry) => entry.id === 'Sliding Box')?.position, cell('A4'), 'Transferred momentum also respects Object Slides.');
+  Object.assign(state, { arenaId: 'trench' }); state.elevations = { D4: 1 }; state.objects.push(object('Trench Edge Box', 'D4'));
+  state = acknowledge(fight(state));
+  assert.deepEqual(state.players.P1.position, cell('E4'));
+  assert.deepEqual(state.objects.find(entry => entry.id === 'Trench Edge Box')?.position, cell('D4'), 'A retreat blocked by the Trench edge cannot transfer momentum into an Object beyond it.');
+
+  state = setup(stack); state.players.P1.position = cell('F7'); state.players.P2.position = cell('G7'); state.players.P1.attackRange = 3;
+  Object.assign(state, { arenaId: 'pipe', pipeFloodUntil: {} }); state.elevations = { E7: 1 }; state.objects.push(object('Sliding Box', 'E7'));
+  state = acknowledge(fight(state));
+  assert.deepEqual(state.players.P1.position, cell('F7'));
+  assert.deepEqual(state.objects.find(entry => entry.id === 'Sliding Box')?.position, cell('B7'), 'Transferred momentum also respects Object Slides.');
   state = setup(stack); state.players.P2.position = cell('G5'); assert.ok(summonLens(state, 'P1', cell('E4')));
   state = step(state, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
   state = acknowledge(fight(state, 'defend-1', false, true));

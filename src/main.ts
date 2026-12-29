@@ -217,8 +217,10 @@ import {
   narrativeStartSquareAvailable,
   narrativeTargets,
   isShadowCloakedPerkTarget,
-  isForbiddenSlideAscent,
-  isForbiddenSlideAscentForPlayer,
+  isForbiddenHighGroundStep,
+  isForbiddenHighGroundAscent,
+  isForbiddenHighGroundAscentForPlayer,
+  isWindwalkerEnemyTransit,
   isFixedWallObject,
   canDrawSquareBonus,
   isBonusDrawSquare,
@@ -2615,7 +2617,9 @@ function renderUI() {
   if (spectreInsideShadowTransit) {
     prompt.textContent = hasFreeShadowExit ? 'Shadow Trail: leave the occupied Square for 0 MOV before ending the turn' : 'Shadow Trail: leave the occupied Square before ending the turn';
   }
-  (byId('endTurn') as HTMLButtonElement).disabled = !['active', 'dashing', 'choosing-end-discard'].includes(gameState.phase) || Boolean(actor.spiritEnemyUnderfoot) || spectreInsideShadowTransit || (gameState.phase === 'choosing-end-discard' && actor.hand.length > 5) || !canLocalAct(actor.id);
+  const windwalkerInTransit = isWindwalkerEnemyTransit(gameState, actor);
+  if (windwalkerInTransit) prompt.textContent = 'Windwalker Stance · Continue to an unoccupied Square';
+  (byId('endTurn') as HTMLButtonElement).disabled = !['active', 'dashing', 'choosing-end-discard'].includes(gameState.phase) || Boolean(actor.spiritEnemyUnderfoot) || spectreInsideShadowTransit || windwalkerInTransit || (gameState.phase === 'choosing-end-discard' && actor.hand.length > 5) || !canLocalAct(actor.id);
   const ownsDecision = canLocalAct(interactionPlayer(gameState));
   if (!ownsDecision) {
     byId('arenaActions').querySelectorAll<HTMLButtonElement>(':scope > button').forEach((button) => {
@@ -3339,7 +3343,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const summonIcon = player.character === 'merylin' && player.merylinSummonActive ? `<div class="status-icon merylin-summon-status" tabindex="0">${gameIcon('attack')}<span class="status-tooltip"><strong>Summon · ${player.traitBlocked ? 'Suppressed by Curse' : 'Attack Ready'}</strong>Swordcraft has summoned a sword from another realm.${player.traitBlocked ? ' Curse blocks Swordcraft, so Summon cannot enable Attack Cards until the end of this turn.' : ' Merylin may use one Attack Card; doing so consumes this Summon. An Attack that grants Summon applies a fresh charge after consuming this one.'}</span></div>` : '';
     const carianStanceIcon = player.character === 'merylin' && player.merylinSummonActive && (player.merylinSummonedDefenseBonus ?? 0) > 0 ? `<div class="status-icon merylin-summon-status" tabindex="0">${gameIcon('shield')}<b>+${player.merylinSummonedDefenseBonus}</b><span class="status-tooltip"><strong>Carian Stance · Summoned Guard</strong>Defend Cards gain +${player.merylinSummonedDefenseBonus} DEF while Summon remains active. Using an Attack consumes Summon and removes this bonus.</span></div>` : '';
     const carianReturnIcon = player.character === 'merylin' && player.carianReturnNextDefend ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('shield')}<b>↩</b><span class="status-tooltip"><strong>Carian Stance · Returning Defense</strong>The next Defend Card Merylin plays returns to her Hand after combat. Blocking or cancelling combat effects cannot cancel this benefit.</span></div>` : '';
-    const windwalkerIcon = player.character === 'merylin' && (player.windwalkerMoveBonus ?? 0) > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${player.windwalkerMoveBonus}</b><span class="status-tooltip"><strong>Windwalker Stance · +${player.windwalkerMoveBonus} MOV</strong>This movement bonus lasts until turn end.${player.windwalkerUnrestrictedMovement ? ' Each adjacent step costs 1 MOV, including entering or leaving Shallow Water. Merylin may pass through enemies and Objects, but not Wall Objects, must finish on an unoccupied Square, and ignores negative movement effects and Slide effects. A Slide Square that is also a Trench Square cannot be used to climb onto High Ground.' : ''}</span></div>` : '';
+    const windwalkerIcon = player.character === 'merylin' && (player.windwalkerMoveBonus ?? 0) > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('movement')}<b>+${player.windwalkerMoveBonus}</b><span class="status-tooltip"><strong>Windwalker Stance · +${player.windwalkerMoveBonus} MOV</strong>This movement bonus lasts until turn end.${player.windwalkerUnrestrictedMovement ? ' Each adjacent step costs 1 MOV across any terrain, including Shallow Water and direct climbs from the Trench. Merylin may pass through enemies and Objects, but not Wall Objects, must finish on an unoccupied Square, and ignores negative movement effects and Slide effects.' : ''}</span></div>` : '';
     const barbarianAttackIcon = player.character === 'merylin' && (player.barbarianNextAttackBonus ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('attack')}<b>+${player.barbarianNextAttackBonus}</b><span class="status-tooltip"><strong>Barbarian Stance · Next Attack</strong>The next Attack Card gains +${player.barbarianNextAttackBonus} ATT. This does not expire, repeated uses keep only the higher bonus, and using any Attack consumes it regardless of the combat result.</span></div>` : '';
     const barbarianHeadacheIcon = player.character === 'merylin' && player.barbarianNextAttackHeadache ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('headache')}<span class="status-tooltip"><strong>Barbarian Stance · Next Attack</strong>Merylin's next Attack adds Headache to the target's Hand after combat. Attacking an Object consumes this effect without applying Headache.</span></div>` : '';
     const spellsingerPerkIcon = player.character === 'merylin' && (player.spellsingerExtraPerkUses ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0">${gameIcon('magic')}<b>+${player.spellsingerExtraPerkUses}</b><span class="status-tooltip"><strong>Extra Perk</strong>Spellsinger Stance allows ${player.spellsingerExtraPerkUses} additional Perk use${player.spellsingerExtraPerkUses === 1 ? '' : 's'} this turn. The allowance expires at turn end.</span></div>` : '';
@@ -5611,6 +5615,7 @@ let targetCursorCrosshair = false;
 const cellMeshes: THREE.Mesh[] = [];
 // Keep the owner color visible inside a Yellow Square's border. Reuse both
 // resources across board rebuilds as Kamelot paint changes or expires.
+const MOVEMENT_HIGHLIGHT_COLOR = 0x19d3a2;
 const paintedDrawBorder = new THREE.RingGeometry(1.03, 1.13, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
 const paintedDrawMaterial = new THREE.MeshBasicMaterial({ color: 0xffd34d, toneMapped: false });
 // Reuse the routes computed for green highlights instead of pathfinding on every frame.
@@ -8380,6 +8385,12 @@ function createCell(cell: Cell) {
   mesh.receiveShadow = true;
   mesh.castShadow = polishTile;
   mesh.userData.cell = cell;
+  // Keep each painted surface's hue when adding the movement glow.
+  mesh.userData.paintedMovementColor = baseColor !== null ? color
+    : drawSquare ? 0xffd34d
+    : waterSquare ? 0x3cb7e2
+    : buttonSquare ? 0xe88255
+    : undefined;
   if (drawSquare && kamelotPainted) {
     const border = new THREE.Mesh(paintedDrawBorder, paintedDrawMaterial);
     border.position.y = tileHeight / 2 + 0.006;
@@ -8389,7 +8400,7 @@ function createCell(cell: Cell) {
   if (lordaeronTombCell) {
     const highlight = new THREE.Mesh(
       new THREE.BufferGeometry(),
-      new THREE.MeshBasicMaterial({ color: 0x19d3a2, transparent: true, opacity: 0.46, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+      new THREE.MeshBasicMaterial({ color: MOVEMENT_HIGHLIGHT_COLOR, transparent: true, opacity: 0.46, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     );
     highlight.name = `LordaeronTombCellHighlight-${label}`;
     highlight.renderOrder = 5;
@@ -13845,6 +13856,34 @@ function updateFyrebanksPreview() {
   }
 }
 
+function setCellHighlight(mesh: THREE.Mesh, color: number, intensity: number) {
+  const paintedColor = color === MOVEMENT_HIGHLIGHT_COLOR ? mesh.userData.paintedMovementColor as number | undefined : undefined;
+  const surfaceColor = paintedColor ?? color;
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  material.emissive.setHex(surfaceColor);
+  material.emissiveIntensity = paintedColor === undefined ? intensity : 0.58;
+
+  const slideRamp = mesh.getObjectByName('SlideDirectionArrow')?.parent;
+  slideRamp?.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    if (child.name === 'SlideDirectionArrow') {
+      const arrowMaterial = child.material as THREE.MeshBasicMaterial;
+      arrowMaterial.color.setHex(color || 0x67e8d1);
+      arrowMaterial.opacity = color ? 1 : 0.9;
+    } else if (child.material instanceof THREE.MeshStandardMaterial) {
+      child.material.emissive.setHex(surfaceColor);
+      child.material.emissiveIntensity = color ? Math.max(0.42, material.emissiveIntensity) : 0;
+    }
+  });
+
+  const tombHighlight = mesh.userData.tombHighlight as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+  if (tombHighlight) {
+    tombHighlight.visible = color !== 0;
+    tombHighlight.material.color.setHex(surfaceColor);
+    tombHighlight.material.opacity = paintedColor === undefined ? 0.46 : 0.3;
+  }
+}
+
 function highlightCells() {
   fyrePreviewState = undefined;
   fyrePickState = undefined;
@@ -13871,24 +13910,20 @@ function highlightCells() {
     const cell = mesh.userData.cell as Cell;
     if (gameState.phase === 'choosing-bak-door') {
       const valid = bakDoorTargets.some(target => distance(target, cell) === 0);
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      material.emissive.set(valid ? 0x70f5ff : 0x000000);
-      material.emissiveIntensity = valid ? .72 : 0;
+      setCellHighlight(mesh, valid ? 0x70f5ff : 0, valid ? 0.72 : 0);
       return;
     }
     if (gameState.phase === 'choosing-ray-of-fire-square') {
       const valid = canLocalAct(actor.id) && rayOfFirePath(gameState, actor.id, cell) !== null;
       if (valid) movementPreviewRoutes.set(mesh, { kind: 'ability', command: { type: 'ray-of-fire-square', playerId: actor.id, to: cell } });
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      material.emissive.set(valid ? 0xff6622 : 0x000000); material.emissiveIntensity = valid ? .8 : 0;
+      setCellHighlight(mesh, valid ? 0xff6622 : 0, valid ? 0.8 : 0);
       return;
     }
     if (gameState.lensPerk) {
       const casterId = gameState.lensPerk.casterId;
       const valid = canLocalAct(casterId) && (gameState.phase === 'choosing-lens-square' ? lensSummonSquareEligible(gameState, casterId, cell) : lensPushSquareEligible(gameState, casterId, cell));
       if (valid && gameState.phase === 'choosing-lens-push') movementPreviewRoutes.set(mesh, { kind: 'ability', command: { type: 'lens-push', playerId: casterId, to: cell } });
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      material.emissive.set(valid ? 0xffd45a : 0x000000); material.emissiveIntensity = valid ? .8 : 0;
+      setCellHighlight(mesh, valid ? 0xffd45a : 0, valid ? 0.8 : 0);
       return;
     }
     const pyrodashHeading = canLocalAct(actor.id) ? pyrodashDirectionAt(gameState, cell) : undefined;
@@ -13904,22 +13939,23 @@ function highlightCells() {
     const occupiedByEnemy = occupiedByPlayer || occupiedByObject;
     const specialSteps = gameState.phase === 'double-jump' ? (gameState.doubleJump?.stepsRemaining ?? 0) : (gameState.danceThrough?.stepsRemaining ?? 0);
     const diagonalBlocked = diagonalMovementBlockedByObject(gameState, actor.position, cell);
-    const forbiddenSlideAscent = isForbiddenSlideAscent(gameState, actor.position, cell);
-    const forbiddenTraversalAscent = isForbiddenSlideAscentForPlayer(gameState, actor, actor.position, cell);
-    const yamatoMoveValid = (gameState.phase as string) === 'choosing-yamato-move' && distance(actor.position, cell) === 1 && !occupiedByEnemy && !diagonalBlocked && !forbiddenSlideAscent;
+    const forbiddenAscent = isForbiddenHighGroundAscent(gameState, actor.position, cell);
+    const forbiddenTraversalAscent = isForbiddenHighGroundAscentForPlayer(gameState, actor, actor.position, cell);
+    const yamatoMoveValid = (gameState.phase as string) === 'choosing-yamato-move' && distance(actor.position, cell) === 1 && !occupiedByEnemy && !diagonalBlocked && !forbiddenAscent;
     const danceValid = gameState.phase === 'dance-through' && distance(actor.position, cell) === 1 && !forbiddenTraversalAscent && (!occupiedByEnemy || specialSteps > 1);
     const doubleJumpValid = gameState.phase === 'double-jump' && distance(actor.position, cell) === 1 && !diagonalBlocked && !forbiddenTraversalAscent && (!occupiedByEnemy || specialSteps > 1);
     const shizzleStepValid = gameState.phase === 'shizzle-move' && distance(actor.position, cell) === 1 && !forbiddenTraversalAscent && (!occupiedByObject || (gameState.shizzle?.stepsRemaining ?? 0) > 1) && (!occupiedByPlayer || (gameState.shizzle?.stepsRemaining ?? 0) > 1);
-    const regularPath = movementPath(gameState, actor, cell);
+    const regularPath = movementPath(gameState, actor, cell, { allowWindwalkerTransit: true });
+    const windwalkerTransitSquare = occupiedByPlayer && regularPath.length > 0 && isWindwalkerEnemyTransit(gameState, actor, cell);
     const regularDistance = movementCost(gameState, actor, regularPath);
     const swiftformPassSquare = occupiedByPlayer && actor.swiftformCanPassEnemies && regularDistance < actor.movementRemaining;
     const spiritPassSquare = (occupiedByPlayer || occupiedByObject) && actor.spiritForm && regularDistance <= actor.movementRemaining;
     const shadowBoxDestination = actor.character === 'spectre' && objectOnCell?.kind === 'wooden-box' && regularPath.length > 0 && isSpectreShadowTrailCell(gameState, actor, cell);
     const shadowTransitDestination = actor.character === 'spectre' && isSpectreShadowTrailCell(gameState, actor, cell) && (occupiedByPlayer || Boolean(objectOnCell && objectOnCell.kind !== 'wooden-box'));
     const currentWrecknaTomb = actor.wrecknaInsideTombId ? gameState.objects.find((object) => object.id === actor.wrecknaInsideTombId && object.kind === 'tomb') : null;
-    const freeTombTransfer = actor.character === 'wreckna' && Boolean(currentWrecknaTomb) && objectOnCell?.kind === 'tomb' && objectOnCell.id !== currentWrecknaTomb!.id && distance(currentWrecknaTomb!.position, cell) === 1;
+    const freeTombTransfer = actor.character === 'wreckna' && Boolean(currentWrecknaTomb) && objectOnCell?.kind === 'tomb' && objectOnCell.id !== currentWrecknaTomb!.id && distance(currentWrecknaTomb!.position, cell) === 1 && !isForbiddenHighGroundStep(gameState, currentWrecknaTomb!.position, cell);
     const wrecknaTombEntry = actor.character === 'wreckna' && objectOnCell?.kind === 'tomb' && distance(actor.position, cell) === 1 && (actor.movementRemaining >= 2 || freeTombTransfer);
-    const regularValid = (objectOnCell?.kind !== 'pipe-button' || (actor.spiritForm && !actor.traitBlocked)) && gameState.phase !== 'dance-through' && gameState.phase !== 'double-jump' && (!occupiedByObject || spiritPassSquare || wrecknaTombEntry || shadowBoxDestination || shadowTransitDestination) && (!occupiedByPlayer || swiftformPassSquare || spiritPassSquare || shadowTransitDestination) && (freeTombTransfer || (regularPath.length >= 1 && (wrecknaTombEntry ? actor.movementRemaining >= 2 : regularDistance <= actor.movementRemaining)));
+    const regularValid = (objectOnCell?.kind !== 'pipe-button' || (actor.spiritForm && !actor.traitBlocked)) && gameState.phase !== 'dance-through' && gameState.phase !== 'double-jump' && gameState.phase !== 'shizzle-move' && (!occupiedByObject || spiritPassSquare || wrecknaTombEntry || shadowBoxDestination || shadowTransitDestination) && (!occupiedByPlayer || swiftformPassSquare || spiritPassSquare || shadowTransitDestination || windwalkerTransitSquare) && (freeTombTransfer || (regularPath.length >= 1 && (wrecknaTombEntry ? actor.movementRemaining >= 2 : regularDistance <= actor.movementRemaining)));
     const force = gameState.forceThrow;
     const forceTarget = force?.targetKind === 'player' ? gameState.players[force.targetId as PlayerId] : gameState.objects.find((object) => object.id === force?.targetId);
     const forceDx = forceTarget ? cell.x - forceTarget.position.x : 0; const forceDy = forceTarget ? cell.y - forceTarget.position.y : 0;
@@ -13953,7 +13989,7 @@ function highlightCells() {
     const shizzleDx = cell.x - actor.position.x; const shizzleDy = cell.y - actor.position.y;
     const shizzleDistance = Math.max(Math.abs(shizzleDx), Math.abs(shizzleDy));
     const shizzleLinear = shizzleDx === 0 || shizzleDy === 0 || Math.abs(shizzleDx) === Math.abs(shizzleDy);
-    const shizzleAscentBlocked = gameState.phase === 'choosing-shizzle-destination' && shizzleLinear && Array.from({ length: shizzleDistance }, (_, index) => ({ x: actor.position.x + Math.sign(shizzleDx) * (index + 1), y: actor.position.y + Math.sign(shizzleDy) * (index + 1) })).some((position, index, path) => isForbiddenSlideAscentForPlayer(gameState, actor, index === 0 ? actor.position : path[index - 1], position));
+    const shizzleAscentBlocked = gameState.phase === 'choosing-shizzle-destination' && shizzleLinear && Array.from({ length: shizzleDistance }, (_, index) => ({ x: actor.position.x + Math.sign(shizzleDx) * (index + 1), y: actor.position.y + Math.sign(shizzleDy) * (index + 1) })).some((position, index, path) => isForbiddenHighGroundAscentForPlayer(gameState, actor, index === 0 ? actor.position : path[index - 1], position));
     const shizzleDestinationValid = gameState.phase === 'choosing-shizzle-destination' && shizzleDistance >= 1 && shizzleDistance <= (shizzle?.stepsRemaining ?? 0) && shizzleLinear && !shizzleAscentBlocked && !occupiedByPlayer && !occupiedByObject;
     const boxTeleportValid = Boolean(selectedTestObjectId) && !occupiedByPlayer && !occupiedByObject;
     const guardianPending = (gameState as GameState & { spiritGuardian?: { casterId: PlayerId; level: number } | null }).spiritGuardian;
@@ -14045,11 +14081,10 @@ function highlightCells() {
       && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
     const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
     const valid = gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
-    const material = mesh.material as THREE.MeshStandardMaterial;
-    const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? 0x19d3a2 : 0x000000;
+    const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? MOVEMENT_HIGHLIGHT_COLOR : 0;
     const regularMovementPhase = gameState.phase === 'active' || gameState.phase === 'dashing';
     const stepMovementValid = danceValid || doubleJumpValid || shizzleStepValid || yamatoMoveValid;
-    if (highlightColor === 0x19d3a2 && canLocalAct(actor.id)
+    if (highlightColor === MOVEMENT_HIGHLIGHT_COLOR && canLocalAct(actor.id)
       && (yamatoMoveValid || shizzleDestinationValid || (selected.kind === 'move' && (stepMovementValid || (regularMovementPhase && regularValid))))) {
       const route = shizzleDestinationValid
         ? Array.from({ length: shizzleDistance }, (_, index) => ({ x: actor.position.x + Math.sign(shizzleDx) * (index + 1), y: actor.position.y + Math.sign(shizzleDy) * (index + 1) }))
@@ -14060,29 +14095,8 @@ function highlightCells() {
         command: { type: yamatoMoveValid ? 'yamato-move' : shizzleDestinationValid ? 'shizzle-destination' : 'move', playerId: actor.id, to: cell },
       });
     }
-    material.emissive.set(highlightColor); material.emissiveIntensity = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? .8 : 0) : forceCollisionWarning ? 0.9 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0.72 : targetSquareValid ? 0.68 : kykDirectionValid ? 0.7 : arkaneValid || shadowDirectionValid ? 0.62 : teleportDestinationValid ? 0.72 : boxTeleportValid ? 0.7 : valid ? 0.38 : 0;
-    const slideRamp = mesh.getObjectByName('SlideDirectionArrow')?.parent;
-    if (slideRamp) {
-      slideRamp.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        if (child.name === 'SlideDirectionArrow') {
-          const arrowMaterial = child.material as THREE.MeshBasicMaterial;
-          arrowMaterial.color.setHex(valid ? highlightColor : 0x67e8d1);
-          arrowMaterial.opacity = valid ? 1 : 0.9;
-          arrowMaterial.needsUpdate = true;
-          return;
-        }
-        if (!(child.material instanceof THREE.MeshStandardMaterial)) return;
-        child.material.emissive.setHex(highlightColor);
-        child.material.emissiveIntensity = valid ? Math.max(0.42, material.emissiveIntensity) : 0;
-        child.material.needsUpdate = true;
-      });
-    }
-    const tombHighlight = mesh.userData.tombHighlight as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
-    if (tombHighlight) {
-      tombHighlight.visible = valid;
-      tombHighlight.material.color.setHex(highlightColor);
-    }
+    const highlightIntensity = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? .8 : 0) : forceCollisionWarning ? 0.9 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0.72 : targetSquareValid ? 0.68 : kykDirectionValid ? 0.7 : arkaneValid || shadowDirectionValid ? 0.62 : teleportDestinationValid ? 0.72 : boxTeleportValid ? 0.7 : valid ? 0.38 : 0;
+    setCellHighlight(mesh, highlightColor, highlightIntensity);
   });
   updateTargetHighlights(performance.now());
   updateMovementPathPreview();
@@ -14404,15 +14418,25 @@ function animateTargetHighlights(time: number) {
   }
 }
 
+function windwalkerMoveToEnemy(targetId: PlayerId) {
+  const actor = gameState.players[gameState.activePlayerId];
+  const target = gameState.players[targetId];
+  if (!target || !isWindwalkerEnemyTransit(gameState, actor, target.position)) return undefined;
+  const tile = cellMeshes.find(mesh => distance(mesh.userData.cell as Cell, target.position) === 0);
+  const preview = tile && movementPreviewRoutes.get(tile);
+  return preview && 'command' in preview && preview.command.type === 'move' ? preview.command : undefined;
+}
+
 function updateTargetCursor() {
   const selected = selection.getSnapshot().context.selection;
   const quickAttackShortcutAvailable = selected.kind === 'none' || selected.kind === 'move';
   const hoveredQuickAttackTarget = quickAttackShortcutAvailable && !pendingQuickAttackTargetId ? quickAttackTargetAtPointer() : null;
+  const hoveringTransitMove = selected.kind === 'move' && hoveredQuickAttackTarget && windwalkerMoveToEnemy(hoveredQuickAttackTarget);
   renderer.domElement.style.cursor = cameraGrab
     ? 'grabbing'
     : targetCursorCrosshair
       ? 'crosshair'
-      : hoveredQuickAttackTarget ? ATTACK_SWORD_CURSOR : 'grab';
+      : hoveredQuickAttackTarget && !hoveringTransitMove ? ATTACK_SWORD_CURSOR : 'grab';
 }
 
 
@@ -14477,6 +14501,14 @@ function onBoardClick(event: MouseEvent) {
     const heading = cellHit ? pyrodashDirectionAt(gameState, cellHit.object.userData.cell) : undefined;
     if (heading && canLocalAct(dash.playerId)) dispatch({ type: 'pyrodash-direction', playerId: dash.playerId, dx: heading.x, dy: heading.y });
     return;
+  }
+  if ((gameState.phase === 'active' || gameState.phase === 'dashing') && selected.kind === 'move') {
+    const enemyHit = hits.map(hit => hitUserData<PlayerId>(hit, 'playerId')).find(id => id && id !== gameState.activePlayerId);
+    const move = enemyHit && windwalkerMoveToEnemy(enemyHit);
+    if (move) {
+      dispatch(move);
+      return;
+    }
   }
   if (gameState.phase === 'active' && (selected.kind === 'none' || selected.kind === 'move')) {
     const quickAttackTarget = hits.map((hit) => hitUserData<PlayerId>(hit, 'playerId')).find(Boolean);
