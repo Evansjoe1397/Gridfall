@@ -610,6 +610,8 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .card.panic-card:disabled { opacity: 1; cursor: default; }
 .card.attack:disabled, .card.perk:disabled { filter: grayscale(1) saturate(.15); }
 .status-icon.panic-status { border-color: #ff3e5f; color: #fff0b8; background: #5b1321; box-shadow: 0 0 14px rgba(255,45,82,.58); }
+.status-icon.charge-debuff-status.stun { border-color: #63e6a4; color: #dcffec; background: #0d3a27; box-shadow: 0 0 14px rgba(72,226,150,.5); }
+.status-icon.charge-debuff-status.concussion { border-color: #ff9a3d; color: #ffe2bd; background: #4a2208; box-shadow: 0 0 14px rgba(255,130,40,.5); }
 .status-icon.movement-annulled-status { border-color: #7a5cff; color: #eee9ff; background: #21164e; box-shadow: 0 0 14px rgba(113,83,255,.48); font: 800 9px 'Barlow Condensed', sans-serif; letter-spacing: .08em; }
 .status-icon.shinobi-protection-status {
   border-color: #70e9d5;

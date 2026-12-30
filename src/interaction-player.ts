@@ -33,6 +33,7 @@ export function interactionPlayer(state: GameState): PlayerId {
   if (state.phase === 'choosing-mana-barrage') return state.combatReveal?.manaBarrage?.playerId ?? state.activePlayerId;
   if (state.phase === 'choosing-force-throw-target' || state.phase === 'choosing-force-throw-direction') return state.forceThrow!.casterId;
   if (state.phase === 'choosing-kyk-target' || state.phase === 'choosing-kyk-direction') return state.forceThrow!.casterId;
+  if (state.phase === 'choosing-charge-target') return state.charge!.casterId;
   if (state.phase === 'choosing-force-pull-target') return state.forcePull!.casterId;
   if (state.phase === 'choosing-spectre-perk-origin') return (state as any).spectrePerkOrigin?.casterId ?? state.activePlayerId;
   if (state.phase === 'choosing-arkane-arow-target') return (state as any).spectreShadow?.casterId ?? state.arkaneArow!.casterId;

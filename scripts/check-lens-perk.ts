@@ -184,7 +184,7 @@ const status = parsed.statements.find((node) => ts.isFunctionDeclaration(node) &
 const render = runInNewContext(ts.transpileModule(status.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nplayerStatusIcons;', {
   gameState: state, pinnedCount, isBurningCard, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, lightsaberStackCount, MAX_LIGHTSABER_STACKS,
   graveChillStatusIcon: () => '',
-  displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
+  displayedChargeDebuff: () => undefined, displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
 }) as (player: GameState['players']['P1']) => string;
 state.players.P1.lensBurningReady = true;
 assert.match(render(state.players.P1), /data-icon="lens-burning"/);

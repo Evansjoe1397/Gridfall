@@ -17,7 +17,7 @@ const fields = new Set(`
   lordaeronPlacement openingSetup questPhases squareModifications flameSquareCreators flameVisits
   appleObjects swampPickups pipeTurnIndex pipeFloodUntil fyrebanksShovedDelayMs fyrebanksControlledBurningDash
   lensPerk pendingLensBurning pyrodash pendingArcaneBarrier pendingCounterflame countaSpell bakDoor
-  dashCancellation danceThrough doubleJump forceThrow forcePull arkaneArow armDaWiz preparation arcaneMissle
+  charge dashCancellation danceThrough doubleJump forceThrow forcePull arkaneArow armDaWiz preparation arcaneMissle
   chainLightning magicHand shizzle mindTricks forceDisarm flurry pendingManaChoice boomerang
   spiritGuardian spiritAttackExitPlayerId yamato objectLightbringer frostmourne kamelotChanges kamelotRemoval
   weaverChoice weaverChoiceLastRound narrativeChoice mockingjayNarrativeSpend onceUponReturn

@@ -17,7 +17,7 @@ for (const player of Object.values(gameState.players)) { player.hand = []; playe
 const element = { className: '', innerHTML: '', dataset: {}, style: { setProperty() {} }, querySelector() { return null; } };
 const render = runInNewContext(code + '\n({ playerStatusIcons, renderFighter });', {
   gameState, pinnedCount, activeWrecknaPhylactery, spiritGuardianEnemyPenalty, burningResistance, isBurningCard, lightsaberStackCount, MAX_LIGHTSABER_STACKS, graveChillStatusIcon: () => '',
-  displayedStoicShell: (_id: string, shell: boolean) => shell,
+  displayedChargeDebuff: () => undefined, displayedStoicShell: (_id: string, shell: boolean) => shell,
   gameIcon: (name: string) => '<img class="game-icon" data-icon="' + name + '">',
   byId: () => element, playerUiColor: () => '#5e54ff', combatImpactUiDeferred: () => false,
   renderHudPortrait: () => {}, characterProfile: () => '',

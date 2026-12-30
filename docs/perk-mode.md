@@ -2,7 +2,7 @@
 
 Enable **Perk Mode** with the switch on character selection. It applies to Hotseat, private multiplayer, Free For All, and both Best-of-Three formats. In multiplayer the host sets the shared switch before anyone confirms a Character; all seats see the setting.
 
-- Each standard Character starts with their Base/Reserve Perk in Hand. The other starting Perks join the two normally reserved Phase 2 Perks in a pool of four available Perks.
+- Each standard Character starts with their Base/Reserve Perk in Hand. The other starting Perks join the two normally reserved Phase 2 Perks in a pool of four available Perks. Da Orkk's pool has a fifth, **Krash Landin** (Card ID `charge`), which is offered only in Perk Mode (`perkModeOnly` in `STARTING_DECKS`).
 - Choose opening Focus normally. Draw two ordinary opening Cards and take the Base Perk, then shuffle two non-actionable **PERK** Cards into the remaining Deck and put the selected Focus Card on top. Later players keep their extra opening draw without displacing that Focus Card.
 - Drawing PERK consumes it immediately and queues a choice of one remaining Perk to add to Hand. Multiple PERK draws require successive choices. The underlying game phase is preserved while choices resolve, including other pending Card effects and rewards. Consumed PERK Cards never enter Discard or recycle. Extra PERK Cards drawn after the pool is exhausted are consumed without a choice.
 - Acquiring a Perk permanently removes it from that player's choice pool for the match. Using or Removing it does not make it available again.

@@ -26,7 +26,7 @@ for (const character of Object.keys(STARTING_DECKS) as CharacterId[]) {
   assert.deepEqual([...player.hand, ...player.deck].filter((card) => card.cardId !== 'perk-draw' && cardDefinition(card).kind === 'perk').map((card) => card.cardId), [definition.reserve]);
   assert.equal(player.deck.filter((card) => card.cardId === 'perk-draw').length, 2);
   assert.equal(player.deck.at(-1)?.cardId, definition.attackFocus[0]);
-  assert.equal(drawnPerkCandidates(player).length, 4);
+  assert.equal(drawnPerkCandidates(player).length, 4 + (STARTING_DECKS[player.character as CharacterId].perkModeOnly?.length ?? 0));
   assert.equal(drawCards(player, 1), 1);
   assert.equal(player.hand.at(-1)?.cardId, definition.attackFocus[0]);
   const tokens = player.deck.filter((card) => card.cardId === 'perk-draw');
@@ -40,11 +40,11 @@ for (const character of Object.keys(STARTING_DECKS) as CharacterId[]) {
   assert.ok(!applyCommand(state, { type: 'choose-drawn-perk', playerId: 'P1', cardId: definition.reserve }).ok);
   const chosen = drawnPerkCandidates(player)[0];
   state = step(state, { type: 'choose-drawn-perk', playerId: 'P1', cardId: chosen });
-  assert.equal(drawnPerkCandidates(state.players.P1).length, 3);
+  assert.equal(drawnPerkCandidates(state.players.P1).length, 3 + (definition.perkModeOnly?.length ?? 0));
   assert.ok(state.players.P1.hand.some((card) => card.cardId === chosen));
   assert.ok(!applyCommand(state, { type: 'choose-drawn-perk', playerId: 'P1', cardId: chosen }).ok);
   state = step(state, { type: 'choose-drawn-perk', playerId: 'P1', cardId: drawnPerkCandidates(state.players.P1)[0] });
-  assert.equal(drawnPerkCandidates(state.players.P1).length, 2);
+  assert.equal(drawnPerkCandidates(state.players.P1).length, 2 + (definition.perkModeOnly?.length ?? 0));
   assert.equal(hasPendingPerkChoice(state), false);
   assert.equal(state.phase, 'active');
   assert.ok(!state.players.P1.discard.some((card) => card.cardId === 'perk-draw'));
@@ -117,7 +117,7 @@ for (const state of [createMultiplayerState({ P1: 'merylin', P2: 'shinobi', P3: 
   for (const player of Object.values(next.players)) {
     assert.ok(player.perkMode);
     assert.equal(player.deck.at(-1)?.cardId, STARTING_DECKS[player.character as CharacterId].attackFocus[0]);
-    assert.equal(drawnPerkCandidates(player).length, 4);
+    assert.equal(drawnPerkCandidates(player).length, 4 + (STARTING_DECKS[player.character as CharacterId].perkModeOnly?.length ?? 0));
   }
 }
 for (const seriesMode of ['duel', 'tournament'] as const) {

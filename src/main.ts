@@ -22,6 +22,9 @@ import { clearSweetPotatoEffects, spawnSweetPotatoEffect, updateSweetPotatoEffec
 import { clearSwiftness, spawnSwiftness, updateSwiftness } from './swiftnessVisuals.ts';
 import { clearThorns, spawnThorns, THORNS_STRIKE_MS, updateThorns } from './thornsVisuals.ts';
 import { DashWindTrails } from './dashWindTrails.ts';
+import { ORKK_LEAP_RECOVERY_TIME_SCALE, ORKK_LEAP_SETTLE_SECONDS, planOrkkLeap, removeLeapForwardMotion, sampleOrkkLeap, type OrkkLeap } from './orkk-leap.ts';
+import { LeapImpactVisual } from './leap-impact-visual.ts';
+import { ChargeDebuffVisual, type ChargeDebuff } from './charge-debuff-visuals.ts';
 import { FyrebanksDashFire } from './fyrebanksDashFire.ts';
 import { FYREBANKS_DASH_STEP_MS, FYREBANKS_SHOVED_MS, fyrebanksLandingMovementElapsed } from '../shared/fyrebanks-dash.ts';
 import { CounterspellVisual } from './counterspellVisual.ts';
@@ -248,6 +251,8 @@ import {
   enablePerkMode,
   drawnPerkCandidates,
   hasPendingPerkChoice,
+  chargePath,
+  chargeTargets,
   kykDirectionAllowed,
   pinnedCount,
   spectreActionEventForCommand,
@@ -966,6 +971,7 @@ window.addEventListener('keydown', (event) => {
 function isWaitingForResolvedCardTarget() {
   if (gameState.phase === 'choosing-ray-of-fire-square') return true;
   if (gameState.lensPerk) return true;
+  if (gameState.phase === 'choosing-charge-target') return true;
   if (gameState.phase === 'choosing-spectre-perk-origin' && Boolean((gameState as any).spectrePerkOrigin)) return true;
   if (gameState.phase === 'choosing-spirit-guardian-square' && (Boolean((gameState as GameState & { spiritGuardian?: unknown }).spiritGuardian) || Boolean((gameState as any).spectreReplicaPlacement))) return true;
   if (gameState.phase === 'choosing-arkane-arow-target' && Boolean((gameState as any).spectreShadow)) return true;
@@ -1069,6 +1075,8 @@ let wrecknaCombatCues: { playerId: PlayerId; target: Cell; clip: WrecknaCombatCl
 let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; bonusHit: boolean; target: THREE.Vector3 } | null = null;
 let loganCombatImpactPending = false;
 const loganAttackVisuals: (LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
+// Cosmetic only: fading cracks must not hold up the next action.
+const leapImpacts: LeapImpactVisual[] = [];
 const loganPowerWaits = new Map<PlayerId, { launch: () => void; fallbackAt: number; deadline: number; cardId: LoganSpell }>();
 const loganCastingPlayers = new Map<PlayerId, Array<() => void>>();
 const shizzleVisuals = new Map<THREE.Group, ShizzleVisual>();
@@ -1099,6 +1107,7 @@ function resetCombatSummary() {
   loganPowerWaits.clear();
   loganCombatAttacker = null;
   loganCombatImpactPending = false;
+  for (const impact of leapImpacts.splice(0)) impact.dispose();
   for (const visual of loganAttackVisuals.splice(0)) {
     if (visual instanceof PreparationVisual) visual.dispose();
     else visual.stop();
@@ -2498,6 +2507,8 @@ function renderUI(combatAlreadyRendered = false) {
   if (gameState.phase === 'choosing-force-throw-target') prompt.textContent = 'Force Throw: select a valid target · Escape to cancel';
   if (gameState.phase === 'choosing-force-throw-direction') prompt.textContent = 'Force Throw: select the linear push direction · Escape to cancel';
   if (gameState.phase === 'choosing-force-pull-target') prompt.textContent = 'Force Pull: select an enemy or Object · Escape to cancel';
+  if (gameState.phase === 'choosing-charge-target') prompt.textContent = 'Krash Landin: select a visible enemy on a straight line · Escape to cancel';
+  if (gameState.phase === 'defending' && gameState.players[gameState.pendingAttack!.defenderId].chargeDebuff === 'stun' && canLocalAct(gameState.pendingAttack!.defenderId)) prompt.textContent = `${gameState.players[gameState.pendingAttack!.defenderId].name} is Stunned and must take the hit`;
   if (gameState.phase === 'choosing-kyk-target') prompt.textContent = 'KYK: select an adjacent Object or enemy · Escape to cancel';
   if (gameState.phase === 'choosing-kyk-direction') prompt.textContent = 'KYK: select a highlighted legal push direction · Escape to cancel';
   if (gameState.phase === 'choosing-arkane-arow-target') {
@@ -3364,6 +3375,8 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const shadowMoveBonusIcon = shadowMoveBonus > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('dagger')}<b>+${shadowMoveBonus}</b><span class="status-tooltip"><strong>Shadow Dagger · Trail Movement</strong>Spectre gains ${shadowMoveBonus} MOV until the end of this turn.</span></div>` : '';
     const shadowDefensePenaltyIcon = shadowDefensePenalty > 0 ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('dagger')}<b>-${shadowDefensePenalty}</b><span class="status-tooltip"><strong>Shadow Dagger · Weakened</strong>Your chosen Defend Card has -${shadowDefensePenalty} DEF until the end of Spectre's turn. Taking the hit is unaffected.</span></div>` : '';
     const brainFreezeIcon = player.brainFreezeCombatBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">${gameIcon('ice')}<span class="status-tooltip"><strong>Brain Freeze</strong>This character cannot use Combat Cards or Combat Effects for the rest of this turn.</span></div>` : '';
+    const chargeDebuff = displayedChargeDebuff(player.id);
+    const chargeDebuffIcon = player.hp > 0 && chargeDebuff ? `<div class="status-icon charge-debuff-status ${chargeDebuff}" tabindex="0" aria-label="${chargeDebuff === 'stun' ? 'Stun' : 'Concussion'}">${gameIcon(chargeDebuff)}<span class="status-tooltip"><strong>${chargeDebuff === 'stun' ? 'Stun' : 'Concussion'}</strong>${chargeDebuff === 'stun' ? 'Cannot use Defend Cards and must Take the Hit. Also cannot move, teleport, or use Combat Cards while defending.' : 'Cannot move or teleport while defending, or use Combat Cards and their effects. Defend Cards still work, but Yamato, Double Jump, Blink, Resurrection and Bak Door cannot change position.'} Expires at the end of this turn.</span></div>` : '';
     const brainFreezeMovementBonusIcon = (player.brainFreezeMovementBonus ?? 0) > 0 ? `<div class="status-icon movement-bonus-status" tabindex="0">${gameIcon('ice')}<b>+${player.brainFreezeMovementBonus}</b><span class="status-tooltip"><strong>Brain Freeze · Stolen MOV</strong>Wreckna has +${player.brainFreezeMovementBonus} MOV stolen with Brain Freeze. The bonus lasts through Wreckna's next turn.</span></div>` : '';
     const dakkothRangeIcon = (player.dakkothRangeBonus ?? 0) > 0 ? `<div class="status-icon highground-active" tabindex="0" aria-label="Dakkoth: +${player.dakkothRangeBonus} Attack Range until the start of Wreckna's next turn">${gameIcon('range')}<b>+${player.dakkothRangeBonus}</b><span class="status-tooltip"><strong>Dakkoth · +${player.dakkothRangeBonus} Attack Range</strong>Attack Range is increased by ${player.dakkothRangeBonus} until the start of Wreckna's next turn. Level 3 grants an additional +1 Attack Range for the same duration.</span></div>` : '';
     const necronomiconDefenseIcon = player.character === 'wreckna' && player.necronomiconTombDefenseActive ? `<div class="status-icon highground-active necronomicon-tomb-defense-status" tabindex="0" aria-label="Necronomicon: any Defend Card inside a Tomb">${gameIcon('shield')}<span class="status-tooltip"><strong>Necronomicon · Tomb Defense</strong>Wreckna may use any Defend Card while inside a Tomb. Expires at the start of Wreckna's next turn, after each opponent has had their next turn.</span></div>` : '';
@@ -3395,7 +3408,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const curseIcon = player.traitBlocked ? `<div class="status-icon movement-annulled-status" tabindex="0">CURSE<span class="status-tooltip"><strong>Curse · Trait Blocked</strong>This character's unique passive Trait and its stat bonuses are disabled until the end of this character's turn. Card effects may still create associated statuses or resources where specified.</span></div>` : '';
     const lensBurningIcon = player.hp > 0 && player.lensBurningReady ? `<div class="status-icon" tabindex="0" aria-label="Summon Lens: next magnified Attack applies Burning">${gameIcon('lens-burning')}<span class="status-tooltip"><strong>Summon Lens · Burning Attack</strong>Your next Attack through Lens applies Burning to its target after both Cards’ post-combat effects finish. Independent of Attack Card effect cancellation. Remains until used.</span></div>` : '';
     const shinobiProtectionIcon = player.hp > 0 && player.shinobiTurnProtection ? `<div class="status-icon shinobi-protection-status" tabindex="0" aria-label="Protected from negative statuses until the next turn starts">${gameIcon('shield')}<span class="status-tooltip"><strong>Not a Shinobi You Looking For</strong>Blocks negative statuses and negative Status Cards until the next turn starts. Damage, forced movement, and forced discards still resolve.</span></div>` : '';
-    return championIcon + shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
+    return championIcon + chargeDebuffIcon + shinobiProtectionIcon + appleMovementIcon + fyrestarterIcon + lensBurningIcon + wardIcon + evocationIcon + manaShieldReserveIcon + `${phylacteryIcons}${curseIcon}${summonIcon}${carianStanceIcon}${carianReturnIcon}${windwalkerIcon}${barbarianAttackIcon}${barbarianHeadacheIcon}${smartPushIcon}${spellsingerPerkIcon}${spellsingerAttackIcon}${dakkothRangeIcon}${necronomiconDefenseIcon}${flagIcon}${spiritIcon}${spiritSiphonIcon}${hexBonusIcon}${brainFreezeMovementBonusIcon}${hexPenaltyIcon}${brainFreezeIcon}${shadowMoveBonusIcon}${shadowDefensePenaltyIcon}${shellIcon}${guardianPenaltyIcon}${orkkShieldIcon}${rageIcon}${doubleRageIcon}${lightsaberIcon}${highgroundIcon}${consumeIcon}${arcaneAttackIcon}${spectreTemporaryAttackIcon}${spectreShadowCloakIcon}${spectreAccumulateActiveIcon}${spectreAccumulateStoredIcon}${movementIcon}${annulledMovementIcon}${boomerangPenaltyIcon}${passThroughIcon}${panicIcon}${burningIcon}${pinnedIcon}${graveChillIcon}${handHeadacheIcon}${discardHeadacheIcon}${handExhaustIcon}${storedExhaustIcon}`;
 }
 
 function renderHand() {
@@ -3475,10 +3488,11 @@ function renderHand() {
       const card = cardDefinition(instance);
       const required = requiredOracles.includes(instance.instanceId);
       const soulStrikeUnavailable = requiredOracles.length === 0 && soulStrikeForcedBlocks.length > 0 && instance.soulStrikeForcedUse !== 'defend';
-      const unavailable = !canLocalAct(viewerId) || soulStrikeUnavailable || (entombedWreckna && !canDefendInsideTomb(viewer, instance))
+      const stunned = viewer.chargeDebuff === 'stun';
+      const unavailable = !canLocalAct(viewerId) || stunned || soulStrikeUnavailable || (entombedWreckna && !canDefendInsideTomb(viewer, instance))
         || (requiredOracles.length > 0 && !required) || (oracleRevealed && instance.instanceId === pending.oracleInstanceId);
       const rules = card.effectText ?? `Reduce incoming combat value by ${cardBaseValue(instance)}.`;
-      const label = required ? 'ORACLE · MUST DEFEND' : unavailable ? 'UNAVAILABLE THIS COMBAT'
+      const label = stunned ? 'STUNNED · CANNOT DEFEND' : required ? 'ORACLE · MUST DEFEND' : unavailable ? 'UNAVAILABLE THIS COMBAT'
         : instance.soulStrikeForcedUse === 'defend' ? 'SOUL STRIKE · MUST USE FIRST' : 'REACTION · DISCARD ON USE';
       return `<button class="card defend ${instance.soulStrikeForcedUse === 'defend' ? 'soul-strike-marked' : ''}" data-defend="${instance.instanceId}"${oraclePulseAttributes(instance.instanceId)} ${unavailable ? 'disabled' : ''}><span>${label}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} DEFEND VALUE</div><small>${escapeHtml(rules)}</small></button>`;
     }).join('');
@@ -5836,7 +5850,7 @@ const impactAnimations = new Map<PlayerId, number>();
 const damageNumbers: { sprite: THREE.Sprite; playerId: PlayerId; lane: number; startedAt: number; origin: THREE.Vector3 }[] = [];
 const statEffectBubbles: { element: HTMLDivElement; playerId: PlayerId; slot: number; startedAt: number }[] = [];
 const lastVisualCells = new Map<PlayerId, string>();
-type CharacterMovementAnimation = { pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideTimeline?: SlideTimeline };
+type CharacterMovementAnimation = { charge?: OrkkLeap; chargeLanded?: boolean; leapClipTime?: number; pocketLensRecoil?: boolean; pyrodash?: boolean; fyrebanksDash?: boolean; fyrebanksLanding?: boolean; animationId?: string; from: THREE.Vector3; to: THREE.Vector3; startedAt: number; duration: number; path?: THREE.Vector3[]; routeProgress?: number; travelSquares?: number; dash?: boolean; dashCalloutShown?: boolean; fastRun?: boolean; forced?: boolean; verticalOnly?: boolean; teleport?: boolean; obiWanReturn?: boolean; danceThrough?: boolean; flip?: ObiWanFlipSegment; completed?: boolean; turnStartedAt?: number; turnFromRotation?: number; turnToRotation?: number; faceToward?: THREE.Vector3; facingApplied?: boolean; shizzle?: boolean; slideTimeline?: SlideTimeline };
 const movementAnimations = new Map<PlayerId, CharacterMovementAnimation>();
 const pendingOnlineDanceSteps = new Map<PlayerId, number>();
 
@@ -5858,6 +5872,8 @@ function syncCharacterIdleHold(group: THREE.Group, hold: boolean) {
   }
 }
 const dashWindTrails = new DashWindTrails(scene);
+const chargeDebuffVisuals = new Map<PlayerId, ChargeDebuffVisual>();
+const shownChargeDebuffs = new Map<PlayerId, ChargeDebuff>();
 const fyrebanksDashVisuals = new Map<PlayerId, { fire: FyrebanksDashFire; landing?: { shovedAt: number; finished: boolean } }>();
 const dashPreviousPosition = new THREE.Vector3();
 const pipeContactPoint = new THREE.Vector3();
@@ -6354,6 +6370,7 @@ renderer.setAnimationLoop((time) => {
   for (let i = loganAttackVisuals.length - 1; i >= 0; i--) {
     if (!loganAttackVisuals[i].update(time)) loganAttackVisuals.splice(i, 1);
   }
+  for (let i = leapImpacts.length - 1; i >= 0; i--) if (!leapImpacts[i].update(time)) leapImpacts.splice(i, 1);
   holdCombatForAbsorption(time);
   if (pendingFlurryAttack && time >= pendingFlurryAttack.startsAt) {
     const startAttack = pendingFlurryAttack.start;
@@ -6583,6 +6600,7 @@ renderer.setAnimationLoop((time) => {
   updateDamageVisuals(time);
   const restoreSlidePoses = applyActiveSlidePoses(time);
   updateCharacterHealthBars();
+  updateChargeDebuffVisuals(time);
   updatePerkUseLabels(time);
   updateCharacterCalloutBubbles(time);
   updateObjectCalloutBubbles(time);
@@ -6781,6 +6799,51 @@ function updateCharacterHealthBars(refreshContents = false) {
     material.map!.needsUpdate = true;
   });
   updateOverheadStatusRows(refreshContents && !deferCombatRefresh);
+}
+
+/** The rules resolve at once; the board waits until Da Orkk visibly reaches his target. */
+function chargeInFlight() {
+  return (Object.keys(gameState.players) as PlayerId[]).some((id) => {
+    const player = gameState.players[id];
+    return player.visualMovement?.sourceCardId === 'charge' && dummyGroups.has(id)
+      && (lastVisualCells.get(id) !== cellLabel(player.position) || Boolean(movementAnimations.get(id)?.charge && !movementAnimations.get(id)!.chargeLanded));
+  });
+}
+
+function displayedChargeDebuff(playerId: PlayerId): ChargeDebuff | undefined {
+  const actual = gameState.players[playerId]?.chargeDebuff ?? undefined;
+  return actual && chargeInFlight() ? shownChargeDebuffs.get(playerId) : actual;
+}
+
+const chargeDebuffHead = new THREE.Vector3();
+function updateChargeDebuffVisuals(time: number) {
+  let changed = false;
+  for (const id of new Set([...Object.keys(gameState.players) as PlayerId[], ...shownChargeDebuffs.keys()])) {
+    const player = gameState.players[id];
+    const debuff = player?.hp > 0 ? displayedChargeDebuff(id) : undefined;
+    if (debuff !== shownChargeDebuffs.get(id)) {
+      changed = true;
+      if (debuff) shownChargeDebuffs.set(id, debuff);
+      else shownChargeDebuffs.delete(id);
+    }
+    let visual = chargeDebuffVisuals.get(id);
+    if (!debuff) {
+      visual?.dispose();
+      chargeDebuffVisuals.delete(id);
+      continue;
+    }
+    if (!visual) chargeDebuffVisuals.set(id, visual = new ChargeDebuffVisual(scene));
+    visual.set(debuff, time);
+    // The HP bar already follows each rig's head, so float just under it.
+    const healthBar = characterHealthBars.get(id);
+    if (healthBar) chargeDebuffHead.copy(healthBar.position).y -= 0.16;
+    visual.update(time, chargeDebuffHead, Boolean(healthBar && dummyGroups.get(id)?.visible));
+  }
+  // The status strip and fighter panel were rendered before the arrival.
+  if (!changed) return;
+  // renderUI refreshes the top HUD only; the icons above heads have their own pass.
+  updateCharacterHealthBars(true);
+  renderUI();
 }
 
 const overheadStatusScreenPosition = new THREE.Vector3();
@@ -7933,6 +7996,13 @@ function updateCharacterMovement(time: number) {
       }
       if (!animation.fyrebanksDash) dashWindTrails.emit(playerId, group.position, characterMovementDirection, time);
     }
+    if (animation.charge) {
+      const { clipTime, landed } = sampleOrkkLeap(animation.charge, elapsed, animation.from, animation.to, group.position);
+      animation.leapClipTime = clipTime;
+      if (landed && !animation.chargeLanded && group.visible) leapImpacts.push(new LeapImpactVisual(scene, animation.to, time));
+      animation.chargeLanded = landed;
+      if (group.visible && !landed && elapsed >= animation.charge.takeoffMs) dashWindTrails.emit(playerId, group.position, characterMovementDirection, time);
+    }
     if (animation.danceThrough) group.position.y = THREE.MathUtils.lerp(animation.from.y, animation.to.y, eased);
     if (!animation.verticalOnly && !animation.forced && group.userData.facingSide && hasMovementDirection) {
       const { x: dx, z: dz } = characterMovementDirection;
@@ -9009,7 +9079,8 @@ function createDaOrkk(playerColor = 0xff5d68, previewRageStacks = 0) {
   return root;
 }
 
-type OrkkAnimationName = 'IdleWithShield' | 'IdleNoShield' | 'CasualWalk' | 'Walking' | 'Running' | 'Encourage' | 'ShieldThrow' | 'CharacterAttack' | 'BoxAttack' | 'Dead';
+type OrkkOneShot = 'Encourage' | 'ShieldThrow' | 'CharacterAttack' | 'BoxAttack' | 'Leap';
+type OrkkAnimationName = 'IdleWithShield' | 'IdleNoShield' | 'CasualWalk' | 'Walking' | 'Running' | OrkkOneShot | 'Dead';
 const ORKK_LOCOMOTION_FPS = 24;
 const ORKK_CASUAL_WALK_FRAMES = 33;
 const ORKK_CASUAL_WALK_TIME_SCALE = 1.2;
@@ -9078,7 +9149,7 @@ async function attachDaOrkhModelImpl(root: THREE.Group, body: THREE.Group) {
     root.userData.orkkRageEyes = installOrkkRageEyes(model);
     installOrkkRageCoreGlow(root, model);
     const clips = Object.fromEntries(asset.animations.map((clip) => [clip.name, clip]));
-    const required = ['DaOrkh_Idle_With_Shield', 'DaOrkh_Idle_No_Shield', 'DaOrkh_Casual_Walk', 'DaOrkh_Walking', 'DaOrkh_Running', 'DaOrkh_Skill_01', 'DaOrkh_Skill_03', 'DaOrkh_Shield_Throw', 'DaOrkh_Base_UUID', 'DaOrkh_Dead'];
+    const required = ['DaOrkh_Idle_With_Shield', 'DaOrkh_Idle_No_Shield', 'DaOrkh_Casual_Walk', 'DaOrkh_Walking', 'DaOrkh_Running', 'DaOrkh_Skill_01', 'DaOrkh_Skill_03', 'DaOrkh_Shield_Throw', 'DaOrkh_Base_UUID', 'DaOrkh_Dead', 'Leap'];
     if (required.some((name) => !clips[name])) throw new Error(`Da Orkk GLB is missing: ${required.filter((name) => !clips[name]).join(', ')}`);
     const alignedCasualWalk = alignOrkkLocomotionRoot(clips.DaOrkh_Casual_Walk, clips.DaOrkh_Idle_With_Shield);
     const alignedWalking = alignOrkkLocomotionRoot(clips.DaOrkh_Walking, clips.DaOrkh_Idle_With_Shield);
@@ -9103,6 +9174,7 @@ async function attachDaOrkhModelImpl(root: THREE.Group, body: THREE.Group) {
       ShieldThrow: mixer.clipAction(clips.DaOrkh_Shield_Throw),
       CharacterAttack: mixer.clipAction(clips.DaOrkh_Skill_03),
       BoxAttack: mixer.clipAction(baseAttack),
+      Leap: mixer.clipAction(removeLeapForwardMotion(clips.Leap, clips.DaOrkh_Idle_No_Shield)),
       Dead: mixer.clipAction(clips.DaOrkh_Dead),
     };
     actions.CasualWalk.timeScale = ORKK_CASUAL_WALK_TIME_SCALE;
@@ -9112,6 +9184,7 @@ async function attachDaOrkhModelImpl(root: THREE.Group, body: THREE.Group) {
     actions.ShieldThrow.setLoop(THREE.LoopOnce, 1); actions.ShieldThrow.clampWhenFinished = true;
     actions.CharacterAttack.setLoop(THREE.LoopOnce, 1); actions.CharacterAttack.clampWhenFinished = true;
     actions.BoxAttack.setLoop(THREE.LoopOnce, 1); actions.BoxAttack.clampWhenFinished = true;
+    actions.Leap.setLoop(THREE.LoopOnce, 1); actions.Leap.clampWhenFinished = true;
     actions.Dead.setLoop(THREE.LoopOnce, 1); actions.Dead.clampWhenFinished = true;
     actions.BoxAttack.timeScale = ORKK_BASE_ATTACK_TIME_SCALE;
     const playerId = root.userData.playerId as PlayerId | undefined;
@@ -9136,7 +9209,7 @@ async function attachDaOrkhModelImpl(root: THREE.Group, body: THREE.Group) {
       if (shieldGroup.userData.ownerId === playerId && !objectMovementAnimations.has(objectId)) settleOrkkShieldAtRest(shieldGroup);
     });
     root.traverse((child) => { if (playerId) child.userData.playerId = playerId; });
-    const pendingAnimation = root.userData.pendingOrkkAnimation as 'Encourage' | 'ShieldThrow' | 'CharacterAttack' | 'BoxAttack' | undefined;
+    const pendingAnimation = root.userData.pendingOrkkAnimation as OrkkOneShot | undefined;
     if (pendingAnimation) { delete root.userData.pendingOrkkAnimation; playOrkkOneShot(playerId!, pendingAnimation); }
   } catch (error) {
     reportDiagnosticError('Failed to load Da Orkk model; keeping procedural fallback.', error);
@@ -9683,7 +9756,7 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
   return (ORKK_BASE_ATTACK_IMPACT_FRAME / ORKK_BASE_ATTACK_FPS) * 1000 / ORKK_BASE_ATTACK_TIME_SCALE;
 }
 
-function playOrkkOneShot(playerId: PlayerId, name: 'Encourage' | 'ShieldThrow' | 'CharacterAttack' | 'BoxAttack') {
+function playOrkkOneShot(playerId: PlayerId, name: OrkkOneShot) {
   const group = dummyGroups.get(playerId);
   const state = group?.userData.orkkAnimation as OrkkAnimationState | undefined;
   if (!group) return;
@@ -9757,6 +9830,25 @@ function applyOrkkVisualIntent(intent: OrkkVisualIntent) {
 function updateOrkkAnimation(group: THREE.Group, playerId: PlayerId, moving: boolean, deltaSeconds: number) {
   const state = group.userData.orkkAnimation as OrkkAnimationState | undefined;
   if (!state) return;
+  const leap = movementAnimations.get(playerId);
+  if (leap?.charge && state.deathEndsAt === undefined) {
+    if (state.current !== 'Leap') playCharacterClip(state, 'Leap', 0.08);
+    state.oneShotUntil = undefined;
+    state.characterAttack = undefined;
+    // The movement clock drives the pose, so long and short leaps take off and land in step.
+    state.actions.Leap.timeScale = 0;
+    state.actions.Leap.time = leap.leapClipTime ?? 0;
+    state.mixer.update(deltaSeconds);
+    return;
+  }
+  if (state.current === 'Leap' && state.actions.Leap.timeScale === 0) {
+    const action = state.actions.Leap;
+    action.time = ORKK_LEAP_SETTLE_SECONDS;
+    action.timeScale = ORKK_LEAP_RECOVERY_TIME_SCALE;
+    state.oneShotUntil = performance.now() + (action.getClip().duration - action.time) * 1000 / action.timeScale;
+  }
+  // Walking away interrupts the stand-up instead of sliding through it.
+  if (moving && state.current === 'Leap') state.oneShotUntil = undefined;
   state.mixer.update(deltaSeconds);
   if (state.deathEndsAt !== undefined) return;
   if (state.characterAttack) {
@@ -10096,7 +10188,7 @@ function createLongHatLogan(playerColor = 0x169bd3) {
 }
 
 function loadDaOrkhAsset() {
-  return daOrkhAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/da-orkh-optimized-skill03.glb?v=20260916-1`).then((asset) => {
+  return daOrkhAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/da-orkh-optimized-skill03.glb?v=20261230-1`).then((asset) => {
     daOrkhAsset = asset;
     asset.scene.updateWorldMatrix(true, true);
     return asset;
@@ -13271,13 +13363,14 @@ function syncBoard() {
           : undefined;
         const shizzle = character === 'magician' && !forced && Boolean(recordedPathMatches) && recordedMovement?.sourceCardId === 'shizzle';
         const pyrodash = Boolean(recordedPathMatches && recordedMovement?.sourceCardId === 'pyrodash');
+        const charge = !forced && recordedPathMatches && recordedMovement?.sourceCardId === 'charge' ? planOrkkLeap(from, target) : undefined;
         if (pyrodash) group.userData.lastPyrodashAnimationId = recordedMovement?.animationId;
         const fyrebanksDash = Boolean(recordedPathMatches && recordedMovement?.fyrebanksDash);
         const fyrebanksLanding = fyrebanksDash && gameState.phase === 'finishing-fyrebanks-dash' && id === gameState.activePlayerId;
         // A quick click can start the last step before the previous move has visually arrived.
         if (fyrebanksLanding && travelSquares === 1) from.copy(worldPosition(previousCell));
         if (recordedMovement?.fyrebanksDash) group.userData.lastFyrebanksDashAnimationId = recordedMovement.animationId;
-        const fullRouteLocomotionDuration = fyrebanksDash ? travelSquares * FYREBANKS_DASH_STEP_MS
+        const fullRouteLocomotionDuration = charge ? charge.durationMs : fyrebanksDash ? travelSquares * FYREBANKS_DASH_STEP_MS
           : pyrodash ? recordedMovement?.durationMs ?? (220 + travelSquares * 180) * 2 : flip ? flip.durationMs : shizzle ? shizzleMovementDuration(travelSquares) : portalTeleport ? PORTAL_TELEPORT_MS : replicatePull
           ? recordedMovement.durationMs ?? 1000
           : spectreRelocate
@@ -13302,7 +13395,7 @@ function syncBoard() {
         const fixedDuration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS : undefined;
         const glide = slideTimeline(slides, travelSquares, fullRouteLocomotionDuration, flip?.durationMs, fixedDuration);
         const duration = glide?.duration ?? fixedDuration ?? fullRouteLocomotionDuration;
-        const movement = { pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideTimeline: glide };
+        const movement = { charge, pocketLensRecoil, pyrodash, fyrebanksDash, fyrebanksLanding, animationId: pyrodash ? recordedMovement?.animationId : undefined, playerId: id, from, to: target.clone(), duration, dash: Boolean(recordedPathMatches && recordedMovement?.dash), path: visualPath.length > 0 ? visualPath : undefined, travelSquares, fastRun, forced, teleport: spectreRelocate || portalTeleport, danceThrough, flip, shizzle, slideTimeline: glide };
         const trigger = recordedMovement?.triggerAnimationId;
         if (trigger && !completedObjectMovementAnimationIds.has(trigger) && !completedAttackEffectAnimations.has(trigger)
           && (recordedMovement.sourceCardId !== 'pocket-lens' || pendingPocketLens.has(trigger))) {
@@ -14334,8 +14427,18 @@ function highlightCells() {
   const selectedCard = (selected.kind === 'attack' || selected.kind === 'perk') ? activePlayer.hand.find((card) => card.instanceId === selected.cardInstanceId) : null;
   const bakDoorTargets = gameState.phase === 'choosing-bak-door' && gameState.bakDoor && canLocalAct(gameState.bakDoor.combat.defenderId)
     ? bakDoorDestinations(gameState) : [];
+  const leapRoutes = gameState.phase === 'choosing-charge-target' && gameState.charge && canLocalAct(gameState.charge.casterId)
+    ? chargeTargets(gameState, gameState.charge.casterId) : [];
+  const leapSquares = new Map(leapRoutes.flatMap(({ path, targetId, targetKind }) => path.map((square) => [cellLabel(square), { targetId, targetKind }] as const)));
   cellMeshes.forEach((mesh) => {
     const cell = mesh.userData.cell as Cell;
+    const leapSquare = leapSquares.get(cellLabel(cell));
+    if (leapSquare) {
+      const { targetId, targetKind } = leapSquare;
+      movementPreviewRoutes.set(mesh, { kind: 'ability', command: { type: 'charge-target', playerId: gameState.charge!.casterId, targetId, targetKind } });
+      setCellHighlight(mesh, 0xffb52e, 0.34);
+      return;
+    }
     if (gameState.phase === 'choosing-bak-door') {
       const valid = bakDoorTargets.some(target => distance(target, cell) === 0);
       setCellHighlight(mesh, valid ? 0x70f5ff : 0, valid ? 0.72 : 0);
@@ -14491,10 +14594,14 @@ function highlightCells() {
     const decayCaster = decay ? gameState.players[decay.casterId] : null;
     const decayTargetValid = (gameState.phase as string) === 'choosing-decay-target' && Boolean(decayCaster) && Boolean(positionalEnemyBody) && positionalEnemyBody!.id !== decay!.casterId
       && canLocalAct(decay!.casterId) && wrecknaPerkTargetInRange(gameState, decayCaster!, cell);
+    const chargeCasterId = gameState.phase === 'choosing-charge-target' ? gameState.charge?.casterId : undefined;
+    const chargeTargetValid = Boolean(chargeCasterId && enemyBodyOwnerOnCell && canLocalAct(chargeCasterId)
+      && chargePath(gameState, chargeCasterId, playerOnCell?.id ?? replicaOnCell!.id, playerOnCell ? 'player' : 'replica'));
     const kykTargetValid = gameState.phase === 'choosing-kyk-target' && Boolean(force) && ((Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!)) || (Boolean(playerOnCell) && playerOnCell!.id !== force!.casterId)) && distance(gameState.players[force!.casterId].position, cell) === 1;
     if (canLocalAct(actingPlayer())) {
       let command: GameCommand | undefined;
-      if (pullTargetValid) command = { type: 'force-pull-target', playerId: gameState.forcePull!.casterId, targetKind: movableObjectOnCell ? 'object' : 'player', targetId: movableObjectOnCell ? objectOnCell!.id : playerOnCell!.id };
+      if (chargeTargetValid) command = { type: 'charge-target', playerId: chargeCasterId!, targetKind: playerOnCell ? 'player' : 'replica', targetId: playerOnCell?.id ?? replicaOnCell!.id };
+      else if (pullTargetValid) command = { type: 'force-pull-target', playerId: gameState.forcePull!.casterId, targetKind: movableObjectOnCell ? 'object' : 'player', targetId: movableObjectOnCell ? objectOnCell!.id : playerOnCell!.id };
       else if (arcaneTargetValid && !mindBlast) command = { type: 'arcane-missle-target', playerId: gameState.arcaneMissle!.casterId, targetKind: playerOnCell ? 'player' : 'replica', targetId: playerOnCell?.id ?? replicaOnCell!.id };
       else if (chainTargetValid) command = { type: 'chain-lightning-target', playerId: gameState.chainLightning!.casterId, targetKind: objectOnCell ? 'object' : 'player', targetId: objectOnCell?.id ?? playerOnCell!.id };
       else if (kykDirectionValid) command = { type: 'kyk-direction', playerId: force!.casterId, to: cell };
@@ -14507,7 +14614,7 @@ function highlightCells() {
     }
     const necronomiconExtraTombValid = gameState.phase === 'choosing-necronomicon-extra-tomb'
       && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
-    const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid;
+    const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid || chargeTargetValid;
     const valid = gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
     const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? MOVEMENT_HIGHLIGHT_COLOR : 0;
     const regularMovementPhase = gameState.phase === 'active' || gameState.phase === 'dashing';
@@ -14591,6 +14698,19 @@ function updateMovementPathPreview() {
   if (preview.kind === 'ability') {
     preview.forecast ??= forecastAbility(gameState, preview.command);
     if (!preview.forecast) return;
+    if (preview.command.type === 'charge-target') {
+      // One arc into the target; the generic route and Move lines would overlap it.
+      const { playerId, targetId, targetKind } = preview.command;
+      const target = targetKind === 'replica' ? gameState.objects.find((object) => object.id === targetId) : gameState.players[targetId as PlayerId];
+      if (!target) return;
+      const from = worldPosition(gameState.players[playerId].position).add(new THREE.Vector3(0, 0.22, 0));
+      const to = worldPosition(target.position).add(new THREE.Vector3(0, 0.22, 0));
+      const top = from.clone().lerp(to, 0.5);
+      top.y = Math.max(from.y, to.y) + 2.4;
+      const arc = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(from, top, to), 32, 0.035, 6, false), movementCollisionMaterial);
+      arc.renderOrder = 95; arc.raycast = () => {}; movementPreviewGroup.add(arc);
+      return;
+    }
     for (const path of preview.forecast.paths) {
       if (path.length < 2) continue;
       const points = path.map((cell) => worldPosition(cell).add(new THREE.Vector3(0, 0.2, 0)));
@@ -14727,6 +14847,7 @@ function updateTargetHighlights(time: number) {
     if ((gameState.phase as string) === 'choosing-necronomicon-tomb') return extended.necronomicon ?? null;
     return null;
   })();
+  const chargeCaster = gameState.phase === 'choosing-charge-target' && gameState.charge && canLocalAct(gameState.charge.casterId) ? gameState.charge.casterId : undefined;
   const canKykTarget = gameState.phase === 'choosing-kyk-target' && Boolean(gameState.forceThrow) && canLocalAct(gameState.forceThrow!.casterId);
   const arcane = gameState.arcaneMissle;
   const mindBlast = (gameState as typeof gameState & { mindBlast?: { casterId: PlayerId; level: number } | null }).mindBlast;
@@ -14769,10 +14890,11 @@ function updateTargetHighlights(time: number) {
     const validDecay = canDecayTarget && !perkProtected && playerId !== decay!.casterId && wrecknaPerkTargetInRange(gameState, decayCaster!, target.position);
     const validSpectreOrigin = canSpectreOriginChoice && spectreOriginChoice!.perkId === 'shadow-dagger' && playerId === spectreOriginChoice!.casterId;
     const validNarrative = narrativeTargetsOnBoard.includes(playerId);
-    const valid = validAttack || validPull || validArcane || validChain || validMagic || validSap || validDecay || validSpectreOrigin || validNarrative;
+    const validCharge = Boolean(chargeCaster && chargePath(gameState, chargeCaster, playerId));
+    const valid = validCharge || validAttack || validPull || validArcane || validChain || validMagic || validSap || validDecay || validSpectreOrigin || validNarrative;
     const ring = group.getObjectByName('TargetRing') as THREE.Mesh | undefined;
     if (!ring) return;
-    const showRing = target.character === 'spectre' ? validSpectreOrigin || validNarrative : valid;
+    const showRing = target.character === 'spectre' ? validCharge || validSpectreOrigin || validNarrative : valid;
     ring.visible = showRing;
     if (showRing) {
       const pulse = 1 + Math.sin(time * 0.006) * 0.08;
@@ -14811,7 +14933,8 @@ function updateTargetHighlights(time: number) {
       && distance(gameState.players[fireballTargeting!.casterId].position, object!.position) <= 3 && hasLineOfSight(gameState, gameState.players[fireballTargeting!.casterId].position, object!.position);
     const validSapReplica = canSapTarget && Boolean(object && replicaOwner && replicaOwner.id !== sap!.casterId) && wrecknaPerkTargetInRange(gameState, gameState.players[sap!.casterId], object!.position, sap!.range);
     const validDecayReplica = canDecayTarget && Boolean(object && replicaOwner && replicaOwner.id !== decay!.casterId) && wrecknaPerkTargetInRange(gameState, gameState.players[decay!.casterId], object!.position);
-    const validReplicaEffect = !replicaPerkProtected && (validArcaneReplica || validFireballReplica || validSapReplica || validDecayReplica);
+    const validChargeReplica = Boolean(chargeCaster && replicaOwner && chargePath(gameState, chargeCaster, objectId, 'replica'));
+    const validReplicaEffect = !replicaPerkProtected && (validChargeReplica || validArcaneReplica || validFireballReplica || validSapReplica || validDecayReplica);
     const validSpectreOriginObject = canSpectreOriginChoice && object?.kind === 'spectre-replica' && object.ownerId === spectreOriginChoice!.casterId;
     const selectedSpectreOriginObject = validSpectreOriginObject && spectreOriginChoice!.origin === 'replica' && spectreOriginChoice!.replicaId === objectId;
     const originRing = group.getObjectByName('TargetRing') as THREE.Mesh | undefined;
@@ -14828,7 +14951,7 @@ function updateTargetHighlights(time: number) {
       child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : 0;
     });
   });
-  targetCursorCrosshair = canTarget || canPullTarget || canArmTarget || canTestPhylacteryTarget || canKykTarget || canArcaneTarget || canChainTarget || canFireballTarget || canMagicTarget || canShadowDirection || canSpectreOriginChoice || canSapTarget || canDecayTarget || narrativeTargetsOnBoard.length > 0;
+  targetCursorCrosshair = canTarget || Boolean(chargeCaster) || canPullTarget || canArmTarget || canTestPhylacteryTarget || canKykTarget || canArcaneTarget || canChainTarget || canFireballTarget || canMagicTarget || canShadowDirection || canSpectreOriginChoice || canSapTarget || canDecayTarget || narrativeTargetsOnBoard.length > 0;
   updateTargetCursor();
 }
 
@@ -15021,6 +15144,21 @@ function onBoardClick(event: MouseEvent) {
     const defender = gameState.players[gameState.pendingAttack!.defenderId];
     const to = cellHit?.object.userData.cell as Cell | undefined;
     if (to && blinkDestinationValid(gameState, defender, to)) dispatch({ type: 'blink-teleport', playerId: defender.id, to });
+  } else if (gameState.phase === 'choosing-charge-target') {
+    const playerHit = hits.find((hit) => hit.object.userData.playerId)?.object.userData.playerId as PlayerId | undefined;
+    const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
+    const cellHit = hits.find((hit) => hit.object.userData.cell)?.object.userData.cell as Cell | undefined;
+    const casterId = gameState.charge!.casterId;
+    const replicaHit = gameState.objects.find((object) => object.kind === 'spectre-replica' && (object.id === objectHit || !objectHit && cellHit && distance(object.position, cellHit) === 0));
+    const cellPlayer = cellHit && Object.values(gameState.players).find((player) => player.hp > 0 && distance(player.position, cellHit) === 0)?.id;
+    const targetPlayer = playerHit && playerHit !== casterId ? playerHit : cellPlayer;
+    if (replicaHit) dispatch({ type: 'charge-target', playerId: casterId, targetKind: 'replica', targetId: replicaHit.id });
+    else if (targetPlayer && targetPlayer !== casterId) dispatch({ type: 'charge-target', playerId: casterId, targetKind: 'player', targetId: targetPlayer });
+    else if (cellHit) {
+      // Each highlighted Square belongs to exactly one route.
+      const route = chargeTargets(gameState, casterId).find(({ path }) => path.some((square) => distance(square, cellHit) === 0));
+      if (route) dispatch({ type: 'charge-target', playerId: casterId, targetKind: route.targetKind, targetId: route.targetId });
+    }
   } else if (gameState.phase === 'choosing-arcane-missle-target') {
     const playerHit = hits.find((hit) => hit.object.userData.playerId)?.object.userData.playerId as PlayerId | undefined;
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
@@ -15468,7 +15606,7 @@ function characterBrowserCards(character: SelectableCharacter, kind: typeof brow
   if (character === 'fyrebanks') return CARDS.filter((card) => ['arch-beam', 'dragon-claws', 'pyrodash', 'pocket-lens', 'evocation', 'flame-ward', 'lens', 'block-with-flames', 'fire-shield', 'counterflame', 'wall-of-fire', 'breezy', 'immolate-improved', 'fyrestarter', 'ray-of-fire'].includes(card.id) && card.kind === kind);
   if (character === 'merylin' && kind === 'combat') return CARDS.filter((card) => card.id === 'overpower');
   const definition = STARTING_DECKS[character];
-  const ids = [...definition.defaults, ...definition.attackFocus, ...definition.defendFocus, ...definition.perkPhase, ...(character === 'john-christ' ? ['judgement' as const] : [])];
+  const ids = [...definition.defaults, ...definition.attackFocus, ...definition.defendFocus, ...definition.perkPhase, ...(definition.perkModeOnly ?? []), ...(character === 'john-christ' ? ['judgement' as const] : [])];
   return ids.flatMap((id) => {
     const card = CARDS.find((candidate) => candidate.id === id);
     return card?.kind === kind ? [card] : [];

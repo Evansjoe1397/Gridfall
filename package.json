@@ -53,6 +53,7 @@
     "check:action-undo": "tsx scripts/check-action-undo.ts",
     "check:duplicate-damage": "tsx scripts/check-duplicate-damage.ts",
     "check:blink": "tsx scripts/check-blink.ts",
+    "check:charge": "tsx scripts/check-charge.ts",
     "check:kamelot": "tsx scripts/check-kamelot.ts",
     "check:spellsinger": "tsx scripts/check-spellsinger.ts",
     "check:barbarian": "tsx scripts/check-barbarian.ts",

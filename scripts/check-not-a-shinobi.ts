@@ -55,7 +55,7 @@ const source = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.
 const status = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'playerStatusIcons')!;
 const renderStatuses = runInNewContext(ts.transpile(status.getText(source), { target: ts.ScriptTarget.ES2022 }) + '\nplayerStatusIcons;', {
   gameState: setup('attack-2', false), isBurningCard, pinnedCount, spiritGuardianEnemyPenalty, lightsaberStackCount, MAX_LIGHTSABER_STACKS, graveChillStatusIcon: () => '',
-  displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
+  displayedChargeDebuff: () => undefined, displayedStoicShell: (_id: string, value: boolean) => value, gameIcon: (name: string) => `<img data-icon="${name}">`,
 }) as (player: PlayerState) => string;
 
 const empowered = setup('attack-2', false).players.P2;
@@ -88,7 +88,7 @@ for (const stack of [false, true]) {
   shinobi.hand.push({ instanceId: 'blessing', cardId: 'blessing-prayer' },
     { instanceId: 'marked-attack', cardId: 'force-disarm', soulStrikeForcedUse: 'attack' });
   Object.assign(shinobi, {
-    pinnedStacks: 1, pinnedGainedThisTurn: 1, traitBlocked: true, brainFreezeCombatBlocked: true,
+    pinnedStacks: 1, pinnedGainedThisTurn: 1, traitBlocked: true, brainFreezeCombatBlocked: true, chargeDebuff: 'concussion',
     movementAnnulledByBlessedSwiftness: true, hexMovementPenalty: 1, hexMovementStolenBy: { P1: 1 },
     spiritSiphonedMovement: 1, spectreShadowDefensePenalty: 1, lightsaberBuff: true,
     freeMoveUsed: true, movementRemaining: 0, knownTopCardId: 'burning', knownTopCardIds: ['burning'],
@@ -108,6 +108,7 @@ for (const stack of [false, true]) {
   assert.equal(cleaned.pinnedGainedThisTurn, 0);
   assert.equal(cleaned.traitBlocked, false);
   assert.equal(cleaned.brainFreezeCombatBlocked, false);
+  assert.equal(cleaned.chargeDebuff, null);
   assert.equal(cleaned.movementAnnulledByBlessedSwiftness, false);
   assert.equal(cleaned.spectreShadowDefensePenalty, 0);
   assert.equal(cleaned.spiritSiphonedMovement, 0);
