@@ -12,8 +12,10 @@ import { CRATE_SIZE, fractureCrate, prepareCrateFractures } from '../src/crate-f
 import { syncCrateDamage } from '../src/crate-damage.ts';
 import { disposeModelResources, fitArenaProp, registerModelTemplate } from '../src/model-resources.ts';
 import { createLens, disposeLens } from '../src/lens-model.ts';
-import { addSpiritGuardianVisuals, disposeSpiritGuardianVisuals } from '../src/spiritGuardianVisuals.ts';
+import { addSpiritGuardianVisuals, disposeSpiritGuardianVisuals, updateSpiritGuardianVisuals } from '../src/spiritGuardianVisuals.ts';
+import { createSpiritGuardian } from '../src/spiritGuardianModel.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
+import { addTombCoffin } from '../src/wreckna-tomb.ts';
 import { disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
 import { disposePyrodashVisuals } from '../src/pyrodash-visuals.ts';
 import { disposeFlameWardVisuals } from '../src/flame-ward-visuals.ts';
@@ -26,7 +28,7 @@ const body = ast.statements.filter(s => ts.isFunctionDeclaration(s) && functions
   .map(s => s.getText(ast)).join('\n');
 const scene = new THREE.Scene(), wrecknaLichTexture = new THREE.Texture();
 const weaverHolograms = new Map();
-const code: Record<string, any> = { THREE, scene, weaverHolograms, wrecknaLichTexture, disposeCharacterHologram,
+const code: Record<string, any> = { THREE, scene, addTombCoffin, weaverHolograms, wrecknaLichTexture, disposeCharacterHologram,
   disposeWrecknaFigure, wrecknaFigure, disposePyroChargeVisuals, disposePyrodashVisuals, disposeFlameWardVisuals,
   disposeSpiritGuardianVisuals, disposeLens, holyFireAnimations: [], shizzleVisuals: new Map(),
   disposeModelResources, fitArenaProp, renderer: { capabilities: { getMaxAnisotropy: () => 16 } },
@@ -133,8 +135,9 @@ const tombTexture = track(wrecknaLichTexture);
 for (let i = 0; i < 10; i++) {
   const tomb = code.createWrecknaTomb();
   const icon = track(tomb.getObjectByName('WrecknaTombLichIcon').material);
-  const stone = track(tomb.children[0].material);
-  const shots = track(tomb.children[0].geometry);
+  const coffin = tomb.getObjectByName('TombCoffin').children[0];
+  const wood = track(coffin.material);
+  const boards = track(coffin.geometry); // Shared by every Tomb.
   const guardian = new THREE.Group();
   guardian.userData.objectKind = 'spirit-guardian';
   addSpiritGuardianVisuals(guardian);
@@ -145,7 +148,26 @@ for (let i = 0; i < 10; i++) {
   const frame = track((lens.getObjectByName('LensGoldRim') as THREE.Mesh).geometry);
   scene.add(guardian, tomb, lens);
   for (const root of [guardian, tomb, lens]) code.removeArenaObjectVisual(root);
-  assert.deepEqual([icon(), stone(), shots(), mantle(), stripe(), frame(), tombTexture()], [1, 1, 1, 1, 1, 0, 0]);
+  assert.deepEqual([icon(), wood(), boards(), mantle(), stripe(), frame(), tombTexture()], [1, 1, 0, 1, 1, 0, 0]);
+}
+
+// The summon settles into its resting pose; Guardians own materials and share one sculpt.
+for (const level of [1, 2, 3]) {
+  const guardian = createSpiritGuardian(level), twin = createSpiritGuardian(level);
+  const armour = (root: THREE.Object3D) => root.getObjectByName('GuardianArmour') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  assert.notEqual(armour(guardian).material, armour(twin).material);
+  assert.equal(armour(guardian).geometry, armour(twin).geometry);
+  for (let frame = 0; frame < 300; frame++) updateSpiritGuardianVisuals(guardian, 1 / 60);
+  assert.equal(guardian.getObjectByName('GuardianBeam')!.visible, false);
+  assert.ok(armour(guardian).material.userData.guardianReveal.guardianReveal.value > 10, 'The figure is fully revealed.');
+  assert.equal(Boolean(guardian.getObjectByName('GuardianHaloRays')), level === 3);
+  guardian.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 1.2, 5), new THREE.Vector3(0, 0, -1));
+  assert.equal(intersectBoardTargets(ray, [guardian])[0]?.object.name, 'CharacterHitArea');
+  const painted = track(armour(guardian).material), other = track(armour(twin).material);
+  disposeSpiritGuardianVisuals(guardian);
+  assert.deepEqual([painted(), other()], [1, 0]);
+  disposeSpiritGuardianVisuals(twin);
 }
 
 const asset = await load('wreckna');

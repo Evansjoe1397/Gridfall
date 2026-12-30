@@ -188,6 +188,7 @@
     "check:best-of-three": "tsx scripts/check-best-of-three.ts",
     "check:exhaust": "tsx scripts/check-exhaust.ts",
     "check:shadow-barter": "tsx scripts/check-shadow-barter.ts",
+    "check:wreckna-tomb-model": "tsx scripts/check-wreckna-tomb-model.ts",
     "check:wreckna-tomb-icon": "tsx scripts/check-wreckna-tomb-icon.ts",
     "build": "vite build",
     "start": "tsx server/index.ts",

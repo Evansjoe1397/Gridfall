@@ -75,6 +75,7 @@ import { createFyrebanks, updateFyrebanksAnimation } from './fyrebanksModel.ts';
 import { DragonClawsFire } from './dragonClawsFire.ts';
 import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, POCKET_LENS_HAND_YAW, POCKET_LENS_SLIDE_MS, pocketLensSlideStartSeconds, fyrebanksMovementDuration, type FyrebanksCast } from './fyrebanksAnimation.ts';
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
+import { addTombCoffin, finishTombEmergence, startTombEmergence, tombFacing, updateTombCoffin } from './wreckna-tomb.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
 import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
@@ -142,7 +143,8 @@ import { createShadowTrail, updateShadowTrail } from './shadowTrail.ts';
 import { CHAIN_LIGHTNING_STRIKE_MS, CHAIN_LIGHTNING_TRAVEL_MS, updateChainLightning } from './chainLightningVisuals.ts';
 import { updateMindBlast } from './mindBlastVisuals.ts';
 import { acquireArcaneMissile, acquireChainLightning, acquireMindBlast, acquireMoonlightWave, releaseProjectileVisual, reserveProjectileVisuals } from './projectile-visuals.ts';
-import { addSpiritGuardianVisuals, updateSpiritGuardianVisuals, disposeSpiritGuardianVisuals } from './spiritGuardianVisuals.ts';
+import { createSpiritGuardian } from './spiritGuardianModel.ts';
+import { updateSpiritGuardianVisuals, disposeSpiritGuardianVisuals } from './spiritGuardianVisuals.ts';
 import { updateMoonlightWave } from './moonlightVisuals.ts';
 import { MoonlightEffects } from './moonlightEffects.ts';
 import { LightbringerEffects } from './lightbringerEffects.ts';
@@ -6520,6 +6522,11 @@ renderer.setAnimationLoop((time) => {
     if (group.userData.spectreReplica) updateSpectreAnimation(group, undefined, deltaSeconds);
     const aura = rootAttachment(group, 'PhylacteryAura');
     if (aura) { aura.rotation.z = time * 0.0008; aura.scale.setScalar(1 + Math.sin(time * 0.004) * 0.08); }
+    if (group.userData.objectKind === 'tomb') {
+      // A push or a hit takes over the whole model, so it must already be above ground.
+      if (objectMovementAnimations.has(objectId)) finishTombEmergence(group);
+      updateTombCoffin(group, time);
+    }
     const lichIcon = group.userData.objectKind === 'tomb' ? rootAttachment(group, 'WrecknaTombLichIcon') : undefined;
     if (lichIcon?.visible) {
       lichIcon.position.y = 3.05 + Math.sin(time * 0.0035) * 0.09;
@@ -9014,30 +9021,6 @@ function installArenaProp(root: THREE.Group, fallback: THREE.Group, asset: Await
   targetHighlightsDirty = true;
 }
 
-function createSpiritGuardian(level: number) {
-  const root = new THREE.Group();
-  const gold = new THREE.MeshStandardMaterial({ color: 0xffdc78, emissive: 0xd99a24, emissiveIntensity: 1.8, transparent: true, opacity: 0.82, roughness: 0.28, metalness: 0.32 });
-  const lightGold = new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffc84a, emissiveIntensity: 1.35, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, position: [number, number, number]) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(...position); mesh.castShadow = true; root.add(mesh); return mesh; };
-  add(new THREE.CapsuleGeometry(0.34, 0.78, 8, 16), gold, [0, 1.15, 0]);
-  add(new THREE.SphereGeometry(0.27, 18, 14), lightGold, [0, 1.82, 0]);
-  const cloak = add(new THREE.ConeGeometry(0.58, 1.5, 18, 1, true), lightGold, [0, 0.92, 0.2]); cloak.rotation.x = -0.08;
-  for (const side of [-1, 1]) {
-    const wing = add(new THREE.ConeGeometry(0.34, 1.5, 5), lightGold, [side * 0.52, 1.46, 0.28]);
-    wing.name = `GuardianWing${side}`; wing.userData.side = side;
-    wing.rotation.z = side * -0.72; wing.rotation.x = 0.18; wing.scale.z = 0.32;
-  }
-  const spear = add(new THREE.CylinderGeometry(0.035, 0.045, 2.7, 10), gold, [0.62, 1.23, -0.04]); spear.rotation.z = -0.08;
-  const spearTip = add(new THREE.ConeGeometry(0.11, 0.38, 10), lightGold, [0.73, 2.58, -0.04]); spearTip.rotation.z = -0.08;
-  const shield = add(new THREE.CylinderGeometry(0.46, 0.46, 0.12, 28), gold, [-0.46, 1.18, -0.22]); shield.rotation.x = Math.PI / 2;
-  add(new THREE.SphereGeometry(0.13, 14, 10), lightGold, [-0.46, 1.18, -0.3]);
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.035, 10, 40), lightGold); halo.position.set(0, 2.18, 0); halo.rotation.x = Math.PI / 2; root.add(halo);
-  const glow = new THREE.PointLight(0xffc74f, level >= 2 ? 4.5 : 3, 5); glow.position.set(0, 1.4, 0); root.add(glow);
-  root.scale.setScalar(level >= 2 ? 1.13 : 0.75);
-  addSpiritGuardianVisuals(root);
-  return root;
-}
-
 function createProceduralOrkkShieldObject() {
   const root = new THREE.Group();
   const iron = new THREE.MeshStandardMaterial({ color: 0x555b5b, roughness: 0.34, metalness: 0.88 });
@@ -11244,17 +11227,20 @@ function createWreckna(playerColor = 0x169bd3) {
 }
 
 let wrecknaLichTexture: THREE.Texture | undefined;
-function createWrecknaTomb() {
+function wrecknaTombFacing(id: string, cell: Cell) {
+  const height = worldPosition(cell).y;
+  // Walls are the arena border, Columns and the sides of higher ground. Ramps stay open.
+  return tombFacing(id, (dx, dy) => {
+    const side = { x: cell.x + dx, y: cell.y + dy };
+    if (side.x < 1 || side.y < 0 || side.x > visualBoardWidth() || side.y >= visualBoardHeight()) return true;
+    if (gameState.objects.some(object => object.kind === 'wall-pillar' && object.position.x === side.x && object.position.y === side.y)) return true;
+    return !visualArena().slideSquares?.includes(cellLabel(side)) && worldPosition(side).y - height > .2;
+  });
+}
+
+function createWrecknaTomb(facing = 0) {
   const root = new THREE.Group();
-  const stone = new THREE.MeshStandardMaterial({ color: 0x59636b, roughness: 0.94 });
-  const darkStone = new THREE.MeshStandardMaterial({ color: 0x303840, roughness: 0.98 });
-  const bone = new THREE.MeshStandardMaterial({ color: 0xc5cbbd, roughness: 0.86 });
-  const coffin = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.05, 0.48), stone); coffin.position.y = 1.13; coffin.castShadow = true; coffin.receiveShadow = true; root.add(coffin);
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.98, 1.78, 0.14), darkStone); lid.position.set(0, 1.12, -0.29); lid.castShadow = true; root.add(lid);
-  const crown = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.42, 5), stone); crown.position.y = 2.34; crown.rotation.y = Math.PI; crown.castShadow = true; root.add(crown);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), bone); skull.position.set(0, 1.45, -0.39); skull.scale.set(0.85, 1, 0.62); skull.castShadow = true; root.add(skull);
-  for (const side of [-1, 1]) { const boneBar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 7), bone); boneBar.position.set(0, 0.92, -0.39); boneBar.rotation.z = side * 0.78; root.add(boneBar); }
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.2, 0.74), darkStone); base.position.y = 0.11; base.castShadow = true; root.add(base);
+  addTombCoffin(root, facing);
   const lichTexture = wrecknaLichTexture!;
   const lichIcon = new THREE.Sprite(new THREE.SpriteMaterial({ map: lichTexture, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false }));
   lichIcon.name = 'WrecknaTombLichIcon';
@@ -13253,6 +13239,8 @@ function syncBoard() {
     setArenaLightingDefaults();
   }
   if (boardVisualKey !== boardGeometryKey()) rebuildBoardGeometry(visualBoardWidth(), visualBoardHeight());
+  // Tombs already present when a match is loaded or restored do not rise again.
+  const boardWasShown = lastVisualCells.size > 0;
   syncSpectreShadowTrail();
   (Object.keys(gameState.players) as PlayerId[]).forEach((id) => {
     const character = gameState.players[id].character;
@@ -13524,10 +13512,17 @@ function syncBoard() {
         : object.kind === 'spirit-guardian' ? createSpiritGuardian(object.guardianLevel ?? 1)
         : object.kind === 'spectre-replica' ? createSpectre(object.ownerId === 'P2' ? 0xff5d68 : object.ownerId === 'P3' ? 0xa06cff : 0x169bd3, true)
         : object.kind === 'orkk-shield' ? createOrkkShieldObject() : object.kind === 'wall-pillar' ? createArenaPillar()
-        : object.kind === 'pipe-button' ? createPipeButton() : object.kind === 'tomb' ? createWrecknaTomb() : createWoodenBox();
+        : object.kind === 'pipe-button' ? createPipeButton() : object.kind === 'tomb' ? createWrecknaTomb(wrecknaTombFacing(object.id, object.position)) : createWoodenBox();
       group.userData.objectKind = object.kind;
+      if (object.kind === 'spirit-guardian') {
+        // Stand watch towards the nearest living opponent.
+        const threat = Object.values(gameState.players).filter((player) => player.id !== object.ownerId && player.hp > 0)
+          .sort((a, b) => distance(a.position, object.position) - distance(b.position, object.position))[0];
+        if (threat) group.rotation.y = Math.atan2(threat.position.x - object.position.x, threat.position.y - object.position.y);
+      }
       objectGroups.set(object.id, group);
       scene.add(group);
+      if (object.kind === 'tomb' && boardWasShown) startTombEmergence(group, performance.now());
     }
     if (object.kind === 'wall-pillar' && visualArena().id === 'pipe') group.rotation.y = object.position.x === 1 ? 0 : Math.PI;
     if (object.kind === 'lens') orientLens(group, object.lensFacing);
@@ -13716,7 +13711,7 @@ function syncBoard() {
     }
     if (event.destroy && group.userData.objectKind === 'tomb' && !group.userData.debrisPrepared) {
       group.userData.debrisPrepared = true;
-      const stone = new THREE.MeshStandardMaterial({ color: 0x59636b, roughness: 0.96 });
+      const stone = new THREE.MeshStandardMaterial({ color: 0x41376a, roughness: 0.7 });
       const bone = new THREE.MeshStandardMaterial({ color: 0xc5cbbd, roughness: 0.88 });
       for (let index = 0; index < 14; index++) {
         const debris = new THREE.Mesh(index % 4 === 0 ? new THREE.CylinderGeometry(0.025, 0.04, 0.34, 6) : new THREE.BoxGeometry(0.12 + Math.random() * 0.2, 0.1 + Math.random() * 0.18, 0.1 + Math.random() * 0.2), index % 4 === 0 ? bone : stone);
@@ -14947,8 +14942,9 @@ function updateTargetHighlights(time: number) {
     }
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.MeshStandardMaterial)) return;
-      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0xffb52e : 0x000000);
-      child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : 0;
+      const rest = child.material.userData.restEmissive as { color: number; intensity: number } | undefined;
+      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0xffb52e : rest?.color ?? 0x000000);
+      child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : rest?.intensity ?? 0;
     });
   });
   targetCursorCrosshair = canTarget || Boolean(chargeCaster) || canPullTarget || canArmTarget || canTestPhylacteryTarget || canKykTarget || canArcaneTarget || canChainTarget || canFireballTarget || canMagicTarget || canShadowDirection || canSpectreOriginChoice || canSapTarget || canDecayTarget || narrativeTargetsOnBoard.length > 0;
@@ -16366,7 +16362,7 @@ function prepareArenaGraphics() {
         ...fyrebanksFireBeamPool.reserve(1),
         ...dragonClawsPool.reserve(1),
       ] : []),
-      ...(hasJohnChrist ? [...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
+      ...(hasJohnChrist ? [createSpiritGuardian(3), ...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
       ...(logans ? [
         ...loganBoltPool.reserve(2), // Mana Barrage can launch a bonus shot before the first impact.
         ...grimoireCleansePool.reserve(1),
