@@ -1,6 +1,6 @@
 import {
   STARTING_DECKS, cardDefinition, distance, effectiveAttackRange, effectiveMoveRange, hasLineOfSight, isBurningCard, isNegativeStatusCard,
-  mindBlastCanTarget, spiritGuardianDefenseBonus, spiritGuardianEnemyPenalty,
+  mindBlastCanTarget, spiritGuardianDefenseBonus, spiritGuardianEnemyPenalty, spiritGuardianSquareInRange,
   type CardInstance, type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
@@ -17,7 +17,7 @@ function johnChoices(state: GameState, id: PlayerId): GameCommand[] | undefined 
       return player.discard.map(card => ({ type: 'blessed-prayer-discard', playerId: id, cardInstanceId: card.instanceId }));
     }
     case 'choosing-spirit-guardian-square':
-      return botArenaCells(state).filter(to => distance(player.position, to) <= effectiveAttackRange(state, player)
+      return botArenaCells(state).filter(to => spiritGuardianSquareInRange(state, player, to)
         && !state.objects.some(object => distance(object.position, to) === 0)
         && !Object.values(state.players).some(other => other.hp > 0 && distance(other.position, to) === 0))
         .map(to => ({ type: 'spirit-guardian-square', playerId: id, to }));

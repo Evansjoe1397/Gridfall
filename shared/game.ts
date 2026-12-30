@@ -230,7 +230,7 @@ export const CARDS: readonly Card[] = [
   { id: 'fear-the-justice', name: 'Fear the Justice', kind: 'perk', value: 1, levelEffects: ['Enter Spirit Form', 'Apply Panic to each adjacent enemy', 'Affected enemies Discard 1 Defend Card'] },
   { id: 'inner-peace', name: 'Inner Peace', kind: 'perk', value: 1, levelEffects: ['Exit Spirit Form. Remove 1 negative Status Card from Hand, if possible', 'Remove 1 additional random negative Status Card, preferring Hand, then Deck, then Discard', 'Create Blessing: Faith'] },
   { id: 'mind-blast', name: 'Mind Blast', kind: 'perk', value: 1, levelEffects: ['Force the target to Discard 1 Card', 'Deal 1 Damage', "Add 2 Headache Cards on top of the target's Deck"] },
-  { id: 'spirit-guardian', name: 'Spirit Guardian', kind: 'perk', value: 1, levelEffects: ['Create a Guardian within Range. Remove it at the beginning of your next turn. While adjacent, gain +1 DEF and block 1 Perk Damage per Action', 'Guardian becomes an invincible Heavy Wall Object; push and pull effects move it only 1 Square', 'Adjacent enemies have -1 Attack and Defend Card Value'] },
+  { id: 'spirit-guardian', name: 'Spirit Guardian', kind: 'perk', value: 1, levelEffects: ['Create a Guardian at Range 2. While adjacent, gain +1 DEF and block 1 Perk Damage per Action.', 'Guardian becomes an immovable Heavy Wall Object.', 'Adjacent enemies have -1 Attack and Defend Card Value'] },
   { id: 'blessing-light', name: 'Blessing: Light', kind: 'status', value: 1, effectText: "Decrease the value of the enemy's Defend Card by 1 in combat.", extraInfo: BLESSING_HAND_LIMIT_DESCRIPTION, canDiscardForHandLimit: true },
   { id: 'blessing-prayer', name: 'Blessing: Prayer', kind: 'status', value: 1, effectText: 'As a Free Action: lose 1 MOV to draw 1 Card. Expires at the end of this turn.', extraInfo: BLESSING_HAND_LIMIT_DESCRIPTION, canDiscardForHandLimit: true },
   { id: 'blessing-might', name: 'Blessing: Might', kind: 'status', value: 2, effectText: 'Apply during combat to increase the Attack Value of your played Card by 2.', extraInfo: BLESSING_HAND_LIMIT_DESCRIPTION, canDiscardForHandLimit: true },
@@ -1217,7 +1217,7 @@ function createSpectreReplica(state: GameState, ownerId: PlayerId, position: Cel
   return replica;
 }
 function moveBoardObject(state: GameState, object: BoardObject, position: Cell, path: Cell[] = [position]) {
-  if (isFixedWallObject(object)) return;
+  if (isImmovableObject(object)) return;
   if (state.pendingAttack?.defenderReplicaId === object.id && cellLabel(object.position) !== cellLabel(position)) markCounterflameNegative(state, state.pendingAttack.defenderId);
   if (object.kind === 'spectre-replica' && object.ownerId) {
     for (const cell of path) {
@@ -1490,6 +1490,15 @@ function resolveImmortalityPhylacteryChoice(state: GameState, playerId: PlayerId
 
 export function isFixedWallObject(object: BoardObject): boolean { return object.kind === 'wall-pillar' || object.kind === 'pipe-button'; }
 
+export function isImmovableObject(object: BoardObject): boolean { return isFixedWallObject(object) || isGuardianWall(object); }
+
+export const SPIRIT_GUARDIAN_RANGE = 2;
+
+export function spiritGuardianSquareInRange(state: GameState, caster: PlayerState, to: Cell): boolean {
+  return to.x >= 1 && to.x <= boardWidth(state) && to.y >= 0 && to.y < boardHeight(state)
+    && distance(caster.position, to) <= SPIRIT_GUARDIAN_RANGE;
+}
+
 function ownedGuardian(state: GameState, playerId: PlayerId): BoardObject | undefined {
   return state.objects.find((object) => object.kind === 'spirit-guardian' && object.ownerId === playerId);
 }
@@ -1554,7 +1563,7 @@ function destroyObject(state: GameState, objectId: string, playerId: PlayerId, r
     : redirectedEffect === 'effect Damage' ? '1 effect damage' : redirectedEffect;
   const objectName = object.kind === 'wooden-box' ? 'Box' : object.kind === 'wall-pillar' ? 'Column' : object.name;
   const objectCallout = redirected ? { text: `Redirect (${objectName}, ${redirectDetail})` } : undefined;
-  if (object.kind === 'wall-pillar' || (redirected && isGuardianWall(object))) {
+  if (object.kind === 'wall-pillar') {
     if (!redirected) return false;
     const column = state.objects[index];
     state.objectPushAnimations.push({
@@ -1631,23 +1640,28 @@ function destroyObject(state: GameState, objectId: string, playerId: PlayerId, r
   return true;
 }
 
-// Every physical impact costs one stage, even when the effect deals no character
-// Damage. A direct destruction effect still goes straight to destroyObject.
-function collideWithBox(state: GameState, box: BoardObject, playerId: PlayerId, waitForAnimationId?: string): boolean {
-  if (box.kind !== 'wooden-box') return false;
-  if (box.hp < box.maxHp) {
-    if (!destroyObject(state, box.id, playerId, 'a second collision')) return false;
+function hasCollisionDurability(object: BoardObject): boolean {
+  return object.kind === 'wooden-box' || object.kind === 'spirit-guardian';
+}
+
+// Every physical impact costs one stage, including impacts without character Damage.
+function collideWithBreakableObject(state: GameState, object: BoardObject, playerId: PlayerId, waitForAnimationId?: string): boolean {
+  if (!hasCollisionDurability(object)) return false;
+  if (object.hp < object.maxHp) {
+    if (!destroyObject(state, object.id, playerId, 'a second collision')) return false;
     if (waitForAnimationId) state.objectPushAnimations.at(-1)!.waitForAnimationId = waitForAnimationId;
     return true;
   }
   // Older snapshots can have a different full HP value.
-  box.maxHp = 2;
-  box.hp = 1;
+  object.maxHp = 2;
+  object.hp = 1;
+  const isBox = object.kind === 'wooden-box';
   state.objectPushAnimations.push({
-    id: `${state.turn}-box-damaged-${++instanceSequence}`, objectId: box.id, boxDamaged: true,
-    from: { ...box.position }, to: { ...box.position }, dx: 0, dy: 0, collided: true, waitForAnimationId,
+    id: `${state.turn}-${isBox ? 'box' : 'guardian'}-damaged-${++instanceSequence}`, objectId: object.id,
+    boxDamaged: isBox, objectCallout: isBox ? undefined : { text: 'Damaged (1 collision left)' },
+    from: { ...object.position }, to: { ...object.position }, dx: 0, dy: 0, collided: true, waitForAnimationId,
   });
-  state.log.unshift(`The Wooden Box at ${cellLabel(box.position)} was damaged. Another collision will destroy it.`);
+  state.log.unshift(`The ${object.name} at ${cellLabel(object.position)} was damaged. Another collision will destroy it.`);
   return false;
 }
 
@@ -2882,7 +2896,7 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   const object = state.objects.find((entry) => entry.id === objectId);
   const card = cardDefinition(instance);
   const attackerWasInSpiritForm = player.character === 'john-christ' && player.spiritForm;
-  if (!object || !canTargetObjectWithAttack(object, card.id)) return fail(state, 'Only destructible Objects and Spirit Guardians can be attacked unless Moonlight targets the fixed Object.');
+  if (!object || !canTargetObjectWithAttack(object, card.id)) return fail(state, 'Only destructible Objects can be attacked unless Moonlight targets the fixed Object.');
   const objectAnimationStart = state.objectPushAnimations.length;
   let shieldBashRecallAnimationId: string | undefined;
   const shieldEquippedAtStart = player.shieldEquipped;
@@ -2894,14 +2908,14 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   if (!hasLineOfSight(state, attackOrigin, object.position)) return fail(state, 'A Wall Object blocks line of sight to that Object.');
   if (!canAttackTargetSquare(state, attackOrigin, object.position)) return fail(state, 'Terrain protection prevents an Attack from this Square.');
   if (player.character === 'merylin' && (!player.merylinSummonActive || player.traitBlocked)) return fail(state, player.traitBlocked ? 'Curse blocks Swordcraft, so Summon cannot enable Merylin\'s Attack Cards.' : 'Merylin requires Summon to use an Attack Card.');
-  if (card.id === 'lightbringer' && lightbringerSwap === undefined) {
+  if (card.id === 'lightbringer' && lightbringerSwap === undefined && !isImmovableObject(object)) {
     (state as ObjectLightbringerState).objectLightbringer = { playerId: player.id, cardInstanceId: instance.instanceId, objectId, origin: { ...attackOrigin }, range: attackRange, lensAttack };
     state.phase = 'choosing-lightbringer-swap' as GamePhase;
     return ok(state);
   }
   let lightbringerSwapAnimationId: string | undefined;
   if (card.id === 'lightbringer' && lightbringerSwap) {
-    if (object.kind === 'pipe-button') return fail(state, 'The fixed Flood Button cannot swap places.');
+    if (isImmovableObject(object)) return fail(state, `${object.name} cannot swap places.`);
     const origin = { ...(lensAttack?.origin ?? attackOrigin) };
     const destination = { ...object.position };
     const replica = state.objects.find((entry) => entry.kind === 'spectre-replica' && entry.ownerId === player.id && entry.position.x === origin.x && entry.position.y === origin.y);
@@ -2990,9 +3004,8 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   if (card.id === 'deja-vu') {
     resolveDejaVuAtDeclaration(state, player, instance.instanceId, Boolean(spectreReplica(state, player.id)), ' after targeting an Object');
   }
-  if (card.id === 'moonlight' && isWallObject(object) && object.kind !== 'tomb') state.log.unshift(`${card.name} struck ${object.name}, but its direct hit cannot destroy a Wall Object.`);
-  else if (!isGuardianWall(object)) destroyObject(state, object.id, player.id, `${card.name} Attack Card`);
-  else state.log.unshift(`${object.name} is invincible at Level ${object.guardianLevel} and ignored the Attack Card.`);
+  if (card.id === 'moonlight' && isWallObject(object) && object.kind !== 'tomb' && object.kind !== 'spirit-guardian') state.log.unshift(`${card.name} struck ${object.name}, but its direct hit cannot destroy a Wall Object.`);
+  else destroyObject(state, object.id, player.id, `${card.name} Attack Card`);
   // Objects have no Hand or MOV pool. Their destruction must not skip effects
   // on the attacker, other characters, or the board.
   if (card.id === 'dragon-claws') absorbFlames(state, player.id, fyrePoints);
@@ -3653,7 +3666,7 @@ function resolveArcaneBarrier(state: GameState, pending: PendingAttack, afterPyr
     if (blocked) {
       const damageEventStart = state.objectPushAnimations.length;
       const obstruction = state.objects.find((entry) => entry.id !== attackerReplica?.id && cellLabel(entry.position) === cellLabel(destination));
-      if (obstruction) collideWithBox(state, obstruction, defender.id);
+      if (obstruction) collideWithBreakableObject(state, obstruction, defender.id);
       dealCombatCardEffectDamage(state, attacker, 1, defender.id, 'defense');
       for (const event of state.objectPushAnimations.slice(damageEventStart)) if (event.damage) event.afterBarrierAnimationId = barrierAnimationId;
       state.log.unshift(`Arcane Barrier could not push ${attacker.name} and dealt 1 Damage instead.`);
@@ -4118,7 +4131,7 @@ export function dealDamage(state: GameState, target: PlayerState, amount: number
   }
   const guardianActionId = (state as GuardianPerkDamageState).currentGuardianPerkActionId;
   const protectedTarget = target as GuardianProtectedPlayer;
-  const adjacentGuardian = target.character === 'john-christ' && state.objects.some((object) => object.kind === 'spirit-guardian' && object.ownerId === target.id && distance(target.position, object.position) === 1);
+  const adjacentGuardian = spiritGuardianDefenseBonus(state, target) > 0;
   if (resolvedAmount > 0 && sourceKind === 'perk' && guardianActionId && adjacentGuardian && protectedTarget.guardianBlockedPerkActionId !== guardianActionId) {
     resolvedAmount = Math.max(0, resolvedAmount - 1);
     protectedTarget.guardianBlockedPerkActionId = guardianActionId;
@@ -4214,7 +4227,7 @@ function nextRedirectObject(state: GameState, defender: PlayerState): BoardObjec
 function damageRedirectObject(state: GameState, object: BoardObject, attackerId: PlayerId, stage: 'combat Damage' | 'effect Damage') {
   state.pendingAttack?.redirect?.usedObjectIds.push(object.id);
   destroyObject(state, object.id, attackerId, `Redirected ${stage}`);
-  state.log.unshift(`Redirect sent 1 ${stage} into ${object.name} at ${cellLabel(object.position)}${object.kind === 'wall-pillar' || isGuardianWall(object) ? '; the indestructible Object remained' : ' and destroyed it'}.`);
+  state.log.unshift(`Redirect sent 1 ${stage} into ${object.name} at ${cellLabel(object.position)}${object.kind === 'wall-pillar' ? '; the indestructible Object remained' : ' and destroyed it'}.`);
 }
 function combatDefenderProtectedFromNegativeEffects(state: GameState, target: PlayerState): boolean {
   const pending = state.pendingAttack as BlinkPendingAttack | null;
@@ -4248,7 +4261,7 @@ function redirectCombatStatusEffect(state: GameState, target: PlayerState, statu
   redirect.statusRedirected = true;
   redirect.usedObjectIds.push(object.id);
   destroyObject(state, object.id, sourceId, `Redirected ${statusName}`);
-  state.log.unshift(`Redirect prevented ${statusName} from affecting ${target.name}${object.kind === 'wall-pillar' || isGuardianWall(object) ? `; ${object.name} absorbed it and remained` : ` and destroyed ${object.name}`}.`);
+  state.log.unshift(`Redirect prevented ${statusName} from affecting ${target.name}${object.kind === 'wall-pillar' ? `; ${object.name} absorbed it and remained` : ` and destroyed ${object.name}`}.`);
   return true;
 }
 export function addForcedStatusCard(state: GameState, target: PlayerState, cardId: CardTypeId, destination: StatusDestination, sourceId: PlayerId = state.activePlayerId, sourceKind: 'attack' | 'perk' | 'defense' | 'other' = 'other', revealedToOpponent = destination !== 'deck', bypassDevourProtection = false): boolean {
@@ -4764,6 +4777,8 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
     if (blockingObject) {
       handleImpact();
       if (player.hp <= 0 || (state.phase as GamePhase) === 'finished') break;
+      const objectBroke = collideWithBreakableObject(state, blockingObject, force?.sourceId ?? player.id,
+        lastPush?.objectId === blockingObject.id ? lastPush.id : undefined);
       if (isWallObject(blockingObject) || blockingObject.kind === 'pipe-button') {
         if (blockingObject.kind === 'tomb') destroyObject(state, blockingObject.id, player.id, 'a Slide collision');
         state.log.unshift(`${player.name}'s Slide stopped at ${blockingObject.name}.`);
@@ -4773,15 +4788,13 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
       const pushBlocked = pushedTo.x < 1 || pushedTo.x > boardWidth(state) || pushedTo.y < 0 || pushedTo.y >= boardHeight(state)
         || state.objects.some((object) => object.id !== blockingObject.id && object.position.x === pushedTo.x && object.position.y === pushedTo.y)
         || Object.values(state.players).some((candidate) => candidate.hp > 0 && candidate.position.x === pushedTo.x && candidate.position.y === pushedTo.y);
-      const boxBroke = collideWithBox(state, blockingObject, force?.sourceId ?? player.id,
-        lastPush?.objectId === blockingObject.id ? lastPush.id : undefined);
-      if (pushBlocked && !boxBroke) {
-        if (blockingObject.kind === 'wooden-box') {
+      if (pushBlocked && !objectBroke) {
+        if (hasCollisionDurability(blockingObject)) {
           state.log.unshift(`${player.name}'s Slide stopped at ${blockingObject.name}.`);
           break;
         }
         destroyObject(state, blockingObject.id, player.id, 'a Slide collision');
-      } else if (!boxBroke) {
+      } else if (!objectBroke) {
         const from = { ...blockingObject.position };
         moveBoardObject(state, blockingObject, pushedTo);
         lastPush = { id: `${state.turn}-slide-object-${++instanceSequence}`, objectId: blockingObject.id, from, to: { ...pushedTo }, dx, dy, collided: false, path: [{ ...pushedTo }] };
@@ -5023,7 +5036,7 @@ function forecastObjectEffects(objects: BoardObject[], remaining: BoardObject[],
       continue;
     }
     const moved = cellLabel(before.position) !== cellLabel(after.position);
-    const damaged = after.kind === 'wooden-box' && after.hp < after.maxHp && before.hp === before.maxHp;
+    const damaged = hasCollisionDurability(after) && after.hp < after.maxHp && before.hp === before.maxHp;
     if (moved || damaged) effects.push({ cell: before.position, destination: moved ? after.position : undefined,
       label: damaged ? (moved ? `Damaged · ${movement}` : 'Damaged') : movement });
   }
@@ -5063,7 +5076,7 @@ export function forecastAbility(source: GameState, command: GameCommand) {
       if (damage || moved) effects.push({ cell: before.position, destination: moved ? after.position : undefined,
         label: `${damage ? `−${damage} HP` : ''}${moved ? `${damage ? ' · ' : ''}Move` : ''}` });
     }
-    effects.push(...forecastObjectEffects(source.objects.filter(object => object.kind === 'wooden-box'), result.state.objects, 'Move'));
+    effects.push(...forecastObjectEffects(source.objects.filter(hasCollisionDurability), result.state.objects, 'Move'));
     const paths = result.state.spellProjectiles.slice(source.spellProjectiles.length)
       .filter((event) => event.style !== 'moonwave').map((event) => event.path);
     if (command.type === 'arkane-arow-target' || command.type === 'kyk-direction' || command.type === 'force-throw-direction'
@@ -6086,7 +6099,7 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
   if (perk.id === 'spirit-guardian') {
     (state as GameState & { spiritGuardian?: { casterId: PlayerId; level: number; undo: PerkTargetingUndo | null } | null }).spiritGuardian = { casterId: player.id, level, undo: null };
     state.phase = 'choosing-spirit-guardian-square';
-    state.log.unshift(`Spirit Guardian level ${level}: choose an empty Square within Range ${effectiveAttackRange(state, player)}.`);
+    state.log.unshift(`Spirit Guardian level ${level}: choose an empty Square within Range ${SPIRIT_GUARDIAN_RANGE}.`);
     return;
   }
   if (perk.id === 'mind-blast') {
@@ -6201,7 +6214,7 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
   }
   if (perk.id === 'force-throw') {
     const canTargetPlayer = level >= 3;
-    const hasObject = state.objects.length > 0;
+    const hasObject = state.objects.some(object => !isImmovableObject(object));
     const hasEnemyPlayer = canTargetPlayer && Object.values(state.players).some((candidate) => candidate.id !== player.id);
     if (!hasObject && !hasEnemyPlayer) {
       state.log.unshift(`${perk.name} found no valid target.`);
@@ -6249,7 +6262,7 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
     return;
   }
   if (perk.id === 'kyk') {
-    const hasAdjacentTarget = state.objects.some((object) => !isFixedWallObject(object) && distance(object.position, player.position) === 1)
+    const hasAdjacentTarget = state.objects.some((object) => !isImmovableObject(object) && distance(object.position, player.position) === 1)
       || Object.values(state.players).some((enemy) => enemy.id !== player.id && distance(enemy.position, player.position) === 1);
     if (!hasAdjacentTarget) { state.log.unshift('Kyk found no adjacent Object or enemy.'); return; }
     state.forceThrow = { casterId: player.id, level, distance: level >= 2 ? 4 : 3, targetRange: 1, targetKind: null, targetId: null, undo: null };
@@ -8322,7 +8335,7 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     const blockedByAscent = !targetObject && isForbiddenHighGroundAscent(state, targetPosition, destination);
     const blocked = blockedByDirection || blockedByEdge || Boolean(blockingPlayer) || Boolean(blockingObject) || blockedByAscent;
     if (blocked) {
-      if (blockingObject && !blockingPlayer && !blockedByAscent) collideWithBox(state, blockingObject, pending.attackerId);
+      if (blockingObject && !blockingPlayer && !blockedByAscent) collideWithBreakableObject(state, blockingObject, pending.attackerId);
       dealCombatCardEffectDamage(state, defender, 1, pending.attackerId, 'attack');
       const reason = blockedByAscent ? 'the terrain blocks the push onto High Ground'
         : blockingPlayer ? `${blockingPlayer.name} occupies ${cellLabel(destination)}`
@@ -9392,13 +9405,13 @@ function resolveSpiritGuardianSquare(state: GameState, playerId: PlayerId, to: C
   if (state.phase !== 'choosing-spirit-guardian-square' || pending?.casterId !== playerId) return fail(state, 'Spirit Guardian is not waiting for this Square.');
   const caster = state.players[playerId];
   if (to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return fail(state, 'That Square is outside the Gaming Board.');
-  if (distance(caster.position, to) > effectiveAttackRange(state, caster)) return fail(state, `Spirit Guardian must be created within Range ${effectiveAttackRange(state, caster)}.`);
+  if (!spiritGuardianSquareInRange(state, caster, to)) return fail(state, `Spirit Guardian must be created within Range ${SPIRIT_GUARDIAN_RANGE}.`);
   if (Object.values(state.players).some((player) => player.hp > 0 && player.position.x === to.x && player.position.y === to.y) || state.objects.some((object) => object.position.x === to.x && object.position.y === to.y)) return fail(state, 'Spirit Guardian requires an empty Square.');
   removeOwnedGuardian(state, playerId, 'when a new Guardian was created');
-  state.objects.push({ id: `${playerId}-spirit-guardian-${++instanceSequence}`, name: 'Spirit Guardian', kind: 'spirit-guardian', hp: pending.level >= 2 ? 999 : 1, maxHp: pending.level >= 2 ? 999 : 1, position: { ...to }, ownerId: playerId, guardianLevel: pending.level, heavy: pending.level >= 2 });
+  state.objects.push({ id: `${playerId}-spirit-guardian-${++instanceSequence}`, name: 'Spirit Guardian', kind: 'spirit-guardian', hp: 2, maxHp: 2, position: { ...to }, ownerId: playerId, guardianLevel: pending.level, heavy: pending.level >= 2 });
   extended.spiritGuardian = null;
   state.phase = 'active';
-  state.log.unshift(`${caster.name} created a level ${pending.level} Spirit Guardian at ${cellLabel(to)}${pending.level >= 2 ? ' as an invincible Wall Object' : ''}.`);
+  state.log.unshift(`${caster.name} created a level ${pending.level} Spirit Guardian at ${cellLabel(to)}${pending.level >= 2 ? ' as an immovable Heavy Wall Object' : ''}.`);
   return ok(state);
 }
 
@@ -9607,7 +9620,7 @@ function resolvePreparationTeleport(state: GameState, playerId: PlayerId, object
   if (state.phase !== 'choosing-preparation-teleport' || !preparation || preparation.casterId !== playerId) return fail(state, 'Preparation is not waiting for an Object to swap.');
   const player = state.players[playerId];
   const object = state.objects.find((entry) => entry.id === objectId);
-  if (!object || isFixedWallObject(object)) return fail(state, 'Preparation requires a movable Object or an unequipped Shield.');
+  if (!object || isImmovableObject(object)) return fail(state, 'Preparation requires a movable Object or an unequipped Shield.');
   if (!hasLineOfSight(state, player.position, object.position)) return fail(state, 'Preparation can only swap with an Object currently visible from its caster.');
   const playerOrigin = { ...player.position };
   const objectOrigin = { ...object.position };
@@ -9870,15 +9883,11 @@ function resolveArcaneMissleTarget(state: GameState, playerId: PlayerId, targetI
 
 type ChainTarget = { kind: 'player' | 'object'; id: string; position: Cell };
 
-function chainLightningObjectEligible(object: BoardObject): boolean {
-  return object.kind !== 'wall-pillar' && object.kind !== 'pipe-button' && !isGuardianWall(object);
-}
-
 export function chainLightningCanTarget(state: GameState, casterId: PlayerId, targetId: string, targetKind: 'player' | 'replica' | 'object' = 'player'): boolean {
   const caster = state.players[casterId];
   const object = targetKind === 'object' ? state.objects.find((entry) => entry.id === targetId) : undefined;
   const body = targetKind === 'object' ? (object?.kind === 'spectre-replica' ? characterBody(state, 'replica', targetId) : null) : characterBody(state, targetKind, targetId);
-  if (targetKind === 'object' && (!object || (!isFixedWallObject(object) && !chainLightningObjectEligible(object)))) return false;
+  if (targetKind === 'object' && !object) return false;
   if (body && (body.ownerId === casterId || state.players[body.ownerId].hp <= 0 || state.players[body.ownerId].spectreShadowCloakActive)) return false;
   const position = object?.position ?? body?.position;
   return Boolean(caster && position && distance(caster.position, position) <= effectiveAttackRange(state, caster) && hasLineOfSight(state, caster.position, position));
@@ -9899,7 +9908,7 @@ function preferredChainBounce(state: GameState, casterId: PlayerId, current: Cha
       const projected = { ...state, objects: route.objects };
       const candidates: ChainTarget[] = [
         ...enemies.filter((player) => (route.hp.get(player.id) ?? 0) > 0).map((player): ChainTarget => ({ kind: 'player', id: player.id, position: player.position })),
-        ...route.objects.filter((object) => chainLightningObjectEligible(object)
+        ...route.objects.filter((object) => !isFixedWallObject(object)
           && !(object.kind === 'spectre-replica' && object.ownerId && (state.players[object.ownerId]?.spectreShadowCloakActive || (route.hp.get(object.ownerId) ?? 0) <= 0)))
           .map((object): ChainTarget => ({ kind: 'object', id: object.id, position: object.position })),
       ];
@@ -9968,7 +9977,7 @@ function selectForcePullTarget(state: GameState, playerId: PlayerId, targetKind:
   if (state.phase !== 'choosing-force-pull-target' || !pull || pull.casterId !== playerId) return fail(state, 'Force Pull is not waiting for a target.');
   if (targetKind === 'player' && targetId === playerId) return fail(state, 'Force Pull cannot target its caster.');
   if (isShadowCloakedPerkTarget(state, targetKind, targetId)) return fail(state, 'Shadow Cloak makes that character ineligible as a Perk target.');
-  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isFixedWallObject(object))) return fail(state, 'Fixed Wall Objects cannot be pulled.');
+  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isImmovableObject(object))) return fail(state, 'Immovable Objects cannot be pulled.');
   const target = getPushEntity(state, targetKind, targetId);
   if (!target) return fail(state, 'That Force Pull target does not exist.');
   const caster = state.players[playerId];
@@ -10474,8 +10483,8 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
     }
   } else if (obstacle && !tomb) {
     state.log.unshift(`ARKANE AROW collided with ${obstacle.name}.`);
-    if (obstacle.kind === 'wooden-box') {
-      collideWithBox(state, obstacle, playerId);
+    if (hasCollisionDurability(obstacle)) {
+      collideWithBreakableObject(state, obstacle, playerId);
       Object.assign(state.objectPushAnimations.at(-1)!, { triggerAnimationId: shieldAnimationId, triggerRouteProgress: 1 });
     }
   }
@@ -10527,7 +10536,7 @@ function selectKykTarget(state: GameState, playerId: PlayerId, objectId: string)
   if (state.phase !== 'choosing-kyk-target' || !kyk || kyk.casterId !== playerId) return fail(state, 'Kyk is not waiting for a target.');
   const object = state.objects.find((entry) => entry.id === objectId);
   const enemy = state.players[objectId as PlayerId];
-  if (object && isFixedWallObject(object)) return fail(state, 'Fixed Wall Objects cannot be moved.');
+  if (object && isImmovableObject(object)) return fail(state, 'Immovable Objects cannot be moved.');
   const target = object ?? (enemy?.id !== playerId ? enemy : null);
   if (!target || distance(target.position, state.players[playerId].position) !== 1) return fail(state, 'Kyk requires an Object or enemy adjacent to Da Orkk.');
   if (isShadowCloakedPerkTarget(state, object ? 'object' : 'player', objectId)) return fail(state, 'Shadow Cloak makes that character ineligible as a Perk target.');
@@ -10541,7 +10550,7 @@ function resolveKykDirection(state: GameState, playerId: PlayerId, to: Cell): Co
   if (state.phase !== 'choosing-kyk-direction' || !kyk || kyk.casterId !== playerId || !kyk.targetId) return fail(state, 'Kyk is not waiting for a push direction.');
   const target = getPushEntity(state, kyk.targetKind!, kyk.targetId);
   if (!target) return fail(state, 'The selected target no longer exists.');
-  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isFixedWallObject(object))) return fail(state, 'Fixed Wall Objects cannot be moved.');
+  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isImmovableObject(object))) return fail(state, 'Immovable Objects cannot be moved.');
   const orkk = state.players[playerId];
   if (!kykDirectionAllowed(orkk.position, target.position, to)) return fail(state, 'That direction is not legal for this target’s position relative to Da Orkk.');
   const dx = Math.sign(to.x - target.position.x); const dy = Math.sign(to.y - target.position.y);
@@ -10578,10 +10587,10 @@ function resolveKykDirection(state: GameState, playerId: PlayerId, to: Cell): Co
   }
   const flight = { id: `${state.turn}-kyk-${++instanceSequence}`, objectId: object.id, from: start, to: { ...current }, dx, dy, collided, path: traveled };
   state.objectPushAnimations.push(flight);
-  if (hitObject) collideWithBox(state, hitObject, playerId, flight.id);
+  if (hitObject) collideWithBreakableObject(state, hitObject, playerId, flight.id);
   if (kyk.level >= 3) {
     if (destroyObject(state, object.id, playerId, 'Kyk')) state.objectPushAnimations.at(-1)!.waitForAnimationId = flight.id;
-  } else if (collided && object.kind === 'wooden-box') collideWithBox(state, object, playerId, flight.id);
+  } else if (collided && hasCollisionDurability(object)) collideWithBreakableObject(state, object, playerId, flight.id);
   else recordObjectEffect(state, object.id, playerId, 'Kyk');
   state.forceThrow = null; state.phase = 'active';
   state.log.unshift(`Kyk pushed ${object.name} up to ${kyk.distance} Squares.`);
@@ -10656,7 +10665,7 @@ function selectMagicHandTarget(state: GameState, playerId: PlayerId, targetKind:
   if (targetKind === 'player' && hand.level < 3) return fail(state, 'Magic Hand can push enemies only at Level 3.');
   if (targetKind === 'player' && targetId === playerId) return fail(state, 'Magic Hand cannot target its caster.');
   if (isShadowCloakedPerkTarget(state, targetKind, targetId)) return fail(state, 'Shadow Cloak makes that character ineligible as a Perk target.');
-  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isFixedWallObject(object))) return fail(state, 'Fixed Wall Objects cannot be pushed by Magic Hand.');
+  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isImmovableObject(object))) return fail(state, 'Immovable Objects cannot be pushed by Magic Hand.');
   const target = getPushEntity(state, targetKind, targetId);
   if (!target) return fail(state, 'That Magic Hand target does not exist.');
   const caster = state.players[playerId];
@@ -10672,7 +10681,7 @@ export function magicHandDestinationValid(state: GameState, to: Cell): boolean {
   if (state.phase !== 'choosing-magic-hand-direction' || !hand?.targetKind || !hand.targetId) return false;
   const target = getPushEntity(state, hand.targetKind, hand.targetId);
   if (!target || to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)) return false;
-  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isFixedWallObject(object))) return false;
+  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isImmovableObject(object))) return false;
   const dx = to.x - target.position.x; const dy = to.y - target.position.y;
   const selectedDistance = Math.max(Math.abs(dx), Math.abs(dy));
   if (selectedDistance < 1 || !(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy))) return false;
@@ -10709,7 +10718,7 @@ function selectForceThrowTarget(state: GameState, playerId: PlayerId, targetKind
   if (targetKind === 'player' && force.level < 3) return fail(state, 'Only level 3 Force Throw can target enemy Players.');
   if (targetKind === 'player' && targetId === playerId) return fail(state, 'Force Throw cannot target its caster.');
   if (isShadowCloakedPerkTarget(state, targetKind, targetId)) return fail(state, 'Shadow Cloak makes that character ineligible as a Perk target.');
-  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isFixedWallObject(object))) return fail(state, 'Fixed Wall Objects cannot be pushed.');
+  if (targetKind === 'object' && state.objects.some((object) => object.id === targetId && isImmovableObject(object))) return fail(state, 'Immovable Objects cannot be pushed.');
   const target = getPushEntity(state, targetKind, targetId);
   if (!target) return fail(state, 'That Force Throw target does not exist.');
   const caster = state.players[playerId];
@@ -10725,7 +10734,7 @@ function resolveForceThrowDirection(state: GameState, playerId: PlayerId, to: Ce
   if (state.phase !== 'choosing-force-throw-direction' || !force || force.casterId !== playerId || !force.targetKind || !force.targetId) return fail(state, 'Force Throw is not waiting for a direction.');
   const target = getPushEntity(state, force.targetKind, force.targetId);
   if (!target) return fail(state, 'The Force Throw target no longer exists.');
-  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isFixedWallObject(object))) return fail(state, 'Fixed Wall Objects cannot be pushed.');
+  if (target.kind === 'object' && state.objects.some((object) => object.id === target.id && isImmovableObject(object))) return fail(state, 'Immovable Objects cannot be pushed.');
   const rawDx = to.x - target.position.x; const rawDy = to.y - target.position.y;
   const selectedDistance = Math.max(Math.abs(rawDx), Math.abs(rawDy));
   const linear = rawDx === 0 || rawDy === 0 || Math.abs(rawDx) === Math.abs(rawDy);
@@ -10762,7 +10771,7 @@ function entityAt(state: GameState, cell: Cell, excluding: PushEntity): PushEnti
 }
 function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number, movement: number, level: number, casterId: PlayerId, dealCollisionDamage = true, sourceKind: 'attack' | 'perk' | 'other' = 'other', dealElevationDamage = true, collisionDamageBonus = 0, destroyObjectOnPlayerCollision = false, transferRemainingMovement = true, lensDisplacesOnCollision = false, objectMomentumOnly = false): boolean {
   const pushedObject = entity.kind === 'object' ? state.objects.find((candidate) => candidate.id === entity.id) : null;
-  if (pushedObject && isFixedWallObject(pushedObject)) return true;
+  if (pushedObject && isImmovableObject(pushedObject)) return true;
   const start = { ...entity.position };
   const travelled: Cell[] = [];
   const slideSections: SlideSection[] = [];
@@ -10775,10 +10784,10 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
     const current = getPushEntity(state, entity.kind, entity.id);
     if (current) {
       const destroyedByRepeatedEffect = recordObjectEffect(state, entity.id, casterId, 'push');
-      const destroyedByCollision = forceDestroy && pushedObject?.kind !== 'wooden-box' && destroyObject(state, entity.id, casterId, 'Force Throw collision with a Player');
+      const destroyedByCollision = forceDestroy && pushedObject != null && !hasCollisionDurability(pushedObject) && destroyObject(state, entity.id, casterId, 'Force Throw collision with a Player');
       const destroyed = destroyedByRepeatedEffect || destroyedByCollision;
       state.objectPushAnimations.push({ id: animationId, objectId: entity.id, from: start, to: { ...current.position }, dx, dy, collided, path: travelled.map((cell) => ({ ...cell })), removeOnComplete: destroyed });
-      if (collided && pushedObject) collideWithBox(state, pushedObject, casterId, animationId);
+      if (collided && pushedObject) collideWithBreakableObject(state, pushedObject, casterId, animationId);
     }
   };
   let remaining = pushedObject?.heavy || pushedObject?.kind === 'orkk-shield' ? Math.min(1, movement) : movement;
@@ -10803,11 +10812,10 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
       if (dealCollisionDamage) { damageCollisionEntity(state, current, level, casterId, sourceKind, collisionDamageBonus); damageCollisionEntity(state, occupant, level, casterId, sourceKind, collisionDamageBonus); }
       state.log.unshift(`${entityName(state, current)} collided with ${entityName(state, occupant)}.`);
       const struck = occupant.kind === 'object' && state.objects.find(object => object.id === occupant.id);
-      // A stationary Box is hit when the thrown Box arrives. Transferred
-      // movement starts immediately, so the struck Box can show a second hit.
-      const waitForThrow = pushedObject?.kind === 'wooden-box' && struck &&
-        (struck.hp < struck.maxHp || !transferRemainingMovement || remaining === 1);
-      const boxBroke = struck && collideWithBox(state, struck, casterId, waitForThrow ? animationId : undefined);
+      // Wait for the incoming Object unless a follow-up impact can start before it finishes.
+      const waitForThrow = struck && (pushedObject?.kind === 'wooden-box' || struck.kind === 'spirit-guardian') &&
+        (struck.hp < struck.maxHp || isImmovableObject(struck) || !transferRemainingMovement || remaining === 1);
+      const objectBroke = struck && collideWithBreakableObject(state, struck, casterId, waitForThrow ? animationId : undefined);
       if (lensDisplacesOnCollision && pushedObject?.kind === 'lens') {
         const displaced = getPushEntity(state, occupant.kind, occupant.id);
         if (displaced && (occupant.kind !== 'player' || state.players[occupant.id as PlayerId].hp > 0)) {
@@ -10821,7 +10829,7 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
         state.log.unshift(`Lens took the vacated Square ${cellLabel(next)} after its collision.`);
       } else {
         const transferred = remaining - 1;
-        if (!boxBroke && transferRemainingMovement && transferred > 0 && (!objectMomentumOnly || occupant.kind === 'object')) pushEntity(state, occupant, dx, dy, transferred, level, casterId, dealCollisionDamage, sourceKind, dealElevationDamage, collisionDamageBonus, false, true, false, objectMomentumOnly);
+        if (!objectBroke && transferRemainingMovement && transferred > 0 && (!objectMomentumOnly || occupant.kind === 'object')) pushEntity(state, occupant, dx, dy, transferred, level, casterId, dealCollisionDamage, sourceKind, dealElevationDamage, collisionDamageBonus, false, true, false, objectMomentumOnly);
         finishObjectAnimation(true, destroyObjectOnPlayerCollision && current.kind === 'object' && occupant.kind === 'player');
         return true;
       }
@@ -10869,15 +10877,16 @@ function resolveSmartPush(state: GameState, body: CharacterBody, casterId: Playe
     const fall = isHighGround(state, from) && !isHighGround(state, to) && !isHighGroundSlideEntry(state, from, to);
     if (object || fall) options.push({ to, object, fall });
   }
-  // Prefer an Object that will break, then a fresh Box, then a fall.
-  const priority = (object?: BoardObject) => !object ? 0 : object.kind === 'wooden-box' && object.hp === object.maxHp ? 1 : 2;
+  // Prefer an Object that will break, then one that can take a hit, then a fall.
+  const priority = (object?: BoardObject) => !object ? 0 : hasCollisionDurability(object) && object.hp === object.maxHp ? 1 : 2;
   options.sort((a, b) => priority(b.object) - priority(a.object) || a.to.x - b.to.x || a.to.y - b.to.y);
   const choice = options[0];
   if (!choice) { state.log.unshift(`Smart Push was consumed, but ${body.name} remained in place: no damaging adjacent destination was available.`); return; }
-  if (choice.object?.kind === 'wooden-box') {
-    if (!collideWithBox(state, choice.object, casterId)) {
+  if (choice.object && hasCollisionDurability(choice.object)) {
+    if (!collideWithBreakableObject(state, choice.object, casterId)) {
       damageCharacterBody(state, body, 1, true, casterId, 'perk');
-      state.log.unshift(`The Box stopped Smart Push. ${body.name} stayed in place.`);
+      const name = choice.object.kind === 'wooden-box' ? 'Box' : choice.object.name;
+      state.log.unshift(`The ${name} stopped Smart Push. ${body.name} stayed in place.`);
       return;
     }
   } else if (choice.object && !destroyObject(state, choice.object.id, casterId, 'Smart Push')) return;
@@ -12071,6 +12080,11 @@ function finalizeTurn(state: GameState): GameState {
   delete next.blinkRangeBoosted;
   delete next.frostmourneSacrificedThisTurn;
   for (const player of Object.values(state.players)) player.pyroChargesGainedThisTurn = 0;
+  const guardian = ownedGuardian(state, nextId);
+  if (guardian && isBurningSquare(state, guardian.position)) {
+    const flameCreatorId = state.flameSquareCreators?.[cellLabel(guardian.position)] ?? nextId;
+    destroyObject(state, guardian.id, flameCreatorId, 'Patch of Flames at the start of the turn');
+  }
   expireFlameSquares(state, next);
   if (next.flameWard) {
     const reward = next.flameWard.level >= 3 && !next.flameWard.triggered;
@@ -12110,7 +12124,6 @@ function finalizeTurn(state: GameState): GameState {
     }
   }
   if (next.character === 'john-christ') {
-    removeOwnedGuardian(state, next.id, 'at the beginning of John\'s next turn');
     next.stoicShellHealedTurn = null;
     next.stoicShellHealEventId = null;
     next.stoicShellHealAmount = 0;
