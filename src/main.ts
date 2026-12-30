@@ -1540,6 +1540,12 @@ function startHotseatState(createState: () => GameState, bot = false, restarting
     }
     if (options.returnToSetup) returnToHotseatSetup = options.returnToSetup;
     enterHotseatState(state, bot, restarting);
+    // Inline setup leaves the loading screen hidden, and only its reveal warms the
+    // arena's shaders. Without it every new spell light compiles them mid-match.
+    if (options.inlineLoading) {
+      setAssetPreparationStatus('Preparing the arena…');
+      void trackGameAssetPreparation(Promise.resolve(), true);
+    }
     return true;
   }), !options.inlineLoading).catch(error => {
     reportDiagnosticError('Could not prepare match resources.', error);
@@ -6364,6 +6370,7 @@ renderer.setAnimationLoop((time) => {
   updateCharacterMovement(time);
   updateReplicatePullTethers(time);
   updateWizardLiftedTargets(time);
+  resumeImpactEffectsAfterStall(time, frameDeltaMs);
   updateObjectMovement(time);
   const effectsStartedAt = debugFrameStartedAt === undefined ? 0 : performance.now();
   updateObjectImpactAnimations(time);
@@ -7204,20 +7211,9 @@ function spawnMindBlastImpact(event: { id: string; casterId: PlayerId; to: Cell 
   spellProjectileAnimations.push({ animationId: event.id, mesh, points: [position, position], startedAt: performance.now(), duration: 820, delay: 0, casterId: event.casterId });
 }
 
-function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targetId?: string }) {
-  const cleanseImmolate = event.style === 'cleanse-immolate';
+function createJohnFireImpact(cleanseImmolate: boolean) {
   const group = new THREE.Group();
   group.name = cleanseImmolate ? 'CleanseImmolate' : 'RepentHolyFire';
-  const targetGroup = event.targetId
-    ? dummyGroups.get(event.targetId as PlayerId) ?? objectGroups.get(event.targetId)
-    : undefined;
-  if (targetGroup) {
-    targetGroup.add(group);
-    group.position.set(0, 0.08, 0);
-  } else {
-    group.position.copy(worldPosition(event.to)); group.position.y += 0.08;
-    scene.add(group);
-  }
   const flames: THREE.Mesh[] = [];
   const flameCount = cleanseImmolate ? 7 : 9;
   for (let index = 0; index < flameCount; index++) {
@@ -7248,6 +7244,25 @@ function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targ
   group.add(ring);
   const light = new THREE.PointLight(cleanseImmolate ? 0xff5a18 : 0xffc33d, cleanseImmolate ? 4.2 : 5, cleanseImmolate ? 4 : 5);
   light.position.y = 1; group.add(light);
+  return { group, flames, ring };
+}
+
+/** Never disposed: its materials keep the flame programs alive between casts. */
+let johnFireWarmup: THREE.Group | undefined;
+
+function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targetId?: string }) {
+  const cleanseImmolate = event.style === 'cleanse-immolate';
+  const { group, flames, ring } = createJohnFireImpact(cleanseImmolate);
+  const targetGroup = event.targetId
+    ? dummyGroups.get(event.targetId as PlayerId) ?? objectGroups.get(event.targetId)
+    : undefined;
+  if (targetGroup) {
+    targetGroup.add(group);
+    group.position.set(0, 0.08, 0);
+  } else {
+    group.position.copy(worldPosition(event.to)); group.position.y += 0.08;
+    scene.add(group);
+  }
   holyFireAnimations.push({ animationId: event.id, group, flames, ring, startedAt: performance.now(), duration: cleanseImmolate ? 1450 : 2000, style: cleanseImmolate ? 'cleanse-immolate' : 'holy-fire' });
 }
 
@@ -8235,6 +8250,18 @@ function teleportBoardObject(event: GameState['objectPushAnimations'][number]) {
   interruptObjectMotion(event.objectId, performance.now(), 'teleport');
   completedObjectMovementAnimationIds.add(event.id);
   lastObjectVisualCells.set(event.objectId, cellLabel(event.to));
+}
+
+/** A stalled frame must not consume a short impact effect before it was ever drawn. */
+function resumeImpactEffectsAfterStall(time: number, frameDeltaMs: number) {
+  if (frameDeltaMs < 250) return;
+  const lost = frameDeltaMs - 50;
+  const resume = (animation: { startedAt: number }) => {
+    // Effects queued during the stall start no later than this frame.
+    animation.startedAt = Math.max(animation.startedAt, Math.min(time, animation.startedAt + lost));
+  };
+  for (const animation of objectMovementAnimations.values()) if (animation.destroy) resume(animation);
+  holyFireAnimations.forEach(resume);
 }
 
 function updateObjectMovement(time: number) {
@@ -16355,6 +16382,8 @@ function prepareArenaGraphics() {
     const logans = roster.filter(player => player.character === 'magician').length;
     const roots = [
       ...reserveProjectileVisuals(roster),
+      // Cleanse, Repent! and Burning ignition share these flames.
+      ...(hasJohnChrist || hasFyrebanks ? [johnFireWarmup ??= createJohnFireImpact(true).group] : []),
       ...(hasFyrebanks ? [
         createLens(),
         ...fireboltPool.reserve(2),

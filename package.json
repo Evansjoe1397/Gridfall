@@ -18,6 +18,7 @@
     "check:grave-chill": "tsx scripts/check-grave-chill.ts",
     "check:pyro-discharge-stall": "tsx scripts/check-pyro-discharge-stall.ts",
     "check:frame-stalls": "tsx scripts/check-frame-stalls.ts",
+    "check:hotseat-warmup": "tsx scripts/check-hotseat-warmup.ts",
     "check:camera": "tsx scripts/check-smooth-camera.ts",
     "check:match-replay": "tsx scripts/check-match-replay.ts",
     "measure:online-state": "tsx scripts/measure-online-state.ts",
