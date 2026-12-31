@@ -20,7 +20,7 @@ const render = runInNewContext(code + '\n({ playerStatusIcons, renderFighter });
   displayedChargeDebuff: () => undefined, displayedStoicShell: (_id: string, shell: boolean) => shell,
   gameIcon: (name: string) => '<img class="game-icon" data-icon="' + name + '">',
   byId: () => element, playerUiColor: () => '#5e54ff', combatImpactUiDeferred: () => false,
-  renderHudPortrait: () => {}, characterProfile: () => '',
+  renderHudPortrait: () => {}, characterProfile: () => '', orkkLookFor: () => 'classic',
   playerAbilityIcon: () => '', escapeHtml: (value: string) => value,
 }) as { playerStatusIcons: (player: typeof gameState.players.P1) => string; renderFighter: (id: 'P1' | 'P2', slot: number) => void };
 

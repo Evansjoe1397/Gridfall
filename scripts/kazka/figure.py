@@ -857,7 +857,7 @@ def skin(cloth):
         for e in np.linspace(.50, 1.62, 10):  # Resting high under the brow.
             rows.append([c + R * np.array((s * math.sin(b), -math.cos(b) * math.cos(e), math.cos(b) * math.sin(e))) for b in np.linspace(-1.12, 1.12, 17)])
         shade = np.array([[lerp((.10, .03, .05), (.86, .62, .62), ramp(i, .4, 2.0)) for _ in range(17)] for i in range(10)])
-        cloth["skin"].grid(rows, f"{name}Lid", np.full((10, 17, 2), (.5, .03)), shade, flip=s > 0)
+        cloth["skin"].grid(rows, f"{name}Lid", np.full((10, 17, 2), (.5, .03)), shade, flip=s < 0)
     return tree
 
 

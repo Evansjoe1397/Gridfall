@@ -19,6 +19,8 @@ Examples:
 - `magician.defend.spellblock.webp`
 - `merylin.attack.lightbringer.highground.png`
 
-Character IDs: `shinobi`, `orkk`, `magician`, `john-christ`, `spectre`, `wreckna`, and `merylin`.
+A selectable character model has artwork of its own under `<character-id>-<look>`, such as `orkk-professor.attack.shield.webp`. Any slot it does not provide falls back to the character's own portrait. Da Orkk's looks are painted by `scripts/orkk/portraits/`.
+
+Character IDs: `shinobi`, `orkk`, `magician`, `john-christ`, `spectre`, `wreckna`, `merylin`, `fyrebanks`, and `kazka`.
 
 The UI discovers these files at build time. A matching card-specific conditional variant has first priority, followed by a general form variant, a card-specific portrait, and the character's general Attack or Defend portrait. Missing slots remain invisible.

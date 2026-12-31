@@ -12,7 +12,7 @@ import { ArchmageAnimation } from '../src/archmageAnimation.ts';
 import { MerylinAnimation } from '../src/merylinAnimation.ts';
 import { FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, type FyrebanksCast } from '../src/fyrebanksAnimation.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
-import { createKazkaFigure, disposeKazkaFigure, kazkaFigure, KAZKA_RELEASE_SECONDS, type KazkaCast } from '../src/kazkaModel.ts';
+import { createKazkaFigure, disposeKazkaFigure, kazkaFigure, kazkaGait, kazkaMovementDuration, KAZKA_RELEASE_SECONDS, KAZKA_STANCE_SPEED, type KazkaCast } from '../src/kazkaModel.ts';
 import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { isFyrebanksPiloting } from '../shared/game.ts';
 import * as johnClips from '../src/johnChristLocomotion.ts';
@@ -527,6 +527,76 @@ test('Wreckna holds, interrupted casts, death and disposal across matches', asyn
   }
 });
 
+test('Kazka closes her eyes, plants her feet and starts every clip on time', async () => {
+  const { scene, animations } = await model('kazka');
+  scene.updateMatrixWorld(true);
+  const clip = (name: string) => animations.find(entry => entry.name === name)!;
+  const pose = (name: string, seconds: number) => {
+    const mixer = new THREE.AnimationMixer(scene);
+    mixer.clipAction(clip(name)).play();
+    mixer.setTime(seconds);
+    scene.updateMatrixWorld(true);
+    return mixer;
+  };
+  for (const entry of animations) {
+    assert.ok(entry.tracks.every(track => track.times[0] === 0), `${entry.name} starts at zero`);
+  }
+
+  // The skin is single-sided, so a lid wound inside out is invisible when it closes.
+  for (const side of ['Left', 'Right']) {
+    const lid = scene.getObjectByName(`${side}Lid`)!;
+    let outward = 0, faces = 0;
+    scene.traverse(node => {
+      const mesh = node as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      const bone = mesh.skeleton.bones.indexOf(lid as THREE.Bone);
+      const { skinIndex, skinWeight } = mesh.geometry.attributes, index = mesh.geometry.index!;
+      const onLid = (vertex: number) => [0, 1, 2, 3].some(k => skinIndex.getComponent(vertex, k) === bone && skinWeight.getComponent(vertex, k) > .5);
+      const centre = lid.getWorldPosition(new THREE.Vector3());
+      for (let i = 0; i < index.count; i += 3) {
+        const corners = [0, 1, 2].map(k => index.getX(i + k));
+        if (!corners.every(onLid)) continue;
+        const [a, b, c] = corners.map(vertex => mesh.getVertexPosition(vertex, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
+        faces += 1;
+        if (b.clone().sub(a).cross(c.clone().sub(a)).dot(a.clone().sub(centre)) > 0) outward += 1;
+      }
+    });
+    assert.ok(faces > 100 && outward === faces, `${side} lid faces outward (${outward}/${faces})`);
+
+    const rest = lid.quaternion.clone();
+    for (const name of ['Idle', 'Escalation', 'Fall']) {
+      const mixer = pose(name, 0);
+      let closed = 0;
+      for (let seconds = 0; seconds <= clip(name).duration; seconds += 1 / 60) {
+        mixer.setTime(seconds);
+        closed = Math.max(closed, THREE.MathUtils.radToDeg(rest.angleTo(lid.quaternion)));
+      }
+      mixer.stopAllAction();
+      assert.ok(closed > 45, `${side} lid closes fully in ${name} (${closed.toFixed(1)} degrees)`);
+    }
+  }
+
+  // The lowest foot carries her weight: it must travel back at the speed the board moves her forward.
+  for (const gait of ['Walk', 'Run'] as const) {
+    const feet = ['LeftFoot', 'RightFoot'].map(name => scene.getObjectByName(name)!);
+    const mixer = pose(gait, 0), step = 1 / 120, speeds: number[] = [];
+    const at = (seconds: number) => { mixer.setTime(seconds); scene.updateMatrixWorld(true); return feet.map(foot => foot.getWorldPosition(new THREE.Vector3())); };
+    const floor = Math.min(...Array.from({ length: 60 }, (_, i) => Math.min(...at(clip(gait).duration * i / 60).map(point => point.y))));
+    for (let seconds = 0; seconds + step < clip(gait).duration; seconds += step) {
+      const before = at(seconds), after = at(seconds + step);
+      feet.forEach((_, i) => { if (before[i].y < floor + .004 && after[i].y < floor + .004) speeds.push(before[i].distanceTo(after[i]) / step); });
+    }
+    mixer.stopAllAction();
+    const planted = speeds.sort((a, b) => a - b)[speeds.length >> 1];
+    assert.ok(Math.abs(planted / KAZKA_STANCE_SPEED[gait] - 1) < .05, `${gait} foot moves at ${planted.toFixed(3)}`);
+  }
+  for (const [squares, fast, gait] of [[1, false, 'Walk'], [1, true, 'Run'], [2, false, 'Run'], [4, false, 'Run']] as const) {
+    assert.equal(kazkaGait(squares, fast), gait);
+    const rate = squares * 1.92 / (kazkaMovementDuration(squares, fast) / 1000) / KAZKA_STANCE_SPEED[gait];
+    assert.ok(rate >= 1 && rate <= 1.3, `${squares} squares play her ${gait} at ${rate.toFixed(2)}`);
+  }
+});
+
 test('Kazka casts reach release, yield to death, return to idle and dispose', async () => {
   const asset = await model('kazka');
   for (const schedule of steps) {
@@ -547,14 +617,15 @@ test('Kazka casts reach release, yield to death, return to idle and dispose', as
     actor.activeAction!.stop();
     actor.update(.05, now);
     assert.equal(actor.inCombat, false, 'A stopped one-shot cannot hold the rig');
-    for (const [fast, name] of [[false, 'Walk'], [true, 'Run']] as const) {
-      actor.update(.05, now, true, fast);
-      assert.equal(actor.activeAction!.getClip().name, name);
+    for (const gait of ['Walk', 'Run'] as const) {
+      actor.update(.05, now, gait, false, false, KAZKA_STANCE_SPEED[gait] * 1.5);
+      assert.equal(actor.activeAction!.getClip().name, gait);
+      assert.ok(Math.abs(actor.activeAction!.getEffectiveTimeScale() - 1.5) < 1e-6, 'Her stride follows her board speed');
     }
     const end = actor.die(now)!;
     assert.ok(end > now);
     actor.perform('Escalation');
-    actor.update(3, end + 1, false, false, false, true);
+    actor.update(3, end + 1, undefined, false, true);
     assert.equal(actor.activeAction!.getClip().name, 'Fall');
     actor.update(.05, end + 60);
     assert.equal(actor.activeAction!.getClip().name, 'Idle', 'Undo revives her');

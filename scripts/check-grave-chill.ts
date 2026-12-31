@@ -110,7 +110,7 @@ Object.assign(context, {
   actingPlayer: () => 'P2', interactionPlayer: () => 'P2', unreleasedBlessingForCard: () => false,
   byId: () => hand, compactHandMode: false, selection: { getSnapshot: () => ({ context: { selection: { kind: 'none' } } }) },
   hasPendingPerkChoice: () => false, cardVisualClass: () => 'status', cardNameHtml: (card: any) => card.name,
-  cardRulesHtml: (card: any) => card.effectText, cardBaseValue: () => 0, defenseCardValueBonus: () => 0,
+  cardRulesHtml: (card: any) => card.effectText, cardBaseValue: () => 0, handCardValueBonus: () => 0,
   storedManaShieldDefenseBonus: () => 0, escapeHtml: (text: string) => text,
   document: { querySelectorAll: () => /<button[^>]* disabled/.test(hand.innerHTML) ? [] : [button] },
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, handCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
   const state = createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks');
@@ -112,14 +112,14 @@ state = fight(state); assert.equal(state.phase, 'choosing-exhaust'); assert.equa
 assert.equal(state.players.P2.pyroCharges, 1); state = acknowledge(state); assert.equal(state.players.P2.pyroCharges, 1);
 assert.equal(state.spellProjectiles.filter((event) => event.style === 'absorb-flames').length, 1);
 
-// Execute the production Hand value formatter: 1 normally, 3 Burning, 2 with Exhaust.
+// Execute the production Hand value formatter with Burning and Exhaust.
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const render = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'renderHand') as ts.FunctionDeclaration;
 const formatter = render.body!.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(parsed) === 'handValueHtml'))!;
-const hud = setup(); const context = { viewer: hud.players.P2, hasHeldExhaust: false, gameState: hud, cardDefinition, cardBaseValue, defenseCardValueBonus };
+const hud = setup(); const context = { viewer: hud.players.P2, hasHeldExhaust: false, gameState: hud, cardDefinition, cardBaseValue, handCardValueBonus };
 const format = runInNewContext(ts.transpileModule(formatter.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nhandValueHtml;', context);
 assert.equal(format(hud.players.P2.hand[0]), '<b>1</b>'); burn(hud, 'P2');
-assert.equal(format(hud.players.P2.hand[0]), '<b>3</b>'); context.hasHeldExhaust = true;
-assert.match(format(hud.players.P2.hand[0]), />2<\/b>/);
+assert.equal(format(hud.players.P2.hand[0]), '<b>1+2</b>'); context.hasHeldExhaust = true;
+assert.match(format(hud.players.P2.hand[0]), />1\+2 − 1<\/b>/);
 console.log('Fire Shield checks passed: dynamic DEF after absorption, pre-combat ordering, source transfer/Patch removal, Charges/healing/discharge/lethal cleanup, retaliation timing, cancellation, resumptions and actual Hand values.');

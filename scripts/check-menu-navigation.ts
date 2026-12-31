@@ -93,7 +93,7 @@ const context: Record<string, any> = {
   CHARACTER_BROWSER_ORDER: ['shinobi', 'orkk', 'magician'],
   characterSelectButton: (character: string, attribute: string, disabled?: boolean) =>
     `<button ${attribute}="${character}" ${disabled ? 'disabled' : ''}>Choose</button>`,
-  renderPerkModeSwitch() {},
+  renderPerkModeSwitch() {}, rememberFirstHotseatLook() {}, sendPreferredMerylinLook() {}, sendPreferredOrkkLook() {},
   showHotseatOpponentSelect: (...args: unknown[]) => route.push(args),
   showBotChallengeSize: () => route.push(['challenge']),
   showMortalKombatCharacterSelect: () => route.push(['ladder']),

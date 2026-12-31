@@ -89,6 +89,11 @@
   transform: scale(1.48);
   transform-origin: 48% 38%;
 }
+/* Hats, halos and books need more headroom than his bare topknot. */
+.hud-portrait[data-character='orkk']:not([data-look='classic']) :is(.hud-portrait-art, .hud-portrait-damage) {
+  transform: scale(1.2);
+  transform-origin: 52% 18%;
+}
 .hud-portrait[data-character='wreckna'] :is(.hud-portrait-art, .hud-portrait-damage) {
   transform: scale(1.25);
   transform-origin: 56% 35%;

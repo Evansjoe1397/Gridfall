@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { ChallengeTrackedCards } from './bot-challenge.ts';
+import type { GameStateWithMerylinLooks, MerylinLooks } from './merylin-look.ts';
+import type { GameStateWithOrkkLooks, OrkkLooks } from './orkk-look.ts';
 import { fyrebanksShovedDelay } from './fyrebanks-dash.ts';
 import { DUEL_ARENAS, type DuelArenaId, LORDAERON_ARENA, NAGRAND_ARENA, THE_PIPE_ARENA, THE_TRENCH_ARENA, randomLordaeronHighgroundBoxSpawn, randomLordaeronInteriorBoxSpawns, randomNagrandBoxSpawns, randomPipeBoxSpawns, randomTrenchBoxSpawns, type ArenaDefinition, type ArenaId } from './arenas.ts';
 
@@ -149,7 +151,7 @@ export type GameCommand = z.infer<typeof GameCommandSchema>;
 export type Card = { id: CardTypeId; name: string; kind: 'attack' | 'defend' | 'perk' | 'status' | 'free-action' | 'combat'; value: number; negative?: true; narrative?: boolean; levelEffects?: readonly string[]; effectText?: string; consumeText?: string; specialEffectText?: string; extraInfo?: string; canDefendInsideTomb?: boolean; canDiscardForHandLimit?: boolean; cannotBeDiscarded?: boolean; canRemoveAsAction?: boolean };
 export type CardInstance = { swampReward?: boolean; instanceId: string; cardId: CardTypeId; revealedToOpponent?: boolean; revealedToPlayerIds?: PlayerId[]; sourcePlayerId?: PlayerId; environmentalBurning?: boolean; byrningOwnerId?: PlayerId; oneTimeCopy?: boolean; oracleValue?: number; soulStrikeForcedUse?: 'attack' | 'defend' };
 export function isBurningCard(card: Pick<CardInstance, 'cardId'>): boolean { return card.cardId === 'burning' || card.cardId === 'byrning'; }
-export const BURNING_CARD_EFFECT = 'Receive 1 Damage at the end of your turn if Burning remains in Hand. If you end your turn on Shallow Water, Burning is then Removed. Cannot be Discarded or Removed normally. Performing Dash deals this Damage first, then Removes Burning and spends all Dash movement through random legal adjacent empty Squares. Fyrebanks with an active Trait and at least 1 accumulated Pyro Charge also Removes Burning, gains +1 MOV per Card used for Dash, and controls Dash movement. Fyrestarter Dash is player-controlled regardless of Pyro Charges. Fyrebanks prevents Burning Card Damage up to his current Pyro Charges (maximum 2 total per Dash or turn-end resolution), without spending Charges. Trait blocking disables this resistance.';
+export const BURNING_CARD_EFFECT = "Deals 1 Damage if remains in your Hand through the end of your Turn. Removed with a Finishing Move: Dash: you will receive 1 Damage and spend your Dash movement uncontrollably. Can't be Discarded.";
 
 export const MAX_LIGHTSABER_STACKS = 2;
 export const LIGHTSABER_DESCRIPTION = 'While Shinobi has at least 1 Lightsaber stack, he gains +1 ATT, +1 DEF, and +1 MOV. His abilities that grant Lightsaber and ending his turn without moving each give 1 stack, up to 2. Movement from his own abilities or Portal is exempt. On his turn, spending MOV to move or being forcibly moved while holding a stack costs 1 stack at turn end. At the start of his turn, he loses 1 stack if he has 2 stacks or was forcibly moved while holding a stack between turns. These start-of-turn conditions remove at most 1 stack together.';
@@ -507,6 +509,8 @@ export type SeriesMatchResult = {
 };
 export type BestOfThreeState = {
   perkMode?: boolean;
+  merylinLooks?: MerylinLooks;
+  orkkLooks?: OrkkLooks;
   startedAt?: number; endedAt?: number; mode: BestOfThreeMode; arenaOrder: SeriesArenaOrder; hotseat: boolean; match: 1 | 2 | 3;
   characters: SeriesCharacters; wins: Record<'P1' | 'P2', number>; ready: PlayerId[];
   results: SeriesMatchResult[];
@@ -859,6 +863,8 @@ function createSeriesBattle(series: BestOfThreeState, characters: Record<'P1' | 
   (state as GameState & { arenaId: SeriesArena }).arenaId = arenaId;
   state.series = series;
   if (series.perkMode) enablePerkMode(state);
+  if (series.merylinLooks) (state as GameState & GameStateWithMerylinLooks).merylinLooks = series.merylinLooks;
+  if (series.orkkLooks) (state as GameState & GameStateWithOrkkLooks).orkkLooks = series.orkkLooks;
   return state;
 }
 
@@ -2942,16 +2948,15 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   consumeMerylinSummonForAttack(state, player);
   if (card.id === 'hex') restoreWrecknaMovement(state, player, 'Hex');
   if (card.id === 'fistbolt' && player.character === 'orkk' && player.rageStacks === 0) player.rageStacks = 1;
-  const rageSpent = player.character === 'orkk' && !player.traitBlocked ? player.rageStacks : 0;
+  const { championBonus, lightsaberBonus, rageBonus: rageSpent, magicianAttackBonus, spiritAttackBonus,
+    manaBlastConsumeBonus, fingerOfDeathBonus, barbarianBonus, spectreAttackBonus, spectreAccumulateBonus } = attackStatusValueBonuses(state, player, card.id);
   const banner = player.hand.find((entry) => entry.cardId === 'banner');
   const attackingReplica = state.objects.find((entry) => entry.kind === 'spectre-replica' && entry.ownerId === player.id && entry.position.x === attackOrigin.x && entry.position.y === attackOrigin.y);
   const attackOnBoxId = attackOrigin.x === player.position.x && attackOrigin.y === player.position.y ? player.spectreOnBoxId : attackingReplica?.spectreOnBoxId;
   const attackBody = lensAttack ? player : { ...player, position: attackOrigin, spectreOnBoxId: attackOnBoxId };
   const baseHighGroundBonus = highGroundAttackValueBonus(state, attackBody, object.position);
   const highGroundBonus = baseHighGroundBonus * (card.id === 'lightbringer' ? 2 : 1);
-  const spectreBonus = player.character === 'spectre' ? (player.spectreAttackBonus ?? 0) + (player.spectreAccumulateActive ?? 0) : 0;
-  const fingerOfDeathBonus = card.id === 'finger-of-death' && activeWrecknaPhylactery(state, player.id, 'might') ? 2 : 0;
-  const barbarianBonus = player.character === 'merylin' ? player.barbarianNextAttackBonus ?? 0 : 0;
+  const spectreBonus = player.character === 'spectre' ? spectreAttackBonus + spectreAccumulateBonus : 0;
   const excaliburRangeBonus = card.id === 'excalibur' && distance(attackOrigin, object.position) === 2 ? 1 : 0;
   const boneChillMeleeBonus = card.id === 'bone-chill' && distance(attackOrigin, object.position) === 1 ? 1 : 0;
   const shadowTransitObjectIds = new Set(isSpectreShadowTrailCell(state, player, player.position)
@@ -2966,7 +2971,7 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
     state.movementUndo = null;
     faceAttackLenses(state, lensAttack);
   }
-  let attackValue = (card.id === 'drain-strength' ? 1 : card.value) + finalChampionCombatBonus(player)
+  let attackValue = (card.id === 'drain-strength' ? 1 : card.value) + championBonus
     + (card.id === 'arch-beam' ? fyrePoints : 0)
     + (card.id === 'qombucha' ? 1 : 0)
     + solitudeBonus
@@ -2974,11 +2979,11 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
     + boneChillMeleeBonus
     + fingerOfDeathBonus
     + barbarianBonus
-    + (player.character === 'shinobi' && player.lightsaberBuff && !player.traitBlocked ? 1 : 0)
+    + lightsaberBonus
     + rageSpent
-    + (player.character === 'john-christ' && player.spiritForm && !player.traitBlocked ? 2 : 0)
-    + (player.character === 'magician' ? player.arcaneBoltAttackBonus : 0)
-    + (card.id === 'mana-blast' && player.manaMode === 'consume' ? 2 : 0)
+    + spiritAttackBonus
+    + magicianAttackBonus
+    + manaBlastConsumeBonus
     + (banner ? 1 : 0)
     + highGroundBonus
     + spectreBonus
@@ -3004,8 +3009,9 @@ function resolveObjectAttack(state: GameState, player: PlayerState, instance: Ca
   if (card.id === 'deja-vu') {
     resolveDejaVuAtDeclaration(state, player, instance.instanceId, Boolean(spectreReplica(state, player.id)), ' after targeting an Object');
   }
-  if (card.id === 'moonlight' && isWallObject(object) && object.kind !== 'tomb' && object.kind !== 'spirit-guardian') state.log.unshift(`${card.name} struck ${object.name}, but its direct hit cannot destroy a Wall Object.`);
-  else destroyObject(state, object.id, player.id, `${card.name} Attack Card`);
+  if (card.id === 'moonlight' && (object.kind === 'wall-pillar' || object.kind === 'spectre-replica')) {
+    state.log.unshift(`${card.name} struck ${object.name}, which remained standing.`);
+  } else destroyObject(state, object.id, player.id, `${card.name} Attack Card`);
   // Objects have no Hand or MOV pool. Their destruction must not skip effects
   // on the attacker, other characters, or the board.
   if (card.id === 'dragon-claws') absorbFlames(state, player.id, fyrePoints);
@@ -3270,6 +3276,64 @@ export function cardBaseValue(instance: CardInstance): number { return instance.
 export const FINAL_CHAMPION_STATUS = 'Final Champion';
 export const FINAL_CHAMPION_DESCRIPTION = 'Gain +1 ATT and +1 DEF on every Attack and Defend Card you play this match.';
 export function finalChampionCombatBonus(player: PlayerState): number { return Number(player.mortalKombatChampion === true); }
+
+function lightsaberCombatBonus(player: PlayerState): number {
+  return player.character === 'shinobi' && player.lightsaberBuff && !player.traitBlocked ? 1 : 0;
+}
+
+function attackStatusValueBonuses(state: GameState, player: PlayerState, cardId: CardTypeId) {
+  return {
+    championBonus: finalChampionCombatBonus(player),
+    lightsaberBonus: lightsaberCombatBonus(player),
+    rageBonus: player.character === 'orkk' && !player.traitBlocked ? player.rageStacks : 0,
+    magicianAttackBonus: player.character === 'magician' ? player.arcaneBoltAttackBonus ?? 0 : 0,
+    spiritAttackBonus: player.character === 'john-christ' && player.spiritForm && !player.traitBlocked ? 2 : 0,
+    manaBlastConsumeBonus: cardId === 'mana-blast' && player.manaMode === 'consume' ? 2 : 0,
+    fingerOfDeathBonus: cardId === 'finger-of-death' && activeWrecknaPhylactery(state, player.id, 'might') ? 2 : 0,
+    barbarianBonus: player.character === 'merylin' ? player.barbarianNextAttackBonus ?? 0 : 0,
+    spectreAttackBonus: player.spectreAttackBonus ?? 0,
+    spectreAccumulateBonus: player.spectreAccumulateActive ?? 0,
+  };
+}
+
+function defenseStatusValueBonuses(state: GameState, player: PlayerState, instance: CardInstance, position: Cell, shieldEquipped: boolean, effectsCancelled = false) {
+  const { cardId } = instance;
+  return {
+    championBonus: finalChampionCombatBonus(player),
+    conditionalDefenseBonus: conditionalDefenseCardBonus(player, cardId, effectsCancelled, state),
+    lightsaberDefenseBonus: lightsaberCombatBonus(player),
+    equippedShieldBonus: player.character === 'orkk' && shieldEquipped && cardId !== 'mana-baryer' ? 1 : 0,
+    manaBaryerTransformation: cardId === 'mana-baryer' && shieldEquipped && !effectsCancelled ? 5 - cardBaseValue(instance) : 0,
+    baseDefenseBonus: ownedDefenseBonus(player, state, position),
+    guardianDefenseBonus: spiritGuardianDefenseBonus(state, player),
+    carianStanceDefenseBonus: player.merylinSummonActive ? player.merylinSummonedDefenseBonus ?? 0 : 0,
+    tacticianBonus: tacticianDefenseBonus(state, player, cardId, position, effectsCancelled),
+  };
+}
+
+/** Current board and owner bonuses, before choosing a target or optional Combat Cards. */
+export function handCardValueBonus(state: GameState, player: PlayerState, instance: CardInstance): number {
+  const card = cardDefinition(instance);
+  if (card.kind === 'attack') {
+    const { rageBonus, spectreAttackBonus, spectreAccumulateBonus, ...bonuses } = attackStatusValueBonuses(state, player, card.id);
+    const spectreBonus = player.character === 'spectre' ? spectreAttackBonus + spectreAccumulateBonus : 0;
+    // Against an occupied Tomb, Rage only applies if Wreckna plays a Defend Card.
+    const conditionalRage = rageBonus > 0 && Object.values(state.players).some((enemy) =>
+      enemy.id !== player.id && occupiedWrecknaTomb(state, enemy)
+      && attackCardTargetInRange(state, player, card.id, enemy.position)
+      && hasLineOfSight(state, player.position, enemy.position)
+      && canAttackTargetSquare(state, player.position, enemy.position));
+    return Object.values(bonuses).reduce((total, bonus) => total + bonus, 0) + spectreBonus + (conditionalRage ? 0 : rageBonus);
+  }
+  if (card.kind === 'defend') {
+    const pending = state.pendingAttack;
+    const position = pending?.defenderId === player.id ? pending.defenderPosition ?? player.position : player.position;
+    const bonuses = defenseStatusValueBonuses(state, player, instance, position, player.shieldEquipped);
+    const graveyardBonus = Number(card.id === 'graveyard' && graveyardEmpoweredByTomb(state, player, position));
+    return Object.values(bonuses).reduce((total, bonus) => total + bonus, graveyardBonus);
+  }
+  return 0;
+}
 
 export function feedSpiritDefenseBonus(player: PlayerState, cardId: CardTypeId | null, effectsCancelled = false): number {
   return cardId === 'feed-the-spirit' && player.character === 'john-christ' && player.spiritForm && !effectsCancelled ? 1 : 0;
@@ -4645,23 +4709,17 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
   const highGroundBonus = baseHighGroundBonus * (card.id === 'lightbringer' ? 2 : 1);
   const exhaustPenalty = Number(attacker.hand.some((entry) => entry.cardId === 'exhaust'));
   const guardianPenalty = spiritGuardianEnemyPenalty(state, lensAttack ? attacker : { ...attacker, position: origin });
-  const temporaryBonus = attacker.spectreAttackBonus ?? 0;
-  const accumulateBonus = attacker.spectreAccumulateActive ?? 0;
+  const { championBonus, lightsaberBonus, rageBonus, magicianAttackBonus: magicianBonus, spiritAttackBonus: spiritBonus,
+    manaBlastConsumeBonus: manaBlastBonus, spectreAttackBonus: temporaryBonus, spectreAccumulateBonus: accumulateBonus } = attackStatusValueBonuses(state, attacker, card.id);
   const shadowTransitObjectIds = new Set(isSpectreShadowTrailCell(state, attacker, attacker.position)
     ? state.objects.filter((object) => object.kind !== 'wooden-box' && object.position.x === attacker.position.x && object.position.y === attacker.position.y).map((object) => object.id)
     : []);
   const solitudeEligible = card.id === 'solitude' && !Object.values(state.players).some((player) => player.id !== attacker.id && player.hp > 0 && player.id !== defender.id && distance(player.position, combatTarget) === 1)
     && !state.objects.some((object) => object.id !== targetReplica?.id && !(object.kind === 'spectre-replica' && object.ownerId === attacker.id) && !shadowTransitObjectIds.has(object.id) && distance(object.position, combatTarget) === 1);
-  const lightsaberBonus = attacker.character === 'shinobi' && attacker.lightsaberBuff && !attacker.traitBlocked ? 1 : 0;
-  const rageBonus = attacker.character === 'orkk' && !attacker.traitBlocked ? attacker.rageStacks : 0;
-  const magicianBonus = attacker.character === 'magician' ? attacker.arcaneBoltAttackBonus : 0;
-  const spiritBonus = attacker.character === 'john-christ' && attacker.spiritForm && !attacker.traitBlocked ? 2 : 0;
-  const manaBlastBonus = card.id === 'mana-blast' && attacker.manaMode === 'consume' ? 2 : 0;
   const boneChillMeleeBonus = card.id === 'bone-chill' && distance(origin, combatTarget) === 1 ? 1 : 0;
   const qombuchaHasNegativeStatuses = card.id === 'qombucha' && [...defender.hand, ...defender.deck, ...defender.discard].some(isNegativeStatusCard);
   const qombuchaBonus = card.id === 'qombucha' && !qombuchaHasNegativeStatuses ? 1 : 0;
   const lensBanner = lensAttack && card.id !== 'mockingjay' && !(state as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack ? attacker.hand.find((entry) => entry.cardId === 'banner') : undefined;
-  const championBonus = finalChampionCombatBonus(attacker);
   const attackModifiers: CombatModifier[] = [
     championBonus && { value: championBonus, source: FINAL_CHAMPION_STATUS },
     solitudeEligible && { value: 2, source: 'Solitude · isolated target' },
@@ -5537,19 +5595,14 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     const banner = simultaneousCombatStack || card.id === 'mockingjay' ? undefined : player.hand.find((entry) => entry.cardId === 'banner');
     const bannerBonus = banner ? 1 : 0;
     if (banner) { removeCard(player, banner.instanceId); state.log.unshift(`${player.name} applied The Banner for +1 ATT and Removed it.`); }
-    const lightsaberBonus = player.character === 'shinobi' && player.lightsaberBuff && !player.traitBlocked ? 1 : 0;
-    const rageBonus = player.character === 'orkk' && !player.traitBlocked ? player.rageStacks : 0;
+    const { championBonus, lightsaberBonus, rageBonus, magicianAttackBonus, spiritAttackBonus, manaBlastConsumeBonus,
+      fingerOfDeathBonus, barbarianBonus } = attackStatusValueBonuses(state, player, card.id);
     const baseHighGroundBonus = highGroundAttackValueBonus(state, player, defender.position);
     const highGroundBonus = baseHighGroundBonus * (card.id === 'lightbringer' ? 2 : 1);
     const exhaustPenalty = Number(player.hand.some((entry) => entry.cardId === 'exhaust'));
     const guardianPenalty = spiritGuardianEnemyPenalty(state, player);
     const returnToHandAfterCombat = player.highgroundAdvantageBuff || card.id === 'snowball-effect';
     if (player.highgroundAdvantageBuff) player.highgroundAdvantageBuff = false;
-    const magicianAttackBonus = player.character === 'magician' ? player.arcaneBoltAttackBonus : 0;
-    const spiritAttackBonus = player.character === 'john-christ' && player.spiritForm && !player.traitBlocked ? 2 : 0;
-    const manaBlastConsumeBonus = card.id === 'mana-blast' && player.manaMode === 'consume' ? 2 : 0;
-    const fingerOfDeathBonus = card.id === 'finger-of-death' && activeWrecknaPhylactery(state, player.id, 'might') ? 2 : 0;
-    const barbarianBonus = player.character === 'merylin' ? player.barbarianNextAttackBonus ?? 0 : 0;
     const excaliburRangeBonus = card.id === 'excalibur' && distance(player.position, defender.position) === 2 ? 1 : 0;
     const shadowTransitObjectIds = new Set(isSpectreShadowTrailCell(state, player, player.position)
       ? state.objects.filter((object) => object.kind !== 'wooden-box' && object.position.x === player.position.x && object.position.y === player.position.y).map((object) => object.id)
@@ -5560,7 +5613,6 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     const boneChillMeleeBonus = card.id === 'bone-chill' && distance(player.position, defender.position) === 1 ? 1 : 0;
     const qombuchaHasNegativeStatuses = card.id === 'qombucha' && [...defender.hand, ...defender.deck, ...defender.discard].some(isNegativeStatusCard);
     const qombuchaBonus = card.id === 'qombucha' && !qombuchaHasNegativeStatuses ? 1 : 0;
-    const championBonus = finalChampionCombatBonus(player);
     const attackModifiers: CombatModifier[] = [
       championBonus && { value: championBonus, source: FINAL_CHAMPION_STATUS },
       qombuchaBonus && { value: 1, source: 'Qombucha · target has no negative Status Cards' },
@@ -8011,18 +8063,12 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
       : defender.chargeDebuff ? undefined : defender.hand.find((card) => card.cardId === 'banner');
     const bannerDefenseBonus = defenderBanner ? 1 : 0;
     const helmetDefenseBonus = pending.combatStackDefenderHelmet ? 2 : 0;
-    const championBonus = finalChampionCombatBonus(defender);
-    const conditionalDefenseBonus = conditionalDefenseCardBonus(defender, defenseCard.id, defenseEffectsCancelled, state);
-    const lightsaberDefenseBonus = defender.character === 'shinobi' && defender.lightsaberBuff && !defender.traitBlocked ? 1 : 0;
-    const equippedShieldBonus = defender.character === 'orkk' && shieldEquippedAtDefenseStart && defenseCard.id !== 'mana-baryer' ? 1 : 0;
-    const manaBaryerTransformation = defenseCard.id === 'mana-baryer' && shieldEquippedAtDefenseStart && !defenseEffectsCancelled ? 5 - cardBaseValue(instance) : 0;
-    const baseDefenseBonus = ownedDefenseBonus(defender, state, defenderCombatPosition);
-    const guardianDefenseBonus = spiritGuardianDefenseBonus(state, defender);
+    const { championBonus, conditionalDefenseBonus, lightsaberDefenseBonus, equippedShieldBonus, manaBaryerTransformation,
+      baseDefenseBonus, guardianDefenseBonus, carianStanceDefenseBonus, tacticianBonus } =
+      defenseStatusValueBonuses(state, defender, instance, defenderCombatPosition, shieldEquippedAtDefenseStart, defenseEffectsCancelled);
     const guardianEnemyPenalty = spiritGuardianEnemyPenalty(state, defender);
     const heldExhaustPenalty = Number(defender.hand.some((card) => card.cardId === 'exhaust'));
     const shadowDaggerDefensePenalty = defender.spectreShadowDefensePenalty ?? 0;
-    const carianStanceDefenseBonus = defender.merylinSummonActive ? defender.merylinSummonedDefenseBonus ?? 0 : 0;
-    const tacticianBonus = tacticianDefenseBonus(state, defender, defenseCard.id, defenderCombatPosition, defenseEffectsCancelled);
     const graveyardBonus = graveyardDefenseBonus(pending, defenseCard.id);
     tacticianEmpowered = tacticianBonus > 0;
     defenseValue = Math.max(0, cardBaseValue(instance) + championBonus + conditionalDefenseBonus + graveyardBonus + manaBaryerTransformation + lightsaberDefenseBonus + equippedShieldBonus + baseDefenseBonus + guardianDefenseBonus + doubleJumpBonus + bannerDefenseBonus + helmetDefenseBonus + mythrilHelmetDefenseBonus(defender) + carianStanceDefenseBonus + tacticianBonus + defenderMockery - guardianEnemyPenalty - heldExhaustPenalty - shadowDaggerDefensePenalty - (defenderAttachedExhaust ? 2 : 0) - (pending.blessingLightApplied ? 1 : 0));

@@ -112,7 +112,7 @@ const refresh = runInNewContext(`${ts.transpile(sourceFunctions, { target: ts.Sc
   renderFighterHud: () => { throw new Error('Replay attempted to render the live HUD'); },
   combatImpactUiDeferred: () => impactPending,
   byId: (id: string) => id,
-  characterProfile: (character: string) => character,
+  characterProfile: (character: string) => character, orkkLookFor: () => 'classic',
   playerUiColor: (id: string) => id,
   renderHudPortrait: (slot: string, player: PlayerState, { identity, side, active, updateHealth }: Parameters<typeof renderHudPortrait>[2]) => {
     portraitSeats.set(slot, { identity, side, active });

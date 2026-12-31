@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import * as THREE from 'three';
 import ts from 'typescript';
 import { LORDAERON_ARENA, THE_TRENCH_ARENA } from '../shared/arenas.ts';
-import { STARTING_DECKS, applyCommand, baseSquareAt, cardDefinition, cellLabel, createHotseatTestState, createTrenchTestState, isBonusDrawSquare, kamelotChanges, type Cell, type GameState } from '../shared/game.ts';
+import { STARTING_DECKS, applyCommand, baseSquareAt, cardDefinition, cellLabel, createHotseatTestState, createTrenchTestState, handCardValueBonus, isBonusDrawSquare, kamelotChanges, type Cell, type GameState } from '../shared/game.ts';
 
 const cell = (label: string): Cell => ({ x: label.charCodeAt(0) - 64, y: Number(label.slice(1)) - 1 });
 const step = (state: GameState, command: Parameters<typeof applyCommand>[1]): GameState => {
@@ -111,6 +111,18 @@ upgraded.players.P2.hand = [{ instanceId: 'perfected-attack', cardId: 'attack-2'
 const perfectedAttack = step(upgraded, { type: 'attack', playerId: 'P2', cardInstanceId: 'perfected-attack', targetId: 'P1', targetKind: 'player' });
 const perfectedDefense = step(perfectedAttack, { type: 'defend', playerId: 'P1', cardInstanceId: 'perfected-defend' });
 assert.equal(perfectedDefense.combatReveal?.defendTotal, 4, 'A twice upgraded Base grants +3 DEF to a defending Merylin.');
+
+const summonedOwner = { ...upgraded.players.P1, merylinSummonActive: true, merylinSummonedDefenseBonus: 1, mortalKombatChampion: true };
+const heldDefense = upgraded.players.P1.hand[0];
+const heldOracle = { instanceId: 'held-oracle', cardId: 'oracle', oracleValue: 2 } as const;
+assert.equal(handCardValueBonus(upgraded, summonedOwner, heldDefense), 5, 'Owned paint, Summoned Guard and Champion stack in Hand.');
+assert.equal(handCardValueBonus(upgraded, summonedOwner, heldOracle), 6, 'Oracle adds its own painted-Square bonus to the other bonuses.');
+assert.equal(handCardValueBonus(upgraded, { ...summonedOwner, position: cell('B4') }, heldOracle), 2, 'Leaving the paint keeps only the Champion and Summoned Guard bonuses.');
+assert.equal(handCardValueBonus(upgraded, { ...summonedOwner, merylinSummonActive: false }, heldDefense), 4, 'Consuming Summon removes only its defense bonus.');
+const visitor = { ...upgraded.players.P2, position: summonedOwner.position };
+assert.equal(handCardValueBonus(upgraded, visitor, heldDefense), 0, 'Enemy paint gives no Base defense in Hand.');
+assert.equal(handCardValueBonus(upgraded, visitor, heldOracle), 1, 'Oracle recognizes paint from either player.');
+
 const capped = upgraded;
 capped.activePlayerId = 'P1'; capped.phase = 'active'; capped.players.P1.perkUsed = false;
 capped.players.P1.hand = [{ instanceId: 'capped', cardId: 'kamelot-stance' }];
@@ -296,7 +308,7 @@ const { createCell: renderTile, setCellHighlight } = runInNewContext(ts.transpil
   visualArena: () => THE_TRENCH_ARENA, placementState: () => undefined,
   LORDAERON_ARENA, cellLabel, baseSquareAt, kamelotChanges, isBonusDrawSquare,
   playerUiColor: () => ownerColor, polishedNagrandTiles: () => false,
-  STANDARD_HIGHGROUND_HEIGHT: 0.5, STANDARD_HIGHGROUND_CENTER_Y: 0.2,
+  LOWGROUND_TOP_Y: 0.08, STANDARD_HIGHGROUND_TOP_Y: 0.84,
   worldPosition: () => new THREE.Vector3(), trenchTileDepth: () => 0.2,
   renderer: { capabilities: { getMaxAnisotropy: () => 1 } },
   MOVEMENT_HIGHLIGHT_COLOR: movementColor,
@@ -305,7 +317,8 @@ const { createCell: renderTile, setCellHighlight } = runInNewContext(ts.transpil
   samples: new Map(), loadGameTexture: async () => new THREE.Texture(),
   createSlideRamp: (_cell: Cell, color: number) => {
     const ramp = new THREE.Group();
-    const surface = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color }));
+    const geometry = new THREE.BoxGeometry(1.72, 0.92, 1.72).translate(0, 0.38, 0).toNonIndexed();
+    const surface = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color }));
     surface.name = 'SlideRampSurface';
     const arrow = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
     arrow.name = 'SlideDirectionArrow';
@@ -323,6 +336,10 @@ for (const [index, tint] of [ownerColor, ownerColor, 0xffffff].entries()) {
   if (index > 0) {
     assert.ok(ramp?.material.map);
     assert.equal(ramp.material.color.getHex(), tint, 'Painted slide ramps retain the owner color too.');
+    const { uv, normal } = ramp.geometry.attributes;
+    const wallV = Array.from({ length: uv.count }, (_, i) => Math.abs(normal.getY(i)) < 0.5 ? uv.getY(i) : null)
+      .filter((v): v is number => v !== null);
+    assert.ok(Math.max(...wallV) - Math.min(...wallV) > 0.4, 'The ramp walls map texture along the vertical dimension.');
   }
 }
 

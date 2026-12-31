@@ -12,7 +12,7 @@ type Source = OnlineSource & {
 // New top-level continuations must be reviewed before going on the wire.
 const fields = new Set(`
   online boardSize turn activePlayerId phase players objects elevations arenaId roundFirstPlayerId
-  simultaneousCombatStack series matchStartedAt matchEndedAt perkMode winner log damageLog privateNotice
+  simultaneousCombatStack series matchStartedAt matchEndedAt perkMode merylinLooks orkkLooks winner log damageLog privateNotice
   objectPushAnimations spellProjectiles blessingAnimations pendingAttack combatReveal perkUndoRevision
   lordaeronPlacement openingSetup questPhases squareModifications flameSquareCreators flameVisits
   appleObjects swampPickups pipeTurnIndex pipeFloodUntil fyrebanksShovedDelayMs fyrebanksControlledBurningDash

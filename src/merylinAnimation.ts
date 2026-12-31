@@ -1,24 +1,23 @@
 import * as THREE from 'three';
 import { canAdvanceClip } from './animation-playback.ts';
+import { CLASSIC_MERYLIN, type MerylinRig } from './merylinRig.ts';
 import { merylinHitSeconds, type MerylinWeapon } from './merylinWeapons.ts';
 
-export const MERYLIN_SCALE = 2.5 / 1.7;
+export const MERYLIN_SCALE = CLASSIC_MERYLIN.scale;
 export const MERYLIN_CLIPS = ['Idle', 'Idle_Wielding', 'Casual_Walk', 'Running', 'Dead', 'Alert', 'Alert_Wielding', 'Boom_Dance', 'You_Groove', 'Attack_Swing', 'Attack_DoubleSwing', 'Attack'] as const;
 // Export retains Blender timeline seconds (first sample is frame 1 / 24).
 export const MERYLIN_SWING_IMPACT_SECONDS = 28 / 24;
 export const MERYLIN_MOONLIGHT_RELEASE_SECONDS = 26 / 24;
-export type MerylinClip = typeof MERYLIN_CLIPS[number];
+export type MerylinClip = string;
 export type MerylinGait = 'Casual_Walk' | 'Running';
-// Ground-contact backward foot speeds measured on this rig in Blender, units/second.
-const stanceSpeed: Record<MerylinGait, number> = { Casual_Walk: 0.6364168525, Running: 4.3751138449 };
 export function merylinGait(squares: number, fastRun = false): MerylinGait {
   return !fastRun && squares <= 1 ? 'Casual_Walk' : 'Running';
 }
-export function merylinMovementDuration(squares: number, fastRun = false): number {
-  return Math.max(1, squares) * 1.92 / (stanceSpeed[merylinGait(squares, fastRun)] * MERYLIN_SCALE) * 1000;
+export function merylinMovementDuration(squares: number, fastRun = false, rig = CLASSIC_MERYLIN): number {
+  return Math.max(1, squares) * 1.92 / (rig.stanceSpeed[merylinGait(squares, fastRun)] * rig.scale) * 1000;
 }
-export function merylinPlaybackRate(gait: MerylinGait, distance: number, durationMs: number, bodyScale = 1): number {
-  return distance / Math.max(.001, durationMs / 1000) / (stanceSpeed[gait] * MERYLIN_SCALE * bodyScale);
+export function merylinPlaybackRate(gait: MerylinGait, distance: number, durationMs: number, bodyScale = 1, rig = CLASSIC_MERYLIN): number {
+  return distance / Math.max(.001, durationMs / 1000) / (rig.stanceSpeed[gait] * rig.scale * bodyScale);
 }
 export interface MerylinMovement {
   fastRun?: boolean;
@@ -56,12 +55,12 @@ export class MerylinAnimation {
   private swingImpactReached = false;
   attackWeapon: MerylinWeapon='frostmourne';
 
-  constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], private readonly random = Math.random) {
+  constructor(model: THREE.Object3D, clips: THREE.AnimationClip[], private readonly random = Math.random, readonly rig: MerylinRig = CLASSIC_MERYLIN) {
     this.mixer = new THREE.AnimationMixer(model);
     const source = new Map(clips.map(clip => [clip.name, clip]));
-    for (const name of MERYLIN_CLIPS) if (!source.has(name)) throw new Error(`Merylin GLB missing ${name}`);
+    for (const name of rig.clips) if (!source.has(name)) throw new Error(`Merylin GLB missing ${name}`);
     const idleHips = source.get('Idle')!.tracks.find(t => t.name.endsWith('Hips.position'));
-    this.actions = Object.fromEntries(MERYLIN_CLIPS.map(name => {
+    this.actions = Object.fromEntries(rig.clips.map(name => {
       let clip = source.get(name)!.clone();
       if(name==='Attack_DoubleSwing') {
         // Sample endpoints exactly, including frame 20; retain source unmodified.
@@ -78,14 +77,14 @@ export class MerylinAnimation {
       }
       // Board movement owns translation. Keep breathing/bobbing, pin horizontal root motion.
       const hips = clip.tracks.find(t => t.name.endsWith('Hips.position'));
-      if (hips && idleHips && name !== 'Dead') {
+      if (rig.pinRoot && hips && idleHips && name !== 'Dead') {
         for (let i = 0; i < hips.values.length; i += 3) {
           hips.values[i] = idleHips.values[0];
           hips.values[i + 2] = idleHips.values[2];
         }
       }
       const action = this.mixer.clipAction(clip);
-      const once = ['Dead', 'Alert', 'Alert_Wielding', 'Boom_Dance', 'You_Groove', 'Attack_Swing', 'Attack_DoubleSwing', 'Attack'].includes(name);
+      const once = !rig.loops.includes(name);
       action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
       action.clampWhenFinished = once;
       return [name, action];
@@ -94,9 +93,15 @@ export class MerylinAnimation {
     this.mixer.update(0);
   }
 
-  private play(name: MerylinClip) {
-    this.mixer.stopAllAction();
-    this.actions[name].reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
+  private play(name: MerylinClip, fade = this.rig.fade) {
+    const next = this.actions[name];
+    if (fade > 0 && name !== this.current) {
+      for (const action of Object.values(this.actions)) if (action !== next && action.getEffectiveWeight() > 0) action.fadeOut(fade);
+      next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).fadeIn(fade).play();
+    } else {
+      this.mixer.stopAllAction();
+      next.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
+    }
     this.current = name;
   }
 
@@ -105,7 +110,7 @@ export class MerylinAnimation {
     this.idleTime = 0; this.nextAlert = 10; this.nextDance = 60; this.wasBusy = false;
     this.summoned = false;
     this.swingImpactReached = false;
-    this.play('Idle');
+    this.play('Idle', 0);
   }
 
   die(now: number) {
@@ -118,13 +123,13 @@ export class MerylinAnimation {
     if (this.deathEndsAt !== undefined) return;
     this.swingImpactReached = false;
     this.attackWeapon=weapon;
-    this.play(weapon==='sting'?'Attack_DoubleSwing':weapon==='excalibur'||weapon==='lightbringer'?'Attack':'Attack_Swing');
+    this.play(this.rig.attackClip[weapon], Math.min(this.rig.fade, .1));
     this.wasBusy = true;
   }
 
-  get isAttacking() { return (this.current === 'Attack_Swing' || this.current === 'Attack_DoubleSwing' || this.current === 'Attack') && canAdvanceClip(this.actions[this.current]); }
+  get isAttacking() { return this.current.startsWith('Attack') && canAdvanceClip(this.actions[this.current]); }
   get hasSwingImpact() { return this.swingImpactReached; }
-  get hasMoonlightRelease() { return this.actions.Attack_Swing.time >= MERYLIN_MOONLIGHT_RELEASE_SECONDS; }
+  get hasMoonlightRelease() { return this.actions[this.rig.attackClip.moonlight].time >= MERYLIN_MOONLIGHT_RELEASE_SECONDS; }
 
   update(delta: number, movement?: MerylinMovement, busy = false, summoned = false) {
     if (this.deathEndsAt !== undefined) { this.mixer.update(delta); return; }
@@ -135,16 +140,21 @@ export class MerylinAnimation {
     }
     if (movement) {
       const gait = merylinGait(movement.squares, movement.fastRun);
-      if (this.current !== gait) this.play(gait);
-      const action = this.actions[gait];
-      const rate = merylinPlaybackRate(gait, movement.distance, movement.durationMs, movement.bodyScale);
+      const stride = summoned ? this.rig.armedGait?.[gait] ?? gait : gait;
+      if (this.current !== stride) this.play(stride);
+      const action = this.actions[stride];
+      const rate = merylinPlaybackRate(gait, movement.distance, movement.durationMs, movement.bodyScale, this.rig);
       action.setEffectiveTimeScale(rate);
       // Same travel clock as the board: works for path turns, slow movement, and late loading.
       const phase = movement.travelledDistance === undefined
         ? movement.elapsedMs / 1000 * rate
-        : movement.travelledDistance / (stanceSpeed[gait] * MERYLIN_SCALE * movement.bodyScale);
+        : movement.travelledDistance / (this.rig.stanceSpeed[gait] * this.rig.scale * movement.bodyScale);
       action.time = Math.max(0, phase) % action.getClip().duration;
-      this.mixer.update(0);
+      if (this.rig.fade > 0) {
+        // Travel sets the stride; the clock only finishes blending out of the previous clip.
+        action.setEffectiveTimeScale(0);
+        this.mixer.update(delta);
+      } else this.mixer.update(0);
       this.wasBusy = true;
       return;
     }
@@ -162,7 +172,7 @@ export class MerylinAnimation {
       this.wasBusy = busy;
     }
     if (!busy) this.idleTime += delta;
-    const performing = ['Alert', 'Alert_Wielding', 'Boom_Dance', 'You_Groove'].includes(this.current);
+    const performing = ['Alert', 'Alert_Wielding', ...this.rig.performances].includes(this.current);
     if (performing && !this.actions[this.current].isRunning()) this.play(idle);
     if (!busy && this.current === idle) {
       if (summoned) {
@@ -173,7 +183,7 @@ export class MerylinAnimation {
       } else {
         // Dance wins simultaneous deadlines. Missed Alerts are skipped, never stacked.
         if (this.idleTime >= this.nextDance) {
-          this.play(this.random() < .5 ? 'Boom_Dance' : 'You_Groove');
+          this.play(this.rig.performances[this.random() < .5 ? 0 : 1]);
           this.nextDance = this.idleTime + 60;
           this.nextAlert = this.idleTime + 10;
         } else if (this.idleTime >= this.nextAlert) {

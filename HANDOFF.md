@@ -1,6 +1,36 @@
 # Gridfall Development Handoff
 
-Updated 2026-12-12. Read `AGENTS.md` and this document completely. Use the December 12 snapshot for current rules and local work. Earlier snapshots, prompts, server addresses and Git references are historical. Keep the November 21 notes for the original Fyrebanks and Da Orkk decisions where later changes have not superseded them.
+Updated 2026-12-29. Read `AGENTS.md` and this document completely. Use the December 29 snapshot for current work, rules and runtime. The older snapshots preserve design history.
+
+## Resume snapshot - 2026-12-29
+
+### Workspace
+
+- Work in `C:/Users/evans/BoardGame/BoardGame2`. The shell may start in `C:/Users/evans/signal-cli`. `main` and `origin/main` were verified at `12c9fe0c82de860234e5d1da8a36abb66a98b624` after the December 29 push. Run `git status -sb` before editing.
+- Preserve the uncommitted loading fix in `server/index.ts`, `server/match-loading.ts`, `src/bootstrap.ts`, `src/main.ts`, `src/online-session.ts`, `scripts/check-debug-server.ts`, `scripts/check-game-assets.ts` and `scripts/check-loading-policy.ts`, plus this handoff. Keep the untracked `docs/handbook/`, `scripts/handbook/` and `output/wreckna-model-preview.png` and leave historical recovery stashes intact.
+
+### Published gameplay
+
+- `12c9fe0` makes ordinary Low Ground to High Ground steps orthogonal. Direct Trench climbs are blocked in either direction of approach to High Ground, including from a Trench Slide. Ordinary Slide ascent and descent use their existing rules. Walks, eligible Card movement, pushes and pulls use the shared terrain checks in `shared/game.ts`.
+- Level 3 Windwalker is the terrain exception. Merylin spends 1 MOV per adjacent step across terrain, including direct orthogonal or diagonal climbs out of the Trench. She may cross an enemy in one route or step onto an enemy between commands if she has enough MOV to reach a free Square. She must clear the occupied Square before another action or End Turn. Movement undo works in transit. Existing Wall/Object restrictions apply. Bot pathfinding can plan complete routes through enemies to empty endpoints.
+- Legal movement highlights preserve owner and Kamelot colors, gold draw Squares, blue floodwater and the other painted accents. Ordinary reachable terrain uses teal. Tile, Slide ramp and Lordaeron overlays share the highlight logic.
+- Current Fyrebanks Lens FP rules come from `5a12f4a`. Direct FP is effective Attack Range minus attack distance plus 1, capped at 3 for valid attacks. Through Lenses, calculate incoming FP to the first Lens. A target adjacent to the last Lens adds 1 up to the cap, and a target two Squares away keeps the incoming value. This supersedes the older two-Square rule printed in `docs/lens.md` and earlier snapshots.
+- Bot Challenge and Mortal Kombat are under Hotseat. Fyrebanks has a bot and is available for these modes. For bot reviews, use the recent game history workflow in `AGENTS.md`. The user excludes Kazka from matchup and balance analytics until she is complete and released in multiplayer.
+
+### Multiplayer loading fix
+
+- The observed Best-of-Three advanced from The Pipe to Nagrand and reached the second match's opening Focus. The server was waiting for P2's asset-ready acknowledgement for token 2 even though both players were connected. A fresh authoritative snapshot to P2 released the gate without restarting or recreating the room. P2 disconnected later. A separate private Cloudflare test room cleared loading for both clients.
+- The client now waits up to 12 seconds for scoped resources before continuing with normal rendering fallbacks. Optional models and textures can finish in the background. Online readiness no longer waits for shader warmup. A client that already prepared the current token resends its acknowledgement when a reconnect snapshot still lists its seat as pending.
+- The authoritative room now resends the snapshot to connected pending seats after 8 seconds and releases the loading gate after 20 seconds. Both timers are tied to the current match token. Early readiness still opens the gate immediately, and a timer from an earlier round cannot open a later one.
+- Verification passed for `npm run typecheck`, the production build, `git diff --check`, `check:debug-server`, `check:loading-policy`, `check:assets`, `check:reconnection` and `check:perk-mode-server`. The isolated WebSocket test verified the resend and deadline with a missing acknowledgement. The existing Vite chunk-size warning remains.
+
+### Live runtime and next step
+
+- At the December 29 handoff, Gridfall was listening on `http://127.0.0.1:2567/` with Node PID 2888. The Cloudflare connector PID 36832 served `https://operates-duplicate-index-halo.trycloudflare.com/` over HTTP/2. Public HTTP 200 and connector readiness were verified. Both are transient observations. Check before reuse. Logs are `gridfall-multiplayer-20261229-192118-000-server*.log` and `gridfall-multiplayer-20261229-194647-285-tunnel-error.log`.
+- Cloudflare served the updated client bundle. The client build used `npm run build -- --emptyOutDir false` to keep content-addressed bundles available to the current match. The live Node process still uses the earlier server code. Restart it when authorized and safe for any connected players to activate the automatic resend and deadline. Reuse the healthy Cloudflare connector, then verify the local and public client and a private two-client WebSocket room.
+- Cloudflare Quick Tunnel hostnames repeatedly returned authoritative NXDOMAIN after successful registration. The working hostname resolved after several minutes. Keep a registered connector alive while checking DNS instead of restarting it every few seconds. An earlier Pinggy fallback passed a full match and synced action check, then expired. Follow `AGENTS.md` for runtime work and use the checks that avoid a browser.
+- No commit, push or runtime restart was performed for this handoff. Continue with the next development request. Preserve the live room if it is still in use.
+
 
 ## Resume snapshot - 2026-12-12
 
@@ -808,10 +838,10 @@ Public multiplayer must follow the workflow in `AGENTS.md`: build, run the produ
 
 Large rules and UI files contain layered historical logic. Search related selectors, state, command handlers, and existing tests before editing. Keep Hotseat and multiplayer behavior aligned unless explicitly directed otherwise.
 
-See the December 12 snapshot above for the latest full rules run and focused checks. The earlier Windwalker failure is historical.
+See the December 29 snapshot for the current loading and multiplayer checks. Older verification results are historical.
 
 There are historical safety stashes from earlier pulls. Do not apply or drop any stash without inspecting it and confirming it is needed.
 
 ## Prompt for the new conversation
 
-Resume Gridfall development in `C:\Users\evans\BoardGame\BoardGame2`. Read `AGENTS.md` and `HANDOFF.md` completely, prioritizing the December 12, 2026 snapshot. Preserve all uncommitted and untracked work, including both new Box files and the handbook assets. Leave recovery stashes intact. Use non-browser checks. Do not commit or push unless requested. Wait for my next development request.
+Resume Gridfall development in `C:\Users\evans\BoardGame\BoardGame2`. Read `AGENTS.md` and `HANDOFF.md` completely and prioritize the December 29, 2026 snapshot. Preserve all uncommitted changes and recovery stashes. Verify current multiplayer activity before restarting the server. Use non-browser checks. Wait for my next development request.

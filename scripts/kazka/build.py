@@ -202,7 +202,7 @@ if __name__ == "__main__":
     for bone in figure.pose.bones:
         bone.rotation_quaternion.identity()
         bone.location = (0, 0, 0)
-    scene.frame_set(1)
+    scene.frame_set(0)
     bpy.ops.wm.save_as_mainfile(filepath=str(destination.with_suffix(".blend")))
     bpy.ops.export_scene.gltf(filepath=str(destination), export_format="GLB", export_animation_mode="NLA_TRACKS",
                               export_force_sampling=False, export_frame_range=False, export_yup=True, export_image_format="AUTO",

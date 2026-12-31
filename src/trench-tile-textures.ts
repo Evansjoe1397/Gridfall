@@ -27,14 +27,30 @@ export function textureTrenchTile(
     samples.set(sampleName, sample);
   }
 
-  // Show the complete sample on top. Thin edge strips wrap the vertical faces
-  // without squeezing an entire square texture into the tile's 0.16 thickness.
-  const uv = mesh.geometry.attributes.uv;
-  const normal = mesh.geometry.attributes.normal;
-  for (let i = 0; i < uv.count; i++) {
-    if (mesh.geometry instanceof THREE.BoxGeometry && Math.abs(normal.getY(i)) < 0.5) uv.setY(i, 0.04 + uv.getY(i) * 0.08);
+  const { geometry } = mesh;
+  const { normal } = geometry.attributes;
+  if (geometry instanceof THREE.BoxGeometry) {
+    const uv = geometry.attributes.uv;
+    // Sample the vertical faces at world scale, including the taller High Ground slabs.
+    for (let i = 0; i < uv.count; i++) {
+      if (Math.abs(normal.getY(i)) < 0.5) uv.setY(i, 0.04 + uv.getY(i) * geometry.parameters.height / 2);
+    }
+    uv.needsUpdate = true;
+  } else {
+    const position = geometry.attributes.position;
+    const uv = new THREE.Float32BufferAttribute(new Float32Array(position.count * 2), 2);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      const z = position.getZ(i);
+      if (Math.abs(normal.getY(i)) < 0.5) {
+        const along = Math.abs(normal.getX(i)) > 0.5 ? -z : x;
+        uv.setXY(i, (along + 0.86) / 1.72, 0.04 + (position.getY(i) + 0.08) / 2);
+      } else {
+        uv.setXY(i, (x + 0.86) / 1.72, (0.86 - z) / 1.72);
+      }
+    }
+    geometry.setAttribute('uv', uv);
   }
-  uv.needsUpdate = true;
   const material = mesh.material;
   let disposed = false;
   material.addEventListener('dispose', () => { disposed = true; });
