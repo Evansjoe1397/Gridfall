@@ -6,8 +6,8 @@ const AFTERMATH_MS: Record<KazkaCast, number> = { Qombucha: 1150, Escalation: 85
 const CAST_TIMEOUT_MS = 8000;
 
 /** A falling edge; GLSL leaves smoothstep undefined when its bounds descend. */
-const fall = 'float fall(float a, float b, float x) { return 1.0 - smoothstep(a, b, x); }';
-const noise = `${fall}
+export const fall = 'float fall(float a, float b, float x) { return 1.0 - smoothstep(a, b, x); }';
+export const noise = `${fall}
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`;
@@ -15,7 +15,7 @@ const noise = `${fall}
 type Mote = { velocity: THREE.Vector3; origin: THREE.Vector3; born: number; life: number; size: number; spin: number; gravity: number };
 
 /** A fixed pool of flying drops, stitches or feathers with ballistic motion. */
-class Motes {
+export class Motes {
   readonly mesh: THREE.InstancedMesh;
   private readonly motes: (Mote | undefined)[];
   private next = 0;
@@ -63,9 +63,9 @@ class Motes {
 }
 
 /** A lit, translucent bead: hot where it faces the viewer and deep at the rim. */
-function glowMaterial(tint: number, alpha = 1) {
+export function glowMaterial(tint: number, alpha = 1, core = new THREE.Color(1, .72, .42)) {
   return new THREE.ShaderMaterial({
-    uniforms: { tint: { value: new THREE.Color(tint) }, alpha: { value: alpha } },
+    uniforms: { tint: { value: new THREE.Color(tint) }, alpha: { value: alpha }, heart: { value: core } },
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: `varying vec3 vN, vV;
       void main() { vec4 p = vec4(position, 1.0); vec3 n = normal;
@@ -73,15 +73,15 @@ function glowMaterial(tint: number, alpha = 1) {
           p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
         #endif
         vec4 v = modelViewMatrix * p; vN = normalMatrix * n; vV = -v.xyz; gl_Position = projectionMatrix * v; }`,
-    fragmentShader: `uniform vec3 tint; uniform float alpha; varying vec3 vN, vV;
+    fragmentShader: `uniform vec3 tint, heart; uniform float alpha; varying vec3 vN, vV;
       void main() { float facing = abs(dot(normalize(vN), normalize(vV)));
         float core = pow(facing, 5.0);
-        gl_FragColor = vec4(tint * (0.55 + 0.75 * facing) + vec3(1.0, 0.72, 0.42) * core * 0.65, (0.25 + 0.75 * facing) * alpha); }`,
+        gl_FragColor = vec4(tint * (0.55 + 0.75 * facing) + heart * core * 0.65, (0.25 + 0.75 * facing) * alpha); }`,
   });
 }
 
 /** A ground wave with a bright leading edge and a soft wake. */
-function shockMaterial(tint: number) {
+export function shockMaterial(tint: number) {
   return new THREE.ShaderMaterial({
     uniforms: { tint: { value: new THREE.Color(tint) }, alpha: { value: 0 } },
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,

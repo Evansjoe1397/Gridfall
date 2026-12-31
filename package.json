@@ -191,6 +191,8 @@
     "check:exhaust": "tsx scripts/check-exhaust.ts",
     "check:shadow-barter": "tsx scripts/check-shadow-barter.ts",
     "check:kazka-spells": "tsx scripts/check-kazka-spells.ts",
+    "check:wreckna-spells": "tsx scripts/check-wreckna-spells.ts",
+    "check:tomb-passages": "tsx scripts/check-tomb-passages.ts",
     "check:wreckna-tomb-model": "tsx scripts/check-wreckna-tomb-model.ts",
     "check:wreckna-tomb-icon": "tsx scripts/check-wreckna-tomb-icon.ts",
     "build": "vite build",

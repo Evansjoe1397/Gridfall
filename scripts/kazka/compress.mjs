@@ -28,9 +28,10 @@ for (const texture of document.getRoot().listTextures()) {
   console.log(texture.getName(), texture.getSize().join('x'), bytes.length);
   texture.setImage(bytes).setMimeType('image/webp');
 }
-await document.transform(dedup(), weld(), resample({ tolerance: 1e-4 }), prune({ keepAttributes: true, keepLeaves: true }),
+// Materials stay separate even when they look alike: the game finds and drives them by name.
+await document.transform(dedup({ propertyTypes: ['Accessor', 'Mesh', 'Texture', 'Skin'] }), weld(), resample({ tolerance: 1e-4 }), prune({ keepAttributes: true, keepLeaves: true }),
   meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
 await io.write(output, document);
 const root = document.getRoot();
 console.log(output, fs.statSync(output).size, 'bytes;', root.listAnimations().map(a => a.getName()).join(', '),
-  '; joints', root.listSkins()[0].listJoints().length);
+  '; joints', root.listSkins()[0]?.listJoints().length ?? 0);

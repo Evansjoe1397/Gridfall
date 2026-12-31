@@ -508,18 +508,18 @@ test('Wreckna holds, interrupted casts, death and disposal across matches', asyn
     await Promise.all(loading);
     const actor = wrecknaFigure(root)!;
     let now = 0;
-    actor.combat('Cast');
+    actor.perform('Hex');
     actor.activeAction!.stop();
     actor.update(.05, 0);
     assert.equal(actor.inCombat, false);
-    for (const name of ['Ward', 'Cast', 'Cast'] as const) {
-      actor.combat(name);
+    for (const name of ['Ward', 'Hex', 'Hex', 'Necronomicon'] as const) {
+      actor.perform(name);
       assert.ok(actor.inCombat);
       advance(schedule, delta => { actor.update(delta, now += delta * 1000, false, true); return !actor.inCombat; });
     }
-    actor.combat('Cast');
+    actor.perform('Hex');
     actor.die(now);
-    actor.combat('Ward');
+    actor.perform('Ward');
     actor.update(2, now + 2000, false, false, true);
     assert.equal(actor.inCombat, false);
     disposeWrecknaFigure(root);

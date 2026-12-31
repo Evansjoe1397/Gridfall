@@ -527,7 +527,7 @@ export type ForcePowerActionEvent =
   | { playerId: PlayerId; action: 'power-resolved'; perk: 'force-throw' }
   | { playerId: PlayerId; action: 'targeting-cancelled'; perk: 'force-throw' | 'force-pull' };
 export type SpectreActionEvent = { playerId: PlayerId; action: 'consume-replica' };
-export type PerkUseEvent = { playerId: PlayerId; cardId: CardTypeId; name: string; level?: 1 | 2 | 3 };
+export type PerkUseEvent = { playerId: PlayerId; cardId: CardTypeId; name: string; level?: 1 | 2 | 3; targetId?: PlayerId };
 
 export function perkUseEventForCommand(state: GameState, command: GameCommand): PerkUseEvent | null {
   const player = state.players[command.playerId];
@@ -4530,6 +4530,11 @@ export function perkUseEventForTransition(before: GameState, command: GameComman
     return null;
   }
   after.pendingPerkUseEvent = null;
+  // Sap and Curse point at their victim, so the caster can turn and aim.
+  const chosen = command.type === 'sap-target' || command.type === 'decay-target'
+    ? command.targetKind === 'replica' ? undefined : command.targetId
+    : (before as WrecknaChoiceState).sap?.targetId ?? (before as WrecknaChoiceState).decay?.targetId;
+  if (chosen && after.players[chosen as PlayerId]) return { ...pending, targetId: chosen as PlayerId };
   return pending;
 }
 

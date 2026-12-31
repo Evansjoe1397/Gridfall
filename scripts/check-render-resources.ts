@@ -16,7 +16,7 @@ import { addSpiritGuardianVisuals, disposeSpiritGuardianVisuals, updateSpiritGua
 import { createSpiritGuardian } from '../src/spiritGuardianModel.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
 import { disposeKazkaFigure, kazkaFigure } from '../src/kazkaModel.ts';
-import { addTombCoffin } from '../src/wreckna-tomb.ts';
+import { addTombCoffin, primeTombModel } from '../src/wreckna-tomb.ts';
 import { disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
 import { disposePyrodashVisuals } from '../src/pyrodash-visuals.ts';
 import { disposeFlameWardVisuals } from '../src/flame-ward-visuals.ts';
@@ -132,11 +132,16 @@ for (const damaged of [false, true]) {
   console.log({ damaged, nodeFractureMs: { first, p50: times[49], p95: times[94], p99: times[98], max: times[99] } });
 }
 
+const tombAsset = load('wreckna-tomb');
+registerModelTemplate((await tombAsset).scene);
+await primeTombModel(tombAsset);
+code.loadTombModel = () => tombAsset;
+code.trackGameAssetPreparation = (pending: Promise<void>) => pending;
 const tombTexture = track(wrecknaLichTexture);
 for (let i = 0; i < 10; i++) {
   const tomb = code.createWrecknaTomb();
   const icon = track(tomb.getObjectByName('WrecknaTombLichIcon').material);
-  const coffin = tomb.getObjectByName('TombCoffin').children[0];
+  const coffin = tomb.getObjectByName('TombBody').getObjectByProperty('isMesh', true);
   const wood = track(coffin.material);
   const boards = track(coffin.geometry); // Shared by every Tomb.
   const guardian = new THREE.Group();
