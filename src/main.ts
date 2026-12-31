@@ -80,7 +80,8 @@ import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMO
 import { FyrebanksFireBeam } from './fyrebanksFireBeam.ts';
 import { createPhylacteryVisual, phylacteryWarmupRoots, updatePhylacteryVisual } from './phylacteryVisuals.ts';
 import { TombPassages, tombPassageWarmupRoots } from './tombPassages.ts';
-import { addTombCoffin, finishTombEmergence, primeTombModel, startTombEmergence, tombFacing, updateTombCoffin } from './wreckna-tomb.ts';
+import { addTombCoffin, finishTombEmergence, loadedTombModel, primeTombModel, setTombDamage, startTombEmergence, tombFacing, tombPose, tombRising, updateTombCoffin } from './wreckna-tomb.ts';
+import { TombGraveyards, graveyardWarmupRoots, type TombPlace } from './tomb-graveyard.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
 import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
@@ -215,6 +216,8 @@ import {
   cardDefinition,
   canAttackTargetSquare,
   canDefendInsideTomb,
+  wrecknaTombEntryCost,
+  wrecknaTombMoveCost,
   cellLabel,
   BOARD_SIZE,
   magicHandDestinationValid,
@@ -1275,7 +1278,7 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   magician: { name: 'Long Hat Logan', hp: 17, movement: 3, attackRange: 2, trait: 'Classic Wizardry', traitIcon: 'magic', traitDescription: 'Generate 1 Mana after resolving an Attack or Perk spell, up to 3. At 3 Mana, Logan may Consume it at the start of his turn to gain +1 Attack Range and enable advanced spell effects until turn end.' },
   'john-christ': { name: 'John Christ', hp: 14, movement: 3, attackRange: 3, trait: 'Possessed', traitIcon: 'spirit', traitDescription: 'After receiving Damage, enter Spirit Form: +2 ATT, movement Range 1, melee Attack Range 1, and movement through enemies and Objects. Each entry adds the unique, Hand-only Judgement Attack Card if it is not already held; unused Judgement is Removed at turn end. An Attack started in Spirit Form ends the Form only after all combat effects and choices resolve; otherwise, leave at turn end. Leaving restores Attack Range 3. Blessing Cards create Stoic Shell. ' + BLESSING_HAND_LIMIT_DESCRIPTION },
   spectre: { name: 'Spectre', hp: 16, movement: 3, attackRange: 1, trait: 'Replica', traitIcon: 'replica', traitDescription: 'Create immobile replicas. Spectre and her replicas share Hand, Actions, HP, modifiers, and combat; any body may originate melee Attacks, while positional effects use the body involved.' },
-  wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Spend 2 MOV to enter a Tomb; restore 1 HP when beginning a turn inside it.' },
+  wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Entering a Tomb costs 2 MOV, 1 MOV with one active Phylactery, and nothing with two. Infusing a damaged Tomb restores it. Restore 1 HP when beginning a turn inside it.' },
   merylin: { name: 'Merylin Pendragon', hp: 20, movement: 2, attackRange: 1, trait: 'Swordcraft', traitIcon: 'attack', traitDescription: 'Summon swords from other realms through Card and Perk effects. Summon enables one Attack Card and is consumed when that Attack is used.' },
   kazka: { name: 'Kazka', title: 'The Narrator', hp: 18, movement: 2, attackRange: 3, trait: 'Weaver of Stories', traitIcon: 'weaver', traitDescription: KAZKA_TRAIT_DESCRIPTION },
   fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Fire Points · Pyro Charges · Fire Soul', traitIcon: 'fire-points', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION} ${FIRE_SOUL_DESCRIPTION}` },
@@ -2758,8 +2761,7 @@ function renderUI(combatAlreadyRendered = false) {
   }
   actionPromptMarkup = ownsDecision ? prompt.innerHTML : '';
   renderTurnHints();
-  const currentTomb = actor.wrecknaInsideTombId ? gameState.objects.find((object) => object.id === actor.wrecknaInsideTombId && object.kind === 'tomb') : null;
-  const hasFreeAdjacentTombMove = Boolean(currentTomb && gameState.objects.some((object) => object.kind === 'tomb' && object.id !== currentTomb.id && distance(object.position, currentTomb.position) === 1));
+  const hasFreeAdjacentTombMove = gameState.objects.some((object) => object.kind === 'tomb' && wrecknaTombMoveCost(gameState, actor, object.position) === 0);
   if (((gameState.phase === 'active' && (actor.movementRemaining > 0 || hasFreeAdjacentTombMove || hasFreeShadowExit)) || gameState.phase === 'dashing' || gameState.phase === 'dance-through' || gameState.phase === 'double-jump' || gameState.phase === 'shizzle-move') && select.kind === 'none') selection.send({ type: 'SELECT_MOVE' });
   highlightCells();
   applyInterfaceLanguage();
@@ -3008,8 +3010,8 @@ function characterTraitHtml(ru: boolean) {
     wreckna: {
       trait: 'Phylactery · Entombed',
       description: ru ? 'Наполняйте Объекты бессмертной душой Врекны и усиливайте карты в зависимости от типа Филактерии. Пока существует хотя бы одна Филактерия, урон не может снизить HP Врекны ниже 1, но атакующий получает полную статистику урона.' : 'Infuse Objects with Wreckna’s undead Soul and increase Card power depending on the Phylactery type. While at least one Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker receives full post-match Damage credit.',
-      detail: ru ? 'Entombed: потратьте 2 MOV, чтобы войти в Гробницу. Восстановите 1 HP, если начинаете ход внутри Гробницы.' : 'Entombed: Spend 2 MOV to enter a Tomb. Restore 1 Hit Point when beginning a turn inside a Tomb.',
-      status: player.wrecknaInsideTombId ? (ru ? 'Текущий статус: внутри Гробницы.' : 'Current state: inside a Tomb.') : (ru ? 'Текущий статус: левитирует на поле.' : 'Current state: levitating on the Board.'),
+      detail: ru ? 'Entombed: вход в Гробницу стоит 2 MOV, 1 MOV с одной активной Филактерией и бесплатен с двумя. Наполнение повреждённой Гробницы восстанавливает её. Восстановите 1 HP, если начинаете ход внутри Гробницы.' : 'Entombed: Entering a Tomb costs 2 MOV, 1 MOV with one active Phylactery, and nothing with two. Infusing a damaged Tomb restores it. Restore 1 Hit Point when beginning a turn inside a Tomb.',
+      status: player.wrecknaInsideTombId ? (ru ? 'Текущий статус: внутри Гробницы.' : 'Current state: inside a Tomb.') : (ru ? `Текущий статус: левитирует на поле. Вход в Гробницу: ${wrecknaTombEntryCost(gameState, player.id)} MOV.` : `Current state: levitating on the Board. Entering a Tomb costs ${wrecknaTombEntryCost(gameState, player.id)} MOV.`),
     },
     'john-christ': {
       trait: 'Possessed',
@@ -5846,6 +5848,28 @@ const tombPassages = new TombPassages(scene, playerId => {
   if (group && tomb) group.visible = false;
   if (tomb) syncWrecknaTombLichIcon(tomb, tombId!);
 });
+const tombGraveyards = new TombGraveyards({
+  model: () => loadedTombModel(loadTombModel()),
+  position: worldPosition,
+  open: (x, y) => x >= 1 && y >= 0 && x <= visualBoardWidth() && y < visualBoardHeight(),
+  pose: (id, out) => { const tomb = objectGroups.get(id); if (tomb) tombPose(tomb, out); return Boolean(tomb); },
+});
+scene.add(tombGraveyards.root);
+let graveyardsInstant = true;
+/** The fence follows what is on screen: a Tomb belongs to it from its landing until it moves away or breaks. */
+function updateTombGraveyards(time: number) {
+  const standing: TombPlace[] = [];
+  objectGroups.forEach((group, id) => {
+    if (group.userData.objectKind !== 'tomb') return;
+    const motion = objectMovementAnimations.get(id);
+    if (motion && time >= motion.startedAt + (motion.delay ?? 0) && (motion.destroy || motion.from.distanceToSquared(motion.to) > .01)) return;
+    if (tombRising(group, time)) return;
+    const cell = lastObjectVisualCells.get(id);
+    if (cell) standing.push({ id, x: cell.charCodeAt(0) - 64, y: Number(cell.slice(1)) - 1 });
+  });
+  tombGraveyards.update(standing, time, graveyardsInstant);
+  graveyardsInstant = false;
+}
 const appleObjects = new AppleObjects();
 const swampPickups = new SwampPickups();
 const spectreShadowTrailGroup = new THREE.Group();
@@ -6696,6 +6720,7 @@ renderer.setAnimationLoop((time) => {
       }
     }
   });
+  updateTombGraveyards(time);
   updateShadowTrail(spectreShadowTrailGroup, time / 1000);
   updateMerylinSwingImpacts(time);
   if (oracleBlockVisual && !oracleBlockVisual.update(time)) oracleBlockVisual = null;
@@ -10122,6 +10147,8 @@ function resetSeriesMatchVisuals() {
   processedObjectPushAnimations.clear();
   completedObjectMovementAnimationIds.clear();
   tombPassages.clear();
+  tombGraveyards.clear();
+  graveyardsInstant = true;
   shownTombs.clear();
   dummyGroups.forEach(removeCharacterVisual);
   dummyGroups.clear();
@@ -11495,7 +11522,9 @@ function syncTombPassage(id: PlayerId, group: THREE.Group, target: THREE.Vector3
 function createWrecknaWarmup(): THREE.Object3D[] {
   const tomb = createWrecknaTomb();
   startTombEmergence(tomb, 0);
-  return [...wrecknaSpellWarmupRoots(), ...phylacteryWarmupRoots(), ...tombPassageWarmupRoots(new THREE.Group(), new THREE.Group()), tomb];
+  const model = loadedTombModel(loadTombModel());
+  if (model) setTombDamage(tomb, true, 'warmup-1', 0);
+  return [...(model ? graveyardWarmupRoots(model) : []), ...wrecknaSpellWarmupRoots(), ...phylacteryWarmupRoots(), ...tombPassageWarmupRoots(new THREE.Group(), new THREE.Group()), tomb];
 }
 
 const phylacteryBounds = new THREE.Box3();
@@ -13824,7 +13853,10 @@ function syncBoard() {
       // A fresh impact can be waiting for its throw or the combat reveal to finish.
       if (!lastObjectVisualCells.has(object.id) || !pendingBoxHits.has(object.id)) syncCrateDamage(group, object.hp < object.maxHp);
     }
-    if (object.kind === 'tomb') syncWrecknaTombLichIcon(group, object.id);
+    if (object.kind === 'tomb') {
+      syncWrecknaTombLichIcon(group, object.id);
+      if (!lastObjectVisualCells.has(object.id) || !pendingBoxHits.has(object.id)) setTombDamage(group, object.hp < object.maxHp, object.id);
+    }
     if (object.kind === 'orkk-shield') group.userData.ownerId = object.ownerId;
     if (object.kind === 'spectre-replica') {
       ensureCharacterHitArea(group);
@@ -13958,8 +13990,13 @@ function syncBoard() {
       (destructionRouteProgress.get(event.triggerAnimationId) ?? 0) < (event.triggerRouteProgress ?? 1)) return;
     if (event.boxDamaged) {
       processedObjectPushAnimations.add(event.id);
-      const box = objectGroups.get(event.objectId);
-      if (box) syncCrateDamage(box, true);
+      const struck = objectGroups.get(event.objectId);
+      // A Phylactery may have restored the Tomb while its impact was still waiting to be shown.
+      if (gameState.objects.some((object) => object.id === event.objectId && object.kind === 'tomb' && object.hp >= object.maxHp)) return;
+      if (struck?.userData.objectKind === 'tomb') {
+        spawnObjectCalloutBubble(event.objectId, 'Damaged (1 collision left)');
+        setTombDamage(struck, true, event.objectId, performance.now());
+      } else if (struck) syncCrateDamage(struck, true);
       return;
     }
     if (event.instantSwap) {
@@ -14765,8 +14802,9 @@ function highlightCells() {
     const shadowTransitDestination = actor.character === 'spectre' && isSpectreShadowTrailCell(gameState, actor, cell) && (occupiedByPlayer || Boolean(objectOnCell && objectOnCell.kind !== 'wooden-box'));
     const currentWrecknaTomb = actor.wrecknaInsideTombId ? gameState.objects.find((object) => object.id === actor.wrecknaInsideTombId && object.kind === 'tomb') : null;
     const freeTombTransfer = actor.character === 'wreckna' && Boolean(currentWrecknaTomb) && objectOnCell?.kind === 'tomb' && objectOnCell.id !== currentWrecknaTomb!.id && distance(currentWrecknaTomb!.position, cell) === 1 && !isForbiddenHighGroundStep(gameState, currentWrecknaTomb!.position, cell);
-    const wrecknaTombEntry = actor.character === 'wreckna' && objectOnCell?.kind === 'tomb' && distance(actor.position, cell) === 1 && (actor.movementRemaining >= 2 || freeTombTransfer);
-    const regularValid = (objectOnCell?.kind !== 'pipe-button' || (actor.spiritForm && !actor.traitBlocked)) && gameState.phase !== 'dance-through' && gameState.phase !== 'double-jump' && gameState.phase !== 'shizzle-move' && (!occupiedByObject || spiritPassSquare || wrecknaTombEntry || shadowBoxDestination || shadowTransitDestination) && (!occupiedByPlayer || swiftformPassSquare || spiritPassSquare || shadowTransitDestination || windwalkerTransitSquare) && (freeTombTransfer || (regularPath.length >= 1 && (wrecknaTombEntry ? actor.movementRemaining >= 2 : regularDistance <= actor.movementRemaining)));
+    const wrecknaTombCost = objectOnCell?.kind === 'tomb' ? wrecknaTombMoveCost(gameState, actor, cell) : null;
+    const wrecknaTombEntry = actor.character === 'wreckna' && objectOnCell?.kind === 'tomb' && wrecknaTombCost !== null && actor.movementRemaining >= wrecknaTombCost;
+    const regularValid = (objectOnCell?.kind !== 'pipe-button' || (actor.spiritForm && !actor.traitBlocked)) && gameState.phase !== 'dance-through' && gameState.phase !== 'double-jump' && gameState.phase !== 'shizzle-move' && (!occupiedByObject || spiritPassSquare || wrecknaTombEntry || shadowBoxDestination || shadowTransitDestination) && (!occupiedByPlayer || swiftformPassSquare || spiritPassSquare || shadowTransitDestination || windwalkerTransitSquare) && (freeTombTransfer || (regularPath.length >= 1 && (wrecknaTombEntry || regularDistance <= actor.movementRemaining)));
     const force = gameState.forceThrow;
     const forceTarget = force?.targetKind === 'player' ? gameState.players[force.targetId as PlayerId] : gameState.objects.find((object) => object.id === force?.targetId);
     const forceDx = forceTarget ? cell.x - forceTarget.position.x : 0; const forceDy = forceTarget ? cell.y - forceTarget.position.y : 0;
@@ -14906,7 +14944,7 @@ function highlightCells() {
         : stepMovementValid || freeTombTransfer ? [cell] : regularPath;
       movementPreviewRoutes.set(mesh, {
         points: [actor.position, ...route].map((position) => worldPosition(position).add(new THREE.Vector3(0, 0.16, 0))),
-        cost: regularMovementPhase ? freeTombTransfer ? 0 : wrecknaTombEntry ? 2 : regularDistance : 0,
+        cost: regularMovementPhase ? wrecknaTombEntry ? wrecknaTombCost! : regularDistance : 0,
         command: { type: yamatoMoveValid ? 'yamato-move' : shizzleDestinationValid ? 'shizzle-destination' : 'move', playerId: actor.id, to: cell },
       });
     }

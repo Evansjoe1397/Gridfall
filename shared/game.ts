@@ -1317,6 +1317,7 @@ export function activeWrecknaPhylactery(state: GameState, playerId: PlayerId, ty
   return state.objects.find((object) => object.phylacteryOwnerId === playerId && object.phylacteryType === type);
 }
 const MAX_ACTIVE_PHYLACTERIES = 2;
+const TOMB_ENTRY_COST = 2;
 export type NecronomiconPlacementState = { necronomiconExtraTomb?: { casterId: PlayerId; origin: Cell } | null };
 export function availableNecronomiconTombSquares(state: GameState): Cell[] {
   const choice = (state as GameState & NecronomiconPlacementState).necronomiconExtraTomb;
@@ -1333,6 +1334,21 @@ export function availableNecronomiconTombSquares(state: GameState): Cell[] {
 }
 function activeWrecknaPhylacteryCount(state: GameState, playerId: PlayerId): number {
   return state.objects.filter((object) => object.phylacteryOwnerId === playerId && Boolean(object.phylacteryType)).length;
+}
+/** Each active Phylactery makes entering a Tomb 1 MOV cheaper: 2, then 1, then free. */
+export function wrecknaTombEntryCost(state: GameState, playerId: PlayerId): number {
+  return Math.max(0, TOMB_ENTRY_COST - activeWrecknaPhylacteryCount(state, playerId));
+}
+/** MOV to enter the Tomb on an adjacent Square, or null when Wreckna cannot step in. Moving between adjacent Tombs is always free. */
+export function wrecknaTombMoveCost(state: GameState, player: PlayerState, to: Cell): number | null {
+  if (player.character !== 'wreckna' || player.traitBlocked || distance(player.position, to) !== 1) return null;
+  const tomb = state.objects.find((object) => object.kind === 'tomb' && distance(object.position, to) === 0);
+  if (!tomb || tomb.id === player.wrecknaInsideTombId) return null;
+  const inside = state.objects.some((object) => object.id === player.wrecknaInsideTombId && object.kind === 'tomb');
+  if (inside && !isForbiddenHighGroundStep(state, player.position, to)) return 0;
+  const path = movementPath(state, player, to);
+  // A Tomb that needs a detour, such as one up a Trench wall, keeps the full price: Phylacteries never pay for walking.
+  return path.length === 0 ? null : path.length === 1 ? wrecknaTombEntryCost(state, player.id) : TOMB_ENTRY_COST;
 }
 export function createWrecknaTomb(state: GameState, ownerId: PlayerId, position: Cell): BoardObject | null {
   if (state.objects.some((object) => object.position.x === position.x && object.position.y === position.y)) return null;
@@ -1404,9 +1420,11 @@ function finishWrecknaPhylacteryChoice(state: GameState, playerId: PlayerId, typ
   const object = state.objects.find((entry) => entry.id === choice.objectId);
   if (!object || object.phylacteryType || isFixedWallObject(object) || object.kind === 'spirit-guardian' || object.kind === 'orkk-shield') return fail(state, 'The Object selected for infusion is unavailable.');
   object.phylacteryType = type; object.phylacteryOwnerId = playerId;
+  const restored = object.kind === 'tomb' && object.hp < object.maxHp;
+  if (restored) object.hp = object.maxHp = 3;
   const resumePhase = choice.resumePhase ?? 'active';
   extended.wrecknaPhylacteryChoice = null; state.phase = resumePhase;
-  state.log.unshift(`${state.players[playerId].name} infused ${object.name} as a Phylactery of ${type[0].toUpperCase()}${type.slice(1)}.`);
+  state.log.unshift(`${state.players[playerId].name} infused ${object.name} as a Phylactery of ${type[0].toUpperCase()}${type.slice(1)}${restored ? ' and restored the damaged Tomb' : ''}.`);
   if (extended.lichdom?.casterId === playerId && extended.lichdom.stage === 'phylactery') completeLichdomAfterPhylactery(state, playerId);
   if (extended.dakkoth?.casterId === playerId && extended.dakkoth.stage === 'phylactery') completeDakkoth(state, playerId);
   if (extended.necronomicon?.casterId === playerId && extended.necronomicon.stage === 'phylactery') completeNecronomiconAfterPhylactery(state, playerId);
@@ -1647,7 +1665,7 @@ function destroyObject(state: GameState, objectId: string, playerId: PlayerId, r
 }
 
 function hasCollisionDurability(object: BoardObject): boolean {
-  return object.kind === 'wooden-box' || object.kind === 'spirit-guardian';
+  return object.kind === 'wooden-box' || object.kind === 'spirit-guardian' || object.kind === 'tomb';
 }
 
 // Every physical impact costs one stage, including impacts without character Damage.
@@ -1661,13 +1679,15 @@ function collideWithBreakableObject(state: GameState, object: BoardObject, playe
   // Older snapshots can have a different full HP value.
   object.maxHp = 2;
   object.hp = 1;
-  const isBox = object.kind === 'wooden-box';
+  // Boxes and Tombs change their model at the impact. A Guardian only has the callout.
+  const showsDamage = object.kind !== 'spirit-guardian';
+  const label = object.kind === 'wooden-box' ? 'box' : object.kind === 'tomb' ? 'tomb' : 'guardian';
   state.objectPushAnimations.push({
-    id: `${state.turn}-${isBox ? 'box' : 'guardian'}-damaged-${++instanceSequence}`, objectId: object.id,
-    boxDamaged: isBox, objectCallout: isBox ? undefined : { text: 'Damaged (1 collision left)' },
+    id: `${state.turn}-${label}-damaged-${++instanceSequence}`, objectId: object.id,
+    boxDamaged: showsDamage, objectCallout: showsDamage ? undefined : { text: 'Damaged (1 collision left)' },
     from: { ...object.position }, to: { ...object.position }, dx: 0, dy: 0, collided: true, waitForAnimationId,
   });
-  state.log.unshift(`The ${object.name} at ${cellLabel(object.position)} was damaged. Another collision will destroy it.`);
+  state.log.unshift(`${object.kind === 'tomb' ? '' : 'The '}${object.name} at ${cellLabel(object.position)} was damaged. Another collision will destroy it.`);
   return false;
 }
 
@@ -4843,7 +4863,6 @@ function applySlideSquare(state: GameState, player: PlayerState, enteredFrom: Ce
       const objectBroke = collideWithBreakableObject(state, blockingObject, force?.sourceId ?? player.id,
         lastPush?.objectId === blockingObject.id ? lastPush.id : undefined);
       if (isWallObject(blockingObject) || blockingObject.kind === 'pipe-button') {
-        if (blockingObject.kind === 'tomb') destroyObject(state, blockingObject.id, player.id, 'a Slide collision');
         state.log.unshift(`${player.name}'s Slide stopped at ${blockingObject.name}.`);
         break;
       }
@@ -5448,7 +5467,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
       && !isForbiddenHighGroundStep(state, currentTomb!.position, destinationTomb!.position);
     const path = freeTombTransfer ? [{ ...command.to }] : movementPath(state, player, command.to, { allowWindwalkerTransit: true });
     const enteringTomb = player.character === 'wreckna' && !player.traitBlocked && Boolean(destinationTomb) && player.wrecknaInsideTombId !== destinationTomb!.id;
-    const cost = freeTombTransfer ? 0 : enteringTomb ? 2 : movementCost(state, player, path);
+    const cost = freeTombTransfer ? 0 : enteringTomb ? wrecknaTombMoveCost(state, player, command.to) ?? TOMB_ENTRY_COST : movementCost(state, player, path);
     if (player.movementRemaining <= 0 && cost > 0) return fail(source, 'No movement remains. Use Free Move + Draw Card first.');
     const spiritTraversalActive = player.spiritForm && !player.traitBlocked;
     const spiritEnemySquares = spiritTraversalActive
@@ -5463,7 +5482,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     if ((!freeTombTransfer && path.length < 1) || cost > player.movementRemaining) return fail(source, 'That square costs more movement than remains.');
     const targetEnemy = Object.values(state.players).find((candidate) => candidate.hp > 0 && candidate.id !== player.id && candidate.position.x === command.to.x && candidate.position.y === command.to.y);
     const targetObject = state.objects.find((object) => object.position.x === command.to.x && object.position.y === command.to.y);
-    if (enteringTomb && distance(player.position, command.to) !== 1) return fail(source, 'Wreckna must be adjacent to spend 2 MOV and enter a Tomb.');
+    if (enteringTomb && distance(player.position, command.to) !== 1) return fail(source, 'Wreckna must be adjacent to enter a Tomb.');
     const shadowBoxDestination = player.character === 'spectre' && targetObject?.kind === 'wooden-box' && isSpectreShadowTrailCell(state, player, command.to);
     const shadowTransitDestination = player.character === 'spectre' && isSpectreShadowTrailCell(state, player, command.to) && (Boolean(targetEnemy) || Boolean(targetObject && targetObject.kind !== 'wooden-box'));
     if (targetEnemy && isHighGroundSlideEntry(state, player.position, command.to) && !ignoresSlideEffects(state, player, command.to)) return fail(source, 'An occupied Slide Square cannot be entered from adjacent High Ground.');
@@ -5545,7 +5564,7 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     }
     state.log.unshift(freeTombTransfer
       ? `${player.name} moved freely between adjacent Tombs to ${cellLabel(player.position)}.`
-      : enteringTomb ? `${player.name} spent 2 MOV to enter ${destinationTomb!.name} at ${cellLabel(player.position)}.` : `${player.name} moved ${cost} to ${cellLabel(player.position)} (${player.movementRemaining} movement left).`);
+      : enteringTomb ? `${player.name} ${cost > 0 ? `spent ${cost} MOV to enter` : 'freely entered'} ${destinationTomb!.name} at ${cellLabel(player.position)}.` : `${player.name} moved ${cost} to ${cellLabel(player.position)} (${player.movementRemaining} movement left).`);
     if (player.movementRemaining === 0) {
       if (isFyrebanksPiloting(state, player.id)) return ok(beginFyrebanksLanding(state, player, player.visualMovement.path.length));
       if (state.phase === 'dashing') return ok(endTurn(state));
@@ -10066,10 +10085,22 @@ function selectForcePullTarget(state: GameState, playerId: PlayerId, targetKind:
       markCharacterMoved(moved, 'enemy-ability');
     }
   } else {
+    const obstacle = pulledObject?.kind === 'tomb' ? pulledTombObstacle(state, target, caster.position) : undefined;
+    if (obstacle) {
+      steps = 0;
+      const dx = obstacle.position.x - target.position.x, dy = obstacle.position.y - target.position.y;
+      const impact = { id: `${state.turn}-force-pull-${target.id}-${++instanceSequence}`, objectId: target.id,
+        from: { ...target.position }, to: { ...target.position }, dx, dy, collided: true, path: [] };
+      state.log.unshift(`Force Pull dragged ${pulledObject!.name} into ${obstacle.name}.`);
+      state.objectPushAnimations.push(impact);
+      collideWithBreakableObject(state, obstacle, playerId, impact.id);
+      collideWithBreakableObject(state, pulledObject!, playerId, impact.id);
+    }
     const traversed = path.slice(0, steps);
     let previous = target.position;
     for (const next of traversed) { applyElevationDropDamage(state, target, previous, next, playerId, 'perk'); previous = next; }
-    moveBoardObject(state, state.objects.find((object) => object.id === target.id)!, previous, traversed);
+    const moved = state.objects.find((object) => object.id === target.id);
+    if (moved) moveBoardObject(state, moved, previous, traversed);
     recordObjectEffect(state, target.id, playerId, 'Force Pull');
   }
   const pulledReplica = target.kind === 'object' ? state.objects.find((object) => object.id === target.id && object.kind === 'spectre-replica' && object.ownerId !== playerId) : null;
@@ -10081,6 +10112,12 @@ function selectForcePullTarget(state: GameState, playerId: PlayerId, targetKind:
   state.forcePull = null;
   if ((state.phase as GamePhase) !== 'finished') state.phase = 'active';
   return ok(state);
+}
+/** A Tomb is dragged straight at the caster instead of being steered around Objects in its way. */
+function pulledTombObstacle(state: GameState, target: PushEntity, casterCell: Cell): BoardObject | undefined {
+  if (distance(target.position, casterCell) <= 1) return undefined;
+  const next = shortestPullPath({ ...state, objects: state.objects.filter((object) => object.id === target.id) }, target, casterCell)[0];
+  return next && state.objects.find((object) => object.id !== target.id && object.position.x === next.x && object.position.y === next.y);
 }
 function shortestPullPath(state: GameState, target: PushEntity, casterCell: Cell): Cell[] {
   const key = (cell: Cell) => `${cell.x},${cell.y}`;
@@ -10504,12 +10541,8 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
       shieldLanding = approaches[0];
     }
   }
-  const tomb = obstacle?.kind === 'tomb' ? obstacle : undefined;
-  if (tomb) {
-    destroyObject(state, tomb.id, playerId, 'ARKANE AROW');
-    Object.assign(state.objectPushAnimations.at(-1)!, { triggerAnimationId: shieldAnimationId, triggerRouteProgress: 1 });
-  }
-  const enemy = tomb ? undefined : targetEnemy;
+  // A Tomb takes the impact for Wreckna inside it.
+  const enemy = obstacle?.kind === 'tomb' ? undefined : targetEnemy;
   let pushed = false;
   if (enemy) {
     const baseCollisionDamage = throwState.level >= 2 ? 2 : 1;
@@ -10532,7 +10565,7 @@ function resolveArkaneArowTarget(state: GameState, playerId: PlayerId, target: C
         state.log.unshift(`${enemy.name} could not be pushed and received 1 additional damage.`);
       }
     }
-  } else if (obstacle && !tomb) {
+  } else if (obstacle) {
     state.log.unshift(`ARKANE AROW collided with ${obstacle.name}.`);
     if (hasCollisionDurability(obstacle)) {
       collideWithBreakableObject(state, obstacle, playerId);
@@ -10631,10 +10664,6 @@ function resolveKykDirection(state: GameState, playerId: PlayerId, to: Cell): Co
     const damage = baseDamage + meleeHighGroundDamageBonus(state, orkk, hitEnemy.position);
     damageCharacterBody(state, hitEnemy, damage, true, playerId, 'perk');
     state.log.unshift(`Kyk's Object collided with ${hitEnemy.name} and dealt ${damage} damage.`);
-  }
-  if (hitObject?.kind === 'tomb') {
-    destroyObject(state, hitObject.id, playerId, 'a Kyk Object collision');
-    state.log.unshift(`Kyk's Object collided with and destroyed ${hitObject.name}.`);
   }
   const flight = { id: `${state.turn}-kyk-${++instanceSequence}`, objectId: object.id, from: start, to: { ...current }, dx, dy, collided, path: traveled };
   state.objectPushAnimations.push(flight);
@@ -10864,7 +10893,7 @@ function pushEntity(state: GameState, entity: PushEntity, dx: number, dy: number
       state.log.unshift(`${entityName(state, current)} collided with ${entityName(state, occupant)}.`);
       const struck = occupant.kind === 'object' && state.objects.find(object => object.id === occupant.id);
       // Wait for the incoming Object unless a follow-up impact can start before it finishes.
-      const waitForThrow = struck && (pushedObject?.kind === 'wooden-box' || struck.kind === 'spirit-guardian') &&
+      const waitForThrow = struck && (pushedObject?.kind === 'wooden-box' || pushedObject?.kind === 'tomb' || struck.kind === 'tomb' || struck.kind === 'spirit-guardian') &&
         (struck.hp < struck.maxHp || isImmovableObject(struck) || !transferRemainingMovement || remaining === 1);
       const objectBroke = struck && collideWithBreakableObject(state, struck, casterId, waitForThrow ? animationId : undefined);
       if (lensDisplacesOnCollision && pushedObject?.kind === 'lens') {
@@ -10936,8 +10965,8 @@ function resolveSmartPush(state: GameState, body: CharacterBody, casterId: Playe
   if (choice.object && hasCollisionDurability(choice.object)) {
     if (!collideWithBreakableObject(state, choice.object, casterId)) {
       damageCharacterBody(state, body, 1, true, casterId, 'perk');
-      const name = choice.object.kind === 'wooden-box' ? 'Box' : choice.object.name;
-      state.log.unshift(`The ${name} stopped Smart Push. ${body.name} stayed in place.`);
+      const name = choice.object.kind === 'wooden-box' ? 'The Box' : choice.object.kind === 'tomb' ? choice.object.name : `The ${choice.object.name}`;
+      state.log.unshift(`${name} stopped Smart Push. ${body.name} stayed in place.`);
       return;
     }
   } else if (choice.object && !destroyObject(state, choice.object.id, casterId, 'Smart Push')) return;
@@ -10966,8 +10995,6 @@ function damageCollisionEntity(state: GameState, entity: PushEntity, level: numb
     dealDamage(state, target, 1 + (isLowGroundOrProtected(state, target.position) ? bonus : 0), true, casterId, sourceKind);
   }
   if (entity.kind === 'object') {
-    const tomb = state.objects.find((object) => object.id === entity.id && object.kind === 'tomb');
-    if (tomb) { destroyObject(state, tomb.id, casterId, 'an Object collision'); return; }
     const replica = state.objects.find((object) => object.id === entity.id && object.kind === 'spectre-replica');
     if (replica?.ownerId && replica.ownerId !== casterId) dealDamage(state, state.players[replica.ownerId], 1 + (isLowGroundOrProtected(state, replica.position) ? bonus : 0), true, casterId, sourceKind);
   }

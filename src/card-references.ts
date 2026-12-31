@@ -15,7 +15,7 @@ export const CARD_REFERENCES: readonly CardReference[] = [
   { id: 'phylactery-might', name: 'Phylactery of Might', description: 'During Combat Stack selection, spend 1 MOV for +1 Attack Value instead of using a Combat Card.' },
   { id: 'phylactery-wisdom', name: 'Phylactery of Wisdom', description: 'Before choosing a Defend Card, draw 1 Card, then discard 1 Card.' },
   { id: 'phylactery-ritual', name: 'Phylactery of Ritual', description: 'Creating a Phylactery ignores its HP or Tomb sacrifice. Replacing one still requires destroying an active Phylactery.' },
-  { id: 'phylactery', name: 'Phylactery', description: 'Wreckna infuses an Object with Phylactery of Might, Phylactery of Wisdom or Phylactery of Ritual. Up to 2 may be active, with no duplicate types. Creating a third requires sacrificing an existing Phylactery.' },
+  { id: 'phylactery', name: 'Phylactery', description: 'Wreckna infuses an Object with Phylactery of Might, Phylactery of Wisdom or Phylactery of Ritual. Up to 2 may be active, with no duplicate types. Creating a third requires sacrificing an existing Phylactery. Entering a Tomb costs 2 MOV, 1 MOV with one active Phylactery, and nothing with two. Infusing a damaged Tomb restores it.' },
   { id: 'blessing', name: 'Blessing', description: 'John Christ’s positive Status Cards grant their individual effects and create Stoic Shell. The Blessings are Blessing: Light, Blessing: Prayer, Blessing: Might, Blessing: Shield, Blessing: Swiftness and Blessing: Faith. Cards containing “Bless” in their name cannot be used in Spirit Form.' },
   { id: 'stoic-shell', name: 'Stoic Shell', description: 'Restore 1 HP at the start of John Christ’s turn. Does not stack. HP Damage removes Stoic Shell.' },
 ];

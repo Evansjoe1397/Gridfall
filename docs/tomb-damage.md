@@ -12,4 +12,6 @@ Combat summary, Damage events, Attack Damage credit and blocked-Damage statistic
 
 Repent!'s adjacent area Damage bypasses the Tomb and deals its full 2 Damage to Wreckna without destroying the Tomb. A winning Wreckna remains inside it. Normal cancellation and Damage prevention still apply; an earlier ordinary combat hit can still break the Tomb.
 
+Collisions follow a separate rule: the first one damages a Tomb and the second one destroys it. See [Tomb graveyards and collisions](tomb-graveyards.md).
+
 `check:tomb-damage` covers both combat modes, character/Object targeting, multiple Attack values against Tomb Block/Graveyard/no defense, ties/wins/losses, actual HP/summary/stats/visuals, repeated effect Damage, prevention, stale Tomb IDs, unavailable Oracle, lethal rollover and Phylactery Tombs. Related Tomb/Necronomicon and general combat checks provide integration coverage.
