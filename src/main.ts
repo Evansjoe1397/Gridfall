@@ -70,7 +70,8 @@ import { mainMenuMarkup } from './main-menu.ts';
 import { characterStatusCards } from './character-status-cards.ts';
 import { combatPortrait } from './combat-portraits.ts';
 import { characterProfile } from './character-profiles.ts';
-import { createKazka, updateKazkaAnimation } from './kazkaModel.ts';
+import { createKazkaFigure, disposeKazkaFigure, kazkaCast, kazkaFigure, kazkaMovementDuration, type KazkaCast } from './kazkaModel.ts';
+import { KazkaSpellVisual, kazkaSpellWarmupRoots } from './kazkaSpells.ts';
 import { createFyrebanks, updateFyrebanksAnimation } from './fyrebanksModel.ts';
 import { DragonClawsFire } from './dragonClawsFire.ts';
 import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, POCKET_LENS_HAND_YAW, POCKET_LENS_SLIDE_MS, pocketLensSlideStartSeconds, fyrebanksMovementDuration, type FyrebanksCast } from './fyrebanksAnimation.ts';
@@ -1073,10 +1074,13 @@ let johnCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: Ca
 let johnCombatImpactPending = false;
 let fyrebanksCombatAttacker: { targetObjectId?: string; clip: FyrebanksCast; attackerId: PlayerId; defenderId: PlayerId; defenderPosition?: Cell; lenses: Cell[] } | null = null;
 let fyrebanksCombatImpactPending = false;
+let kazkaCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cast: KazkaCast; target: THREE.Vector3 } | null = null;
+let kazkaCombatImpactPending = false;
+let kazkaWard: { playerId: PlayerId; target: Cell } | null = null;
 let wrecknaCombatCues: { playerId: PlayerId; target: Cell; clip: WrecknaCombatClip }[] = [];
 let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; bonusHit: boolean; target: THREE.Vector3 } | null = null;
 let loganCombatImpactPending = false;
-const loganAttackVisuals: (LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
+const loganAttackVisuals: (KazkaSpellVisual | LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
 // Cosmetic only: fading cracks must not hold up the next action.
 const leapImpacts: LeapImpactVisual[] = [];
 const loganPowerWaits = new Map<PlayerId, { launch: () => void; fallbackAt: number; deadline: number; cardId: LoganSpell }>();
@@ -1088,7 +1092,7 @@ type BlinkCombatPresentation = { defenderId: PlayerId; from: Cell; to: Cell; mis
 let blinkCombatPresentation: BlinkCombatPresentation | null = null;
 let missedCombatCallout: { defenderId: PlayerId; from: Cell } | null = null;
 function combatAnimationImpactPending() {
-  return Boolean(pendingFlurryAttack) || merylinCombatImpactPending || obiWanCombatImpactPending || orkkCombatImpactPending || johnCombatImpactPending || fyrebanksCombatImpactPending || loganCombatImpactPending || performance.now() < genericCombatImpactAt;
+  return Boolean(pendingFlurryAttack) || merylinCombatImpactPending || obiWanCombatImpactPending || orkkCombatImpactPending || johnCombatImpactPending || fyrebanksCombatImpactPending || kazkaCombatImpactPending || loganCombatImpactPending || performance.now() < genericCombatImpactAt;
 }
 function combatImpactUiDeferred() {
   return Boolean(gameState.combatReveal) || combatAnimationImpactPending();
@@ -1104,6 +1108,9 @@ function resetCombatSummary() {
   wrecknaCombatCues = [];
   fyrebanksCombatAttacker = null;
   fyrebanksCombatImpactPending = false;
+  kazkaCombatAttacker = null;
+  kazkaCombatImpactPending = false;
+  kazkaWard = null;
   for (const playerId of loganCastingPlayers.keys()) applyWizardPowerVisualIntent({ kind: 'cancel', playerId });
   loganCastingPlayers.clear();
   loganPowerWaits.clear();
@@ -1111,7 +1118,7 @@ function resetCombatSummary() {
   loganCombatImpactPending = false;
   for (const impact of leapImpacts.splice(0)) impact.dispose();
   for (const visual of loganAttackVisuals.splice(0)) {
-    if (visual instanceof PreparationVisual) visual.dispose();
+    if (visual instanceof PreparationVisual || visual instanceof KazkaSpellVisual) visual.dispose();
     else visual.stop();
   }
   pendingCounterspell = null;
@@ -3188,7 +3195,7 @@ function renderFighter(id: PlayerId, slot: number) {
   const updateHealth = element.dataset.fighterIdentity !== identity || !combatImpactUiDeferred();
   renderHudPortrait(byId(`hudPortrait${slot}`), player, {
     active: gameState.phase !== 'finished' && gameState.activePlayerId === id,
-    imageUrl: characterProfile(player.character), identity, side, color, updateHealth,
+    imageUrl: characterProfile(player.character, 'hud'), identity, side, color, updateHealth,
   });
   if (!updateHealth) return;
   element.dataset.fighterIdentity = identity;
@@ -4180,7 +4187,7 @@ function renderCombatReveal() {
       const obiWanAttack = obiWanCombatAttacker;
       const orkkAttack = orkkCombatAttacker;
       const johnAttack = johnCombatAttacker;
-      if (swing || obiWanAttack || orkkAttack || johnAttack || fyrebanksCombatAttacker || loganCombatAttacker) {
+      if (swing || obiWanAttack || orkkAttack || johnAttack || fyrebanksCombatAttacker || kazkaCombatAttacker || loganCombatAttacker) {
         // Character attack animations begin after the reveal closes. Keep
         // damage/destruction presentation queued until the authored hit frame.
         if (swing) merylinCombatImpactPending = true;
@@ -4188,6 +4195,7 @@ function renderCombatReveal() {
         if (orkkAttack) orkkCombatImpactPending = true;
         if (johnAttack) johnCombatImpactPending = true;
         if (fyrebanksCombatAttacker) fyrebanksCombatImpactPending = true;
+        if (kazkaCombatAttacker) kazkaCombatImpactPending = true;
         if (loganCombatAttacker) loganCombatImpactPending = true;
         postCombatVisualNotBefore = Number.POSITIVE_INFINITY;
       }
@@ -4221,6 +4229,29 @@ function renderCombatReveal() {
       const target = worldPosition(cue.target);
       group.rotation.y = characterFacingRotation(group, target.x - group.position.x, target.z - group.position.z);
       wrecknaFigure(group)?.combat(cue.clip);
+    }
+    if (kazkaWard) {
+      const { playerId, target } = kazkaWard;
+      kazkaWard = null;
+      const group = dummyGroups.get(playerId);
+      if (group) {
+        const from = worldPosition(target);
+        group.rotation.y = characterFacingRotation(group, from.x - group.position.x, from.z - group.position.z);
+        kazkaFigure(group)?.perform('Ward');
+      }
+    }
+    const kazkaAttack = kazkaCombatAttacker;
+    if (kazkaAttack) {
+      kazkaCombatAttacker = null;
+      playKazkaSpell(kazkaAttack.attackerId, kazkaAttack.cast, blink ? worldPosition(blink.from) : kazkaAttack.target, () => {
+        showMissedCombatCallout();
+        kazkaCombatImpactPending = false;
+        genericCombatImpactAt = 0;
+        postCombatVisualNotBefore = performance.now();
+        syncBoard();
+        releaseCombatDamageVisuals();
+        refreshCombatImpactUi();
+      });
     }
     const fyrebanksAttack = fyrebanksCombatAttacker;
     if (fyrebanksAttack) {
@@ -4442,6 +4473,11 @@ function renderCombatReveal() {
       attackerWasInSpiritForm: Boolean(pendingSwing.attackerWasInSpiritForm),
     }
     : null;
+  kazkaCombatAttacker = pendingSwing && portraitAttacker?.character === 'kazka'
+    ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, cast: kazkaCast(pendingSwing.cardId),
+      target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) } : null;
+  kazkaWard = pendingSwing && reveal.defendCardId && portraitDefender?.character === 'kazka'
+    ? { playerId: pendingSwing.defenderId, target: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
   const fyrebanksClip = pendingSwing && fyrebanksAttackClip(pendingSwing.cardId);
   fyrebanksCombatAttacker = pendingSwing && fyrebanksClip && gameState.players[pendingSwing.attackerId].character === 'fyrebanks'
     ? { targetObjectId: pendingSwing.defenderReplicaId ?? pendingSwing.defenderTombId, clip: fyrebanksClip, attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, defenderPosition: pendingSwing.defenderPosition,
@@ -6049,13 +6085,14 @@ function collectVisualTrace(trace: VisualTraceWriter, now: number) {
     }
     const fyre = data.fyrebanksAnimation as FyrebanksAnimation | undefined;
     const lich = wrecknaFigure(group);
-    const mixer = fyre?.mixer ?? lich?.animationMixer;
-    const action = fyre?.activeAction ?? lich?.activeAction;
+    const kazka = kazkaFigure(group);
+    const mixer = fyre?.mixer ?? lich?.animationMixer ?? kazka?.animationMixer;
+    const action = fyre?.activeAction ?? lich?.activeAction ?? kazka?.activeAction;
     if (mixer && action) {
       const cue = fyrebanksCastCues.get(id)?.[0];
-      const stage = cue ? cue.startedAt === undefined ? 'queued' : 'windup' : moving ? 'movement' : lich?.inCombat ? 'combat' : undefined;
+      const stage = cue ? cue.startedAt === undefined ? 'queued' : 'windup' : moving ? 'movement' : lich?.inCombat || kazka?.inCombat ? 'combat' : undefined;
       const name = action.getClip().name;
-      trace.clip(id, fyre ? 'fyrebanks' : 'wreckna', name, mixer, action, stage, !group.visible || action.paused && (moving || data.holdIdle
+      trace.clip(id, fyre ? 'fyrebanks' : kazka ? 'kazka' : 'wreckna', name, mixer, action, stage, !group.visible || action.paused && (moving || data.holdIdle
         || name === FYREBANKS_SHOVED_CLIP || name === FYREBANKS_PILOT_CLIP || name === 'Fyrebanks Idle Still'));
     }
     if (data.characterModelLoadSettled === false) trace.wait(id, 'model', undefined, data.character);
@@ -6193,7 +6230,7 @@ function collectDiagnosticSample() {
     movement,
     objectMovement: [...objectMovementAnimations].map(([id, movement]) => ({ id, animationId: movement.animationId, ageMs: Math.round(now - movement.startedAt), durationMs: movement.duration, delayMs: movement.delay, collided: movement.collided, released: movement.released })),
     effects: { projectiles: spellProjectileAnimations.length, firebolts: fireboltAnimations.length, moonwaves: moonwaveAnimations.length, repentFire: repentFireAnimations.length, logan: loganAttackVisuals.length, pendingDamage: [...pendingDamageVisuals].map(([id, damage]) => ({ id, count: damage.length })), queuedMovement: [...impactTriggeredCharacterMovements].map(([id, movements]) => ({ id, count: movements.length })), pendingDeaths: [...pendingDeathAnimationIds] },
-    combat: { visualAttackId: activeCombatVisualAttackId, completedAttackId: completedCombatVisualAttackId, merylinImpact: merylinCombatImpactPending, obiwanImpact: obiWanCombatImpactPending, orkkImpact: orkkCombatImpactPending, johnImpact: johnCombatImpactPending, loganImpact: loganCombatImpactPending, fyrebanksImpact: fyrebanksCombatImpactPending, deferredOrkk: deferredOrkkCombatAttack?.recallAnimationId, genericImpactRemainingMs: genericCombatImpactAt ? Math.round(genericCombatImpactAt - now) : undefined, postCombatRemainingMs: Math.max(0, Math.round(postCombatVisualNotBefore - now)) },
+    combat: { visualAttackId: activeCombatVisualAttackId, completedAttackId: completedCombatVisualAttackId, merylinImpact: merylinCombatImpactPending, obiwanImpact: obiWanCombatImpactPending, orkkImpact: orkkCombatImpactPending, johnImpact: johnCombatImpactPending, loganImpact: loganCombatImpactPending, fyrebanksImpact: fyrebanksCombatImpactPending, kazkaImpact: kazkaCombatImpactPending, deferredOrkk: deferredOrkkCombatAttack?.recallAnimationId, genericImpactRemainingMs: genericCombatImpactAt ? Math.round(genericCombatImpactAt - now) : undefined, postCombatRemainingMs: Math.max(0, Math.round(postCombatVisualNotBefore - now)) },
     pendingVisualIntents: { wizard: pendingOnlineWizardPowerVisualIntent?.kind, obiwan: pendingOnlineObiWanPowerVisualIntents.length, orkk: pendingOnlineOrkkVisualIntent?.animation, spectre: pendingOnlineSpectreVisualIntent?.animation },
   };
 }
@@ -6388,7 +6425,7 @@ renderer.setAnimationLoop((time) => {
   }
   if (genericCombatImpactAt && time >= genericCombatImpactAt) {
     genericCombatImpactAt = 0;
-    if (!merylinCombatImpactPending && !obiWanCombatImpactPending && !orkkCombatImpactPending && !johnCombatImpactPending && !fyrebanksCombatImpactPending && !loganCombatImpactPending) showMissedCombatCallout();
+    if (!merylinCombatImpactPending && !obiWanCombatImpactPending && !orkkCombatImpactPending && !johnCombatImpactPending && !fyrebanksCombatImpactPending && !kazkaCombatImpactPending && !loganCombatImpactPending) showMissedCombatCallout();
     syncBoard();
     if (!combatAnimationImpactPending()) {
       releaseCombatDamageVisuals();
@@ -6441,7 +6478,7 @@ renderer.setAnimationLoop((time) => {
       if (group.userData.character === 'john-christ') updateJohnAnimation(group, id, deltaSeconds);
       if (group.userData.character === 'merylin') updateMerylinAnimation(group, id, deltaSeconds, true);
       wrecknaFigure(group)?.update(deltaSeconds, time, false, true, true);
-      if (group.userData.character === 'kazka') updateKazkaAnimation(group, time, 'idle');
+      kazkaFigure(group)?.update(deltaSeconds, time, false, false, true, true);
       // A later state can report lethal damage while the landing is still
       // playing locally. Finish Shoved on its original clock before death.
       if (group.userData.character === 'fyrebanks' && !updateFyrebanksDash(id, group, time, deltaSeconds)) {
@@ -6497,14 +6534,20 @@ renderer.setAnimationLoop((time) => {
       syncMerylinSummonVisual(group, Boolean(gameState.players[id].merylinSummonActive), time);
     }
     if (holdIdle) syncCharacterIdleHold(group, true);
-    if (group.userData.character === 'kazka') {
-      const attack = gameState.pendingAttack;
-      updateKazkaAnimation(group, time, attack?.attackerId === id ? 'attack' : attack?.defenderId === id ? 'defend' : 'idle');
+    const kazka = kazkaFigure(group);
+    if (kazka) {
+      const narration = (gameState as GameStateWithNarrative).narrativeChoice;
+      if (narration?.kazkaId === id && group.userData.narrationId !== narration.id && !kazka.inCombat && !moving) {
+        group.userData.narrationId = narration.id;
+        kazka.perform('Narrate');
+      }
+      kazka.update(deltaSeconds, time, locomoting && !movement?.forced && !movement?.verticalOnly,
+        Boolean(movement?.fastRun) || (movement?.travelSquares ?? 0) > 2, holdIdle);
     }
     animateFearSigil(group, time);
     const lich = wrecknaFigure(group);
     lich?.update(deltaSeconds, time, locomoting && !forcedMovement && !movement?.verticalOnly, holdIdle);
-    const usesImportedAnimation = Boolean(lich) || group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
+    const usesImportedAnimation = Boolean(lich) || Boolean(kazka) || group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
     body.position.y = usesImportedAnimation || (holdIdle && !locomoting) ? 0 : locomoting ? Math.abs(Math.sin(time * 0.012)) * 0.08 : Math.sin(time * 0.002 + (id === 'P1' ? 0 : 2)) * 0.035;
     const shellAura = group.userData.character === 'john-christ' ? rootAttachment(group, 'StoicShellAura') : undefined;
     if (shellAura?.visible) {
@@ -7247,8 +7290,10 @@ function createJohnFireImpact(cleanseImmolate: boolean) {
   return { group, flames, ring };
 }
 
-/** Never disposed: its materials keep the flame programs alive between casts. */
+/** Never disposed: their materials keep the one-off effect programs alive between casts. */
 let johnFireWarmup: THREE.Group | undefined;
+let johnCastWarmup: THREE.Object3D[] | undefined;
+let kazkaSpellWarmup: THREE.Object3D[] | undefined;
 
 function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targetId?: string }) {
   const cleanseImmolate = event.style === 'cleanse-immolate';
@@ -8150,7 +8195,7 @@ function updateCharacterFacing(deltaSeconds: number) {
     if (!group.userData.facingSide) return;
     if (gameState.players[playerId]?.hp <= 0) return;
     if (movementAnimations.has(playerId)) return;
-    if (fyrebanksDashPoseActive(playerId) || wrecknaFigure(group)?.inCombat) return;
+    if (fyrebanksDashPoseActive(playerId) || wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat) return;
     if (fyrebanksCastCues.has(playerId) || (group.userData.fyrebanksAnimation as FyrebanksAnimation | undefined)?.casting) return;
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
     if (group.userData.character === 'magician' &&
@@ -9415,6 +9460,22 @@ function launchJohnCastProjectile(playerId: PlayerId, wait: JohnCastWait, time: 
     ?? wait.target.clone();
   const direction = wait.target.clone().sub(from).normalize();
   from.addScaledVector(direction, 0.13);
+  const group = createJohnCastProjectile(direction);
+  group.position.copy(from);
+  scene.add(group);
+  johnCastProjectiles.push({
+    playerId,
+    group,
+    from,
+    to: wait.target.clone(),
+    startedAt: time,
+    duration: johnCastProjectileDurationMs(from.distanceTo(wait.target)),
+    callbacks: wait.callbacks,
+  });
+  wait.released = true;
+}
+
+function createJohnCastProjectile(direction: THREE.Vector3) {
   const group = new THREE.Group();
   group.name = 'JohnCastOverheadProjectile';
   const core = new THREE.Mesh(
@@ -9430,18 +9491,7 @@ function launchJohnCastProjectile(playerId: PlayerId, wait: JohnCastWait, time: 
   );
   group.add(halo);
   group.add(new THREE.PointLight(0xffb62e, 4.8, 2.8, 2));
-  group.position.copy(from);
-  scene.add(group);
-  johnCastProjectiles.push({
-    playerId,
-    group,
-    from,
-    to: wait.target.clone(),
-    startedAt: time,
-    duration: johnCastProjectileDurationMs(from.distanceTo(wait.target)),
-    callbacks: wait.callbacks,
-  });
-  wait.released = true;
+  return group;
 }
 
 function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
@@ -9743,6 +9793,10 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
     return Number.POSITIVE_INFINITY;
   }
   const player = gameState.players[playerId];
+  if (player?.character === 'kazka' && target) {
+    playKazkaSpell(playerId, kazkaCast(cardId ?? ''), target.clone().add(new THREE.Vector3(0, -.45, 0)), impact);
+    return Number.POSITIVE_INFINITY;
+  }
   if (player?.character === 'fyrebanks') {
     const clip = fyrebanksAttackClip(cardId);
     if (clip) {
@@ -10044,6 +10098,8 @@ function playAvailableDeathAnimation(playerId: PlayerId, startedAt: number) {
   const lich = wrecknaFigure(group);
   const lichDeathEnd = lich?.die(startedAt);
   if (lichDeathEnd !== null && lichDeathEnd !== undefined) return lichDeathEnd;
+  const kazkaDeathEnd = kazkaFigure(group)?.die(startedAt);
+  if (kazkaDeathEnd !== null && kazkaDeathEnd !== undefined) return kazkaDeathEnd;
   const riggedEnd = group.userData.character === 'magician' ? playWizardDeathAnimation(playerId, startedAt)
     : group.userData.character === 'orkk' ? playOrkkDeathAnimation(playerId, startedAt)
     : group.userData.character === 'shinobi' ? playObiWanDeathAnimation(playerId, startedAt) : null;
@@ -10090,7 +10146,7 @@ function botActionPresentationActive(time: number) {
   for (const group of dummyGroups.values()) {
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
     if (orkk?.oneShotUntil !== undefined) return true;
-    if (wrecknaFigure(group)?.inCombat || (group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
+    if (wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat || (group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
     const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
     if (obiWan?.attack && !obiWan.attack.finished) return true;
     if (obiWan?.power && obiWan.power.phase !== 'holding') return true;
@@ -11246,6 +11302,30 @@ function syncMerylinSummonVisual(group: THREE.Group, active: boolean, time: numb
   if (sword) { sword.scale.setScalar(0.96 + Math.sin(time * 0.006) * 0.06); sword.rotation.y = Math.sin(time * 0.0025) * 0.14; }
   const windHair = summon.getObjectByName('MerylinWindHair');
   windHair?.children.forEach((strand) => { strand.rotation.y = Math.sin(time * 0.004 + strand.userData.windOffset) * 0.22; strand.rotation.z = -0.72 + Math.sin(time * 0.0032 + strand.userData.windOffset) * 0.16; });
+}
+
+function createKazka() {
+  return createKazkaFigure(loadGameModel(`${import.meta.env.BASE_URL}models/kazka.glb`),
+    pending => { void trackGameAssetPreparation(pending).catch(error => reportDiagnosticError('Could not prepare Kazka.', error)); });
+}
+
+function playKazkaSpell(playerId: PlayerId, cast: KazkaCast, target: THREE.Vector3, impact: () => void) {
+  const group = dummyGroups.get(playerId);
+  if (!group) { impact(); return; }
+  debugRecorder.event('animation.attack-requested', { playerId, character: 'kazka', clip: cast });
+  const dx = target.x - group.position.x, dz = target.z - group.position.z;
+  if (Math.hypot(dx, dz) > .001) group.rotation.y = characterFacingRotation(group, dx, dz);
+  const figure = kazkaFigure(group);
+  figure?.perform(cast);
+  const startedAt = performance.now();
+  loganAttackVisuals.push(new KazkaSpellVisual(scene, cast, group, target.clone().add(new THREE.Vector3(0, 1.25, 0)), startedAt, {
+    // While the model is still loading, the cast keeps its authored timing on the wall clock.
+    seconds: time => figure?.animationMixer ? figure.castTime(cast) : (time - startedAt) / 1000,
+    palm: (out, right) => figure ? figure.palm(out, right) : out.copy(group.position).setY(group.position.y + 1.6),
+  }, () => {
+    debugRecorder.event('animation.impact', { playerId, character: 'kazka' });
+    impact();
+  }));
 }
 
 function createWreckna(playerColor = 0x169bd3) {
@@ -13121,6 +13201,11 @@ function removeCharacterVisual(group: THREE.Group) {
     for (const child of group.children) {
       if (child.name !== 'WrecknaBody' && child.name !== 'WrecknaBase' && child.name !== 'TargetRing') disposeModelResources(child);
     }
+  } else if (kazkaFigure(group)) {
+    disposeKazkaFigure(group);
+    for (const child of group.children) {
+      if (child.name !== 'KazkaBody' && child.name !== 'TargetRing') disposeModelResources(child);
+    }
   } else disposeModelResources(group);
   group.removeFromParent();
   group.clear(); // Retire pending model attachments that check body.parent.
@@ -13297,7 +13382,7 @@ function syncBoard() {
     const cell = showPrecedingDash && waitingBarrier ? waitingBarrier.from : gameState.players[id].position;
     const target = worldPosition(cell);
     const defeated = gameState.players[id].hp <= 0;
-    const hasRiggedDeathPose = (character === 'wreckna' && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
+    const hasRiggedDeathPose = ((character === 'wreckna' || character === 'kazka') && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
       || (character === 'fyrebanks' && group.userData.characterModelLoadSettled !== true)
       || Boolean(group.userData.fyrebanksAnimation) || (character === 'john-christ' && Boolean(group.userData.johnSpiritAnimation)) || (character === 'merylin' && Boolean(group.userData.merylinAnimation));
     if (defeated && group.userData.defeated !== true) {
@@ -13394,6 +13479,8 @@ function syncBoard() {
             ? obiWanMovementDuration(travelSquares, fastRun)
           : !forced && character === 'merylin'
             ? merylinMovementDuration(travelSquares, fastRun)
+          : !forced && character === 'kazka'
+            ? kazkaMovementDuration(travelSquares, fastRun)
           : !forced && character === 'magician'
             ? archmageMovementDuration(travelSquares, fastRun)
           : !forced && character === 'fyrebanks'
@@ -14206,7 +14293,7 @@ function syncFearSigilVisual(group: THREE.Group, active: boolean) {
     group.add(sigil);
   }
   const character = group.userData.character as string | undefined;
-  sigil.position.y = character === 'orkk' ? 3.35 : character === 'magician' ? 3.15 : character === 'wreckna' ? 2.9 : 2.7;
+  sigil.position.y = character === 'orkk' ? 3.35 : character === 'magician' ? 3.15 : character === 'wreckna' || character === 'kazka' ? 2.9 : 2.7;
   sigil.visible = active;
 }
 
@@ -15753,8 +15840,7 @@ function setupCharacterPreview() {
       updateFyrebanksAnimation(characterPreviewModel, time, 'playing', delta);
     }
     if (characterPreviewModel?.userData.character === 'kazka') {
-      const phase = Math.floor(time / 3500) % 3;
-      updateKazkaAnimation(characterPreviewModel, time, phase === 1 ? 'attack' : phase === 2 ? 'defend' : 'idle');
+      updateKazkaPreview(characterPreviewModel, delta, time);
     }
     if (characterPreviewModel) wrecknaFigure(characterPreviewModel)?.update(delta, time);
     if (characterPreviewModel?.userData.spectreAnimation) updateSpectreAnimation(characterPreviewModel, undefined, delta);
@@ -15770,6 +15856,26 @@ function setupCharacterPreview() {
     }
     characterPreviewComposer?.render();
   });
+}
+
+const kazkaPreviewClips = ['Qombucha', 'Escalation', 'Mockingjay', 'Ward', 'Narrate'] as const;
+let kazkaPreviewStep = -1;
+let kazkaPreviewSpell: KazkaSpellVisual | undefined;
+/** The archive alternates her idle storytelling with every spell and its effects. */
+function updateKazkaPreview(model: THREE.Group, delta: number, time: number) {
+  const figure = kazkaFigure(model);
+  if (!figure) return;
+  const step = Math.floor(time / 4600);
+  if (step !== kazkaPreviewStep && figure.animationMixer) {
+    kazkaPreviewStep = step;
+    const clip = kazkaPreviewClips[step % kazkaPreviewClips.length];
+    figure.perform(clip);
+    kazkaPreviewSpell?.dispose();
+    kazkaPreviewSpell = clip === 'Ward' || clip === 'Narrate' ? undefined : new KazkaSpellVisual(characterPreviewScene!, clip, model,
+      model.localToWorld(new THREE.Vector3(0, 1.25, 2.6)), time, { seconds: () => figure.castTime(clip), palm: (out, right) => figure.palm(out, right) }, () => {});
+  }
+  figure.update(delta, time);
+  if (kazkaPreviewSpell && !kazkaPreviewSpell.update(time)) kazkaPreviewSpell = undefined;
 }
 
 function characterHologramMaterial(source: THREE.Material) {
@@ -15811,10 +15917,27 @@ function characterHologramMaterials(source: THREE.Material | THREE.Material[]) {
   return Array.isArray(source) ? source.map(characterHologramMaterial) : characterHologramMaterial(source);
 }
 
+/** Fills depth before the tint, so a hologram shows its outer surface and not the layers inside it. */
+const weaverHologramDepth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide });
+function addWeaverHologramDepth(clone: THREE.Object3D) {
+  const surfaces: THREE.Mesh[] = [];
+  clone.traverse(child => { if (child instanceof THREE.Mesh && child.visible) surfaces.push(child); });
+  for (const surface of surfaces) {
+    const depth = surface.clone(false) as THREE.Mesh;
+    depth.material = weaverHologramDepth;
+    depth.castShadow = false;
+    depth.raycast = () => {};
+    depth.renderOrder = 1;
+    surface.renderOrder = 2;
+    surface.parent!.add(depth);
+  }
+}
+
 function weaverHologramMaterials(source: THREE.Material | THREE.Material[]) {
   // Layered imported meshes can saturate additive blending into solid white planes.
   // A bounded cyan tint keeps the whole turn-start silhouette legible.
-  const make = (original: THREE.Material) => new THREE.MeshBasicMaterial({
+  const make = (original: THREE.Material) => {
+    const material = new THREE.MeshBasicMaterial({
     name: `${original.name || 'Character'}_PreviewHologram`,
     color: 0x70efff,
     transparent: true,
@@ -15824,7 +15947,18 @@ function weaverHologramMaterials(source: THREE.Material | THREE.Material[]) {
     blending: THREE.NormalBlending,
     map: 'map' in original && original.map instanceof THREE.Texture ? original.map : null,
     alphaMap: 'alphaMap' in original && original.alphaMap instanceof THREE.Texture ? original.alphaMap : null,
-  });
+    });
+    if (original.name.startsWith('Kazka ')) {
+      // Garnet cloth multiplied by cyan turns to mud. Keep only its brightness.
+      material.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+          diffuseColor.rgb *= 0.42 + 0.75 * sqrt(dot(texture2D(map, vMapUv).rgb, vec3(0.3, 0.59, 0.11)));
+        #endif`);
+      };
+      material.customProgramCacheKey = () => 'kazka-weaver-hologram-v1';
+    }
+    return material;
+  };
   return Array.isArray(source) ? source.map(make) : make(source);
 }
 
@@ -15897,6 +16031,7 @@ function syncWeaverHolograms(time: number): void {
         if (child instanceof THREE.Mesh) child.raycast = () => {};
       });
       applyCharacterHologram(clone, true, weaverHologramMaterials);
+      if (player.character === 'kazka') addWeaverHologramDepth(clone);
       group.add(clone);
       group.position.copy(worldPosition(record.position));
       group.rotation.copy(model.rotation);
@@ -15918,6 +16053,8 @@ function syncWeaverHolograms(time: number): void {
 function showCharacterPreviewModel(character: SelectableCharacter) {
   if (!characterPreviewScene) return;
   if (characterPreviewModel) characterPreviewScene.remove(characterPreviewModel);
+  kazkaPreviewSpell?.dispose();
+  kazkaPreviewSpell = undefined;
   const model = getCharacterPreviewModel(character);
   characterPreviewModel = model;
   if (character === 'shinobi') resetObiWanMeditation(model);
@@ -16197,7 +16334,7 @@ function renderReplayPortraits() {
     const player = gameState.players[id];
     renderHudPortrait(byId(`hudPortrait${index + 1}`), player, {
       active: !view.finished && gameState.activePlayerId === id,
-      imageUrl: characterProfile(player.character), identity: `${id}:${player.character}`,
+      imageUrl: characterProfile(player.character, 'hud'), identity: `${id}:${player.character}`,
       side: index === 0 ? 'left' : 'right', color: playerUiColor(id), updateHealth,
     });
   });
@@ -16391,7 +16528,11 @@ function prepareArenaGraphics() {
         ...fyrebanksFireBeamPool.reserve(1),
         ...dragonClawsPool.reserve(1),
       ] : []),
-      ...(hasJohnChrist ? [createSpiritGuardian(3), ...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
+      ...(hasJohnChrist ? [createSpiritGuardian(3), ...(johnCastWarmup ??= [
+        createJohnCastProjectile(new THREE.Vector3(0, 0, 1)),
+        new JohnRepentFire(0, effectWarmupOrigin, [effectWarmupOrigin]).group,
+      ]), ...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
+      ...(Object.values(gameState.players).some(player => player.character === 'kazka') ? kazkaSpellWarmup ??= kazkaSpellWarmupRoots() : []),
       ...(logans ? [
         ...loganBoltPool.reserve(2), // Mana Barrage can launch a bonus shot before the first impact.
         ...grimoireCleansePool.reserve(1),
@@ -16403,7 +16544,7 @@ function prepareArenaGraphics() {
     const extraLightVariants = combatLightVariants(hasJohnChrist, hasFyrebanks);
     const warmStartedAt = performance.now(), programsBefore = renderer.info.programs?.length ?? 0;
     await withCombatVisualsForWarmup(scene, roots, async () => {
-      await prewarmPointLightVariants(renderer, scene, camera, extraLightVariants);
+      await prewarmPointLightVariants(renderer, scene, camera, extraLightVariants, () => renderer.render(scene, camera));
       if (roots.length) renderer.render(scene, camera);
     });
     debugRecorder.event('render.shader-warmup', { durationMs: Math.round((performance.now() - warmStartedAt) * 100) / 100,

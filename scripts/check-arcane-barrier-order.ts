@@ -44,6 +44,7 @@ const timing = {
   orkkCombatImpactPending: false,
   johnCombatImpactPending: false,
   fyrebanksCombatImpactPending: false,
+  kazkaCombatImpactPending: false,
   loganCombatImpactPending: false,
   genericCombatImpactAt: 0,
   performance: { now: () => 1 },

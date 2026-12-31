@@ -50,8 +50,7 @@ class Field:
         grid.copyFromArray(self.d.astype(np.float32))
         grid.transform = openvdb.createLinearTransform(self.voxel)
         points, quads = grid.convertToQuads(0.0)
-        # OpenVDB winds quads inward relative to Blender.
-        return points + self.low, quads[:, ::-1]
+        return points + self.low, quads
 
 
 def smin(a, b, k):

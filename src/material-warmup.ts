@@ -33,7 +33,7 @@ export function initializeSceneTextures(renderer: Pick<THREE.WebGLRenderer, 'ini
 }
 
 /** Compile transition flags as well as the resting material; always restore authored settings. */
-export async function compileFadeVariants(renderer: Pick<THREE.WebGLRenderer, 'compileAsync'>, scene: THREE.Scene, camera: THREE.Camera) {
+export async function compileFadeVariants(renderer: Pick<THREE.WebGLRenderer, 'compileAsync'>, scene: THREE.Scene, camera: THREE.Camera, draw?: () => void) {
   const restore = new Map<THREE.Material, FadeVariant>();
   try {
     for (const material of sceneMaterials(scene)) {
@@ -45,7 +45,10 @@ export async function compileFadeVariants(renderer: Pick<THREE.WebGLRenderer, 'c
       Object.assign(material, variant);
       material.needsUpdate = true;
     }
-    if (restore.size) await renderer.compileAsync(scene, camera);
+    if (restore.size) {
+      await renderer.compileAsync(scene, camera);
+      draw?.();
+    }
   } finally {
     for (const [material, original] of restore) {
       Object.assign(material, original);

@@ -138,7 +138,7 @@ assert.throws(() => tick(loopContext.previousFrameTime + 16), error => error ===
 const prepareGraphics = source.statements.find(node => ts.isFunctionDeclaration(node)
   && node.name?.text === 'prepareArenaGraphics');
 assert.ok(prepareGraphics);
-assert.match(prepareGraphics.getText(source), /resize\(\);[\s\S]*prewarmPointLightVariants\(renderer, scene, camera, extraLightVariants\)[\s\S]*renderer\.render\(scene, camera\)/,
+assert.match(prepareGraphics.getText(source), /resize\(\);[\s\S]*prewarmPointLightVariants\(renderer, scene, camera, extraLightVariants, \(\) => renderer\.render\(scene, camera\)\)[\s\S]*renderer\.render\(scene, camera\)/,
   'Loading sizes the arena and warms its shaders before submitting the first frame.');
 
 // Exercise Three's actual program-key implementation, without a WebGL context.

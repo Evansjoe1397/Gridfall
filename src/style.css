@@ -141,6 +141,7 @@ h1 { margin: -2px 0 0; font-size: 34px; letter-spacing: .12em; line-height: 1; }
 .character-choice-portrait { position: relative; min-width: 0; overflow: hidden; border: 1px solid rgba(74,123,111,.65); background: rgba(3,12,10,.62); }
 .character-choice-portrait img { position: absolute; left: 50%; top: 46%; width: 148%; height: 148%; max-width: none; object-fit: contain; object-position: center; transform: translate(-50%, -50%); }
 .character-choice-card[data-profile-character="merylin"] .character-choice-portrait img { left: 51%; top: 49%; width: 154%; height: 154%; }
+.character-choice-card[data-profile-character="kazka"] .character-choice-portrait img { top: 57%; width: 114%; height: 114%; }
 .character-core-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; margin: 0; }
 .character-core-stats small { min-width: 0; min-height: 0; margin: 0; padding: 3px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid rgba(74,123,111,.55); background: rgba(4,16,13,.45); font-size: 7px; line-height: 1.05; letter-spacing: .06em; }
 .character-core-stats small > b { display: block; margin-bottom: 1px; color: #e8fff9; font-size: 16px; line-height: 1; }

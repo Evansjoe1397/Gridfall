@@ -15,7 +15,7 @@ let movement = false, impact = false;
 const context: any = {
   gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
   combatAnimationImpactPending: () => impact, actionMovementAndEffectsActive: () => movement,
-  arcaneBarriersActive: () => false, wrecknaFigure: () => undefined, damageNumbers: [], statEffectBubbles: [],
+  arcaneBarriersActive: () => false, wrecknaFigure: () => undefined, kazkaFigure: () => undefined, damageNumbers: [], statEffectBubbles: [],
   dummyGroups: new Map(), fyrebanksDashVisuals: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
   loganPowerWaits: new Map(), merylinImpactWaits: new Map(), orkkAttackImpactWaits: new Map(), obiWanAttackImpactWaits: new Map(), johnCastWaits: new Map(),
   loganAttackVisuals: [], repentFireAnimations: [], manaConsumeAnimations: [], stoicShellHealAnimations: [], counterspellVisuals: [],

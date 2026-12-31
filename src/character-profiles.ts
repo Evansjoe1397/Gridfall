@@ -6,13 +6,15 @@ const profileModules = import.meta.glob<string>(
 );
 
 const profileByCharacter = new Map<string, string>();
+const hudByCharacter = new Map<string, string>();
 
 for (const [path, url] of Object.entries(profileModules)) {
   const filename = path.split('/').pop();
-  const match = filename?.match(/^([^.]+)\.(?:avif|png|webp|svg)$/i);
-  if (match) profileByCharacter.set(match[1].toLowerCase(), url);
+  const match = filename?.match(/^([^.]+)(\.hud)?\.(?:avif|png|webp|svg)$/i);
+  if (match) (match[2] ? hudByCharacter : profileByCharacter).set(match[1].toLowerCase(), url);
 }
 
-export function characterProfile(character: HotseatCharacterId | 'dummy'): string | undefined {
-  return character === 'dummy' ? undefined : profileByCharacter.get(character);
+export function characterProfile(character: HotseatCharacterId | 'dummy', variant: 'profile' | 'hud' = 'profile'): string | undefined {
+  if (character === 'dummy') return undefined;
+  return (variant === 'hud' ? hudByCharacter.get(character) : undefined) ?? profileByCharacter.get(character);
 }

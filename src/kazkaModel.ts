@@ -1,109 +1,201 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { canAdvanceClip } from './animation-playback.ts';
 
-type KazkaPose = 'idle' | 'attack' | 'defend';
-type KazkaRig = {
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
-  leftForearm: THREE.Group;
-  rightForearm: THREE.Group;
-  eyes: THREE.MeshStandardMaterial;
-  glow: THREE.PointLight;
+/** Release times are authored in scripts/kazka/animate.py. */
+export const KAZKA_RELEASE_SECONDS = { Qombucha: 1.12, Escalation: 1.16, Mockingjay: 1.0, Attack: .42 } as const;
+export type KazkaCast = keyof typeof KAZKA_RELEASE_SECONDS;
+export type KazkaOneShot = KazkaCast | 'Ward' | 'Narrate';
+type KazkaClip = 'Idle' | 'Walk' | 'Run' | 'Fall' | KazkaOneShot;
+
+const clips: readonly KazkaClip[] = ['Idle', 'Walk', 'Run', 'Qombucha', 'Escalation', 'Mockingjay', 'Attack', 'Ward', 'Narrate', 'Fall'];
+const loops = new Set<KazkaClip>(['Idle', 'Walk', 'Run']);
+const locomotionSpeed: Partial<Record<KazkaClip, number>> = { Walk: 1.45, Run: 1.15 };
+/** Eyes burn crimson as she attacks, blue as she defends and gold as she narrates. */
+const moods: Partial<Record<KazkaClip, number>> = {
+  Qombucha: 0xffa02e, Escalation: 0xff1432, Mockingjay: 0xff4a24, Attack: 0xff1432, Ward: 0x209bff, Narrate: 0xffc65c,
 };
 
-/** A code-built placeholder model until Kazka receives authored art. */
-export function createKazka(): THREE.Group {
+export function kazkaCast(cardId: string): KazkaCast {
+  return cardId === 'qombucha' ? 'Qombucha' : cardId === 'escalation' ? 'Escalation' : cardId === 'mockingjay' ? 'Mockingjay' : 'Attack';
+}
+
+export function kazkaMovementDuration(squares: number, fastRun: boolean) {
+  return fastRun || squares > 2 ? 200 + squares * 300 : 240 + squares * 520;
+}
+
+const figures = new WeakMap<THREE.Object3D, KazkaFigure>();
+export function kazkaFigure(root: THREE.Object3D) { return figures.get(root); }
+
+export function createKazkaFigure(asset: Promise<GLTF>, track: (pending: Promise<void>) => void) {
   const root = new THREE.Group();
-  root.userData.facingSide = 'negative-z';
-  root.userData.characterModelLoadSettled = true;
-  root.userData.deathAnimationAvailable = false;
   const body = new THREE.Group();
   body.name = 'KazkaBody';
   root.add(body);
-  const ivory = new THREE.MeshStandardMaterial({ color: 0xf1eae4, roughness: 0.74, side: THREE.DoubleSide });
-  const silk = new THREE.MeshStandardMaterial({ color: 0xfff9f2, roughness: 0.52, side: THREE.DoubleSide });
-  const shadowSilk = new THREE.MeshStandardMaterial({ color: 0xd5d1d1, roughness: 0.75 });
-  const red = new THREE.MeshStandardMaterial({ color: 0x9d1727, emissive: 0x310007, emissiveIntensity: 0.18, roughness: 0.48 });
-  const hair = new THREE.MeshStandardMaterial({ color: 0x130d19, roughness: 0.86 });
-  const eyes = new THREE.MeshStandardMaterial({ color: 0x481920, emissive: 0x000000, emissiveIntensity: 0 });
-  const glow = new THREE.PointLight(0xff1737, 0, 1.4);
-  glow.position.set(0, 2.11, -0.33);
-  body.add(glow);
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Group = body) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-  // Layered skirt and narrow bodice make the white dress legible on the board.
-  add(new THREE.CylinderGeometry(0.22, 0.52, 1.16, 32, 1), silk, 0, 0.63, 0);
-  add(new THREE.CylinderGeometry(0.47, 0.53, 0.12, 32), shadowSilk, 0, 0.075, 0);
-  const bodice = add(new THREE.CylinderGeometry(0.22, 0.18, 0.67, 24), silk, 0, 1.52, 0);
-  bodice.scale.z = 0.74;
-  add(new THREE.CylinderGeometry(0.085, 0.105, 0.16, 16), ivory, 0, 1.92, 0);
-  add(new THREE.SphereGeometry(0.235, 24, 16), ivory, 0, 2.135, 0);
-  // A dark cap and several long locks frame her pale face.
-  add(new THREE.SphereGeometry(0.25, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, 0, 2.235, 0);
-  for (const side of [-1, 1]) {
-    const lock = add(new THREE.CapsuleGeometry(0.068, 0.57, 6, 12), hair, side * 0.205, 1.87, 0.075);
-    lock.rotation.z = side * 0.12;
-    add(new THREE.SphereGeometry(0.027, 12, 8), eyes, side * 0.085, 2.145, -0.222);
-    add(new THREE.SphereGeometry(0.024, 12, 8), hair, side * 0.086, 2.205, -0.217);
-  }
-  add(new THREE.CapsuleGeometry(0.13, 0.65, 6, 14), hair, 0, 1.74, 0.21);
-  // Crimson embroidery follows the front of the skirt and neckline.
-  const stitch = (points: [number, number, number][], radius = 0.012) => {
-    const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    add(new THREE.TubeGeometry(curve, 32, radius, 6, false), red, 0, 0, 0);
-  };
-  for (const side of [-1, 1]) {
-    stitch([[0, 1.63, -0.17], [side * 0.15, 1.4, -0.16], [side * 0.1, 1.18, -0.2], [side * 0.28, 0.86, -0.32], [side * 0.18, 0.53, -0.43], [side * 0.36, 0.17, -0.43]]);
-    stitch([[side * 0.16, 1.15, -0.19], [side * 0.26, 0.96, -0.28], [side * 0.11, 0.75, -0.35], [side * 0.28, 0.55, -0.39]]);
-    stitch([[side * 0.28, 0.34, -0.43], [side * 0.18, 0.29, -0.47], [side * 0.32, 0.22, -0.44]], 0.009);
-  }
-  stitch([[-0.15, 1.77, -0.08], [0, 1.68, -0.18], [0.15, 1.77, -0.08]], 0.017);
-  const arms: THREE.Group[] = [];
-  const forearms: THREE.Group[] = [];
-  for (const side of [-1, 1]) {
-    const name = side < 0 ? 'Left' : 'Right';
-    const shoulder = new THREE.Group();
-    shoulder.name = `Slide${name}Arm`;
-    shoulder.position.set(side * 0.255, 1.77, 0);
-    body.add(shoulder);
-    const sleeve = add(new THREE.CylinderGeometry(0.12, 0.105, 0.38, 14), silk, side * 0.07, -0.17, 0, shoulder);
-    sleeve.rotation.z = side * 0.22;
-    const forearm = new THREE.Group();
-    forearm.name = `Slide${name}Elbow`;
-    forearm.position.set(side * 0.12, -0.34, 0);
-    shoulder.add(forearm);
-    const lowerSleeve = add(new THREE.CylinderGeometry(0.092, 0.125, 0.37, 14), silk, 0, -0.14, -0.025, forearm);
-    lowerSleeve.rotation.x = -0.15;
-    add(new THREE.SphereGeometry(0.084, 12, 10), ivory, 0, -0.34, -0.06, forearm).name = `Slide${name}Hand`;
-    stitch([[side * 0.15, 1.68, -0.09], [side * 0.3, 1.53, -0.11], [side * 0.36, 1.38, -0.06]], 0.009);
-    arms.push(shoulder);
-    forearms.push(forearm);
-  }
-  root.userData.kazkaRig = { leftArm: arms[0], rightArm: arms[1], leftForearm: forearms[0], rightForearm: forearms[1], eyes, glow } satisfies KazkaRig;
+  root.userData.player = true;
+  root.userData.facingSide = 'positive-z';
+  root.userData.characterModelLoadSettled = false;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.76, .90, 48),
+    new THREE.MeshBasicMaterial({ color: 0x72dcff, side: THREE.DoubleSide, transparent: true, opacity: .9 }));
+  ring.name = 'TargetRing';
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = .035;
+  ring.visible = false;
+  root.add(ring);
+
+  const figure = new KazkaFigure(body);
+  figures.set(root, figure);
+  track(asset.then(template => {
+    if (figures.get(root) !== figure) return;
+    figure.attach(template, root.userData.playerId);
+    root.userData.deathAnimationAvailable = true;
+  }).finally(() => { root.userData.characterModelLoadSettled = true; }));
   return root;
 }
 
-export function updateKazkaAnimation(root: THREE.Group, timeMs: number, pose: KazkaPose): void {
-  const rig = root.userData.kazkaRig as KazkaRig | undefined;
-  if (!rig) return;
-  const time = timeMs / 1000;
-  const pulse = Math.sin(time * (pose === 'idle' ? 2.3 : 7));
-  // Both forearms cross and uncross in front of her as she narrates combat.
-  rig.leftArm.rotation.z = -0.48 - Math.sin(time * 2.4) * 0.19;
-  rig.rightArm.rotation.z = 0.48 + Math.sin(time * 2.4 + 1.1) * 0.19;
-  rig.leftArm.rotation.x = -0.34 - (pose === 'attack' ? 0.48 : 0.14) + pulse * 0.12;
-  rig.rightArm.rotation.x = -0.34 - (pose === 'defend' ? 0.48 : 0.14) - pulse * 0.12;
-  rig.leftForearm.rotation.z = -0.6 + Math.sin(time * 2.4 + 0.7) * 0.17;
-  rig.rightForearm.rotation.z = 0.6 - Math.sin(time * 2.4 + 1.8) * 0.17;
-  const color = pose === 'attack' ? 0xff1432 : pose === 'defend' ? 0x209bff : 0x481920;
-  rig.eyes.color.setHex(color);
-  rig.eyes.emissive.setHex(pose === 'idle' ? 0x000000 : color);
-  rig.eyes.emissiveIntensity = pose === 'idle' ? 0 : 2.2 + Math.abs(pulse) * 1.5;
-  rig.glow.color.setHex(color);
-  rig.glow.intensity = pose === 'idle' ? 0 : 0.7 + Math.abs(pulse) * 0.6;
+export function disposeKazkaFigure(root: THREE.Object3D) {
+  const figure = figures.get(root);
+  if (!figure) return;
+  figures.delete(root);
+  figure.dispose();
+  for (const child of root.children) {
+    if (child instanceof THREE.Mesh && child.name === 'TargetRing') {
+      child.geometry.dispose(); child.material.dispose();
+    }
+  }
 }
+
+export class KazkaFigure {
+  private mixer?: THREE.AnimationMixer;
+  private readonly actions = new Map<KazkaClip, THREE.AnimationAction>();
+  private current: KazkaClip = 'Idle';
+  private deathEnd?: number;
+  private irises?: THREE.MeshStandardMaterial;
+  private readonly hands: THREE.Object3D[] = [];
+  private readonly skeletons = new Set<THREE.Skeleton>();
+  /** Always lit in the scene graph: changing the light count would recompile shaders. */
+  private readonly glow = new THREE.PointLight(0xff1737, 0, 1.9);
+  private readonly mood = new THREE.Color(0x481920);
+  private heat = 0;
+
+  constructor(private readonly body: THREE.Group) {
+    this.glow.name = 'KazkaEyeLight';
+    this.glow.position.set(0, 2.12, .42);
+    body.add(this.glow);
+  }
+
+  attach(asset: GLTF, playerId?: string) {
+    const model = cloneSkeleton(asset.scene);
+    const mixer = new THREE.AnimationMixer(model);
+    for (const name of clips) {
+      const clip = THREE.AnimationClip.findByName(asset.animations, name);
+      if (!clip) throw new Error(`Kazka is missing the ${name} animation`);
+      const action = mixer.clipAction(clip);
+      if (!loops.has(name)) {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      action.setEffectiveTimeScale(locomotionSpeed[name] ?? 1);
+      this.actions.set(name, action);
+    }
+    model.traverse(child => {
+      if (playerId) child.userData.playerId = playerId;
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      // Raised arms and the flying train leave the bind-pose bounds.
+      child.frustumCulled = false;
+      if (child instanceof THREE.SkinnedMesh) this.skeletons.add(child.skeleton);
+      const source = child.material as THREE.Material;
+      if (source.name === 'Kazka irises' && source instanceof THREE.MeshStandardMaterial) {
+        this.irises = source.clone();
+        this.irises.emissiveMap = source.map;
+        this.irises.emissive.setHex(0x000000);
+        child.material = this.irises;
+      }
+    });
+    for (const name of ['LeftHand', 'RightHand']) this.hands.push(model.getObjectByName(name)!);
+    this.body.add(model);
+    this.mixer = mixer;
+    this.actions.get(this.current)!.play();
+    mixer.update(0);
+  }
+
+  private play(name: KazkaClip, fade = .16) {
+    const previous = this.actions.get(this.current);
+    const next = this.actions.get(name);
+    this.current = name;
+    if (!next) return;
+    next.reset().setEffectiveWeight(1).play();
+    if (previous && previous !== next) previous.crossFadeTo(next, fade, false);
+  }
+
+  perform(name: KazkaOneShot) {
+    if (this.mixer && this.deathEnd === undefined) this.play(name, .10);
+  }
+
+  die(time: number) {
+    if (this.deathEnd !== undefined) return this.deathEnd;
+    const action = this.actions.get('Fall');
+    if (!action) return null;
+    this.play('Fall');
+    this.deathEnd = time + action.getClip().duration * 1000;
+    return this.deathEnd;
+  }
+
+  get inCombat() { return Boolean(this.mixer) && !loops.has(this.current) && this.current !== 'Fall'; }
+  get animationMixer() { return this.mixer; }
+  get activeAction() { return this.actions.get(this.current); }
+
+  /** Seconds into the named cast, or undefined once another clip owns the rig. */
+  castTime(name: KazkaCast) {
+    return this.mixer && this.current === name ? this.actions.get(name)!.time : undefined;
+  }
+
+  /** World position between the palms, or of the leading right palm. */
+  palm(target: THREE.Vector3, right = false) {
+    const [a, b] = this.hands;
+    if (!a || !b) return this.body.localToWorld(target.set(0, 1.6, .45));
+    b.getWorldPosition(target);
+    if (!right) target.add(a.getWorldPosition(palmScratch)).multiplyScalar(.5);
+    return target;
+  }
+
+  update(delta: number, time: number, moving = false, fastRun = false, holdIdle = false, defeated = false) {
+    if (!this.mixer) return;
+    if (!defeated && this.deathEnd !== undefined) {
+      this.deathEnd = undefined;
+      this.play('Idle');
+    }
+    if (this.deathEnd === undefined) {
+      const action = this.actions.get(this.current)!;
+      if (!this.inCombat || action.time >= action.getClip().duration || !canAdvanceClip(action)) {
+        const next = moving ? fastRun ? 'Run' : 'Walk' : 'Idle';
+        if (next !== this.current) this.play(next, this.inCombat ? .22 : .16);
+      }
+    }
+    this.actions.get('Idle')!.paused = holdIdle && this.current === 'Idle';
+    this.mixer.update(delta);
+    const mood = moods[this.current];
+    if (mood !== undefined) this.mood.setHex(mood);
+    this.heat = THREE.MathUtils.damp(this.heat, mood === undefined ? 0 : 1, 7, delta);
+    const pulse = this.heat * (.86 + .14 * Math.sin(time * .011));
+    this.glow.color.copy(this.mood);
+    this.glow.intensity = pulse * 1.1;
+    if (this.irises) {
+      this.irises.emissive.copy(this.mood);
+      this.irises.emissiveIntensity = pulse * 3.2;
+    }
+  }
+
+  dispose() {
+    this.mixer?.stopAllAction();
+    if (this.mixer) this.mixer.uncacheRoot(this.mixer.getRoot());
+    this.irises?.dispose();
+    for (const skeleton of this.skeletons) skeleton.dispose();
+    this.glow.dispose();
+  }
+}
+
+const palmScratch = new THREE.Vector3();

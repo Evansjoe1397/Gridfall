@@ -12,7 +12,7 @@ import { ArchmageAnimation } from '../src/archmageAnimation.ts';
 import { MerylinAnimation } from '../src/merylinAnimation.ts';
 import { FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, type FyrebanksCast } from '../src/fyrebanksAnimation.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
-import { createKazka, updateKazkaAnimation } from '../src/kazkaModel.ts';
+import { createKazkaFigure, disposeKazkaFigure, kazkaFigure, KAZKA_RELEASE_SECONDS, type KazkaCast } from '../src/kazkaModel.ts';
 import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { isFyrebanksPiloting } from '../shared/game.ts';
 import * as johnClips from '../src/johnChristLocomotion.ts';
@@ -80,7 +80,7 @@ function board(character: string) {
   const pending = new Set<string>();
   const recorded: string[] = [];
   const env = {
-    THREE, ...johnClips, ...spirit, ...attacks, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, canAdvanceClip,
+    THREE, ...johnClips, ...spirit, ...attacks, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, canAdvanceClip,
     dummyGroups: new Map([['P1', group]]), gameState: state, performance: { now: () => clock.now },
     debugRecorder: { event(kind: string) { recorded.push(kind); } }, movementAnimations: moves, johnCastWaits: waits, johnBlessedBeams: beams, characterIdleHolds: new WeakMap(),
     matchEndPresentation: death, ensureMatchEndPresentation() {}, renderMatchResults() { death.reveals++; }, pendingDeathAnimationIds: pending,
@@ -500,7 +500,7 @@ test('Fyrebanks settles into a steady pose on Slide and resumes movement afterwa
   assert.ok(actor.castTime > 0);
 });
 
-test('Wreckna holds, interrupted casts, death and disposal across matches, and Kazka procedural poses', async () => {
+test('Wreckna holds, interrupted casts, death and disposal across matches', async () => {
   const asset = await model('wreckna');
   for (const schedule of steps) {
     const loading: Promise<void>[] = [];
@@ -525,9 +525,40 @@ test('Wreckna holds, interrupted casts, death and disposal across matches, and K
     disposeWrecknaFigure(root);
     assert.equal(wrecknaFigure(root), undefined);
   }
-  const kazka = createKazka();
-  for (const pose of ['attack', 'defend', 'idle'] as const) {
-    updateKazkaAnimation(kazka, 120000, pose);
-    assert.equal(kazka.userData.kazkaRig.glow.intensity > 0, pose !== 'idle');
+});
+
+test('Kazka casts reach release, yield to death, return to idle and dispose', async () => {
+  const asset = await model('kazka');
+  for (const schedule of steps) {
+    const loading: Promise<void>[] = [];
+    const root = createKazkaFigure(Promise.resolve(asset), pending => loading.push(pending));
+    await Promise.all(loading);
+    const actor = kazkaFigure(root)!;
+    let now = 0;
+    for (const cast of Object.keys(KAZKA_RELEASE_SECONDS) as KazkaCast[]) {
+      actor.perform(cast);
+      assert.equal(actor.castTime(cast), 0);
+      assert.ok(actor.activeAction!.getClip().duration > KAZKA_RELEASE_SECONDS[cast], `${cast} recovers after its release`);
+      advance(schedule, delta => { actor.update(delta, now += delta * 1000); return !actor.inCombat; });
+      assert.equal(actor.castTime(cast), undefined);
+      assert.equal(actor.activeAction!.getClip().name, 'Idle');
+    }
+    actor.perform('Ward');
+    actor.activeAction!.stop();
+    actor.update(.05, now);
+    assert.equal(actor.inCombat, false, 'A stopped one-shot cannot hold the rig');
+    for (const [fast, name] of [[false, 'Walk'], [true, 'Run']] as const) {
+      actor.update(.05, now, true, fast);
+      assert.equal(actor.activeAction!.getClip().name, name);
+    }
+    const end = actor.die(now)!;
+    assert.ok(end > now);
+    actor.perform('Escalation');
+    actor.update(3, end + 1, false, false, false, true);
+    assert.equal(actor.activeAction!.getClip().name, 'Fall');
+    actor.update(.05, end + 60);
+    assert.equal(actor.activeAction!.getClip().name, 'Idle', 'Undo revives her');
+    disposeKazkaFigure(root);
+    assert.equal(kazkaFigure(root), undefined);
   }
 });

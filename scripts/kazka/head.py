@@ -134,8 +134,7 @@ def paint_face(x, z):
     u = (a - .017) / .068
     arch = .0420 + .0125 * np.sin(np.clip(u, 0, 1) * 2.25) - .0045 * np.clip(u, 0, 1) ** 3
     width = .0052 * (1 - .72 * np.clip(u, 0, 1) ** 1.6)
-    hairs = .90 + .10 * np.sin((a * .9 - z * 1.1 * (1 - u)) * 1500)
-    layer(.94 * hairs * smooth(1.08, .55, np.abs(z - arch) / width) * smooth(-.02, .10, u) * smooth(1.03, .93, u), (.115, .055, .075))
+    layer(.92 * smooth(1.15, .55, np.abs(z - arch) / width) * smooth(-.02, .10, u) * smooth(1.03, .93, u), (.115, .055, .075))
     # Lips: cupid's bow, darker parting line and a soft highlight.
     t = np.clip(a / .0290, 0, 1.2)
     parting = -.0772 + .0020 * t ** 2
@@ -144,7 +143,7 @@ def paint_face(x, z):
     lips = smooth(-.0009, .0009, top - z) * smooth(-.0009, .0009, z - bottom) * (t < 1)
     layer(.93 * lips, (.69, .085, .125))
     layer(.32 * lips * np.exp(-(((a - .004) / .010) ** 2 + ((z + .0855) / .0030) ** 2)), (.99, .62, .60))
-    layer(.75 * lips * smooth(.0022, .0004, np.abs(z - parting)), (.27, .015, .045))
+    layer(.96 * lips * smooth(.0021, .0009, np.abs(z - parting)), (.16, .008, .025))
     # The Narrator's marks: three painted drops below each eye and a brow star.
     for i, (mx, mz, r) in enumerate(((.049, -.0215, .0027), (.0585, -.0195, .0021), (.0395, -.0205, .0021))):
         layer(smooth(1.15, .85, np.hypot((a - mx) / r, (z - mz) / (r * 1.55))), (.71, .06, .10))

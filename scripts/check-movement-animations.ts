@@ -5,7 +5,6 @@ import { applyCommand, createHotseatTestState, type GameState } from '../shared/
 import { merylinGait, merylinMovementDuration } from '../src/merylinAnimation.ts';
 import { johnMovementClip, johnMovementDuration } from '../src/johnChristLocomotion.ts';
 import { applySlidePose, slideRouteSample, slideTimeline } from '../src/slideAnimation.ts';
-import { createKazka } from '../src/kazkaModel.ts';
 
 function step(state: GameState, command: Parameters<typeof applyCommand>[1]) {
   const result = applyCommand(state, command);
@@ -60,7 +59,7 @@ assert.equal(slideTimeline([{ entryIndex: 1, exitIndex: 3, collided: false }], 3
 const assets = [
   ['shinobi', 'obi-wan-optimized'], ['orkk', 'da-orkh-optimized-skill03'], ['magician', 'celestial-archmage'],
   ['john-christ', 'john-christ'], ['john-christ', 'john-christ-spirit'], ['spectre', 'spectre-optimized'],
-  ['merylin', 'merylin-pendragon'], ['fyrebanks', 'crimson-archmage'],
+  ['merylin', 'merylin-pendragon'], ['fyrebanks', 'crimson-archmage'], ['kazka', 'kazka'],
 ] as const;
 for (const [character, asset] of assets) {
   const fd = openSync(new URL(`../public/models/${asset}.glb`, import.meta.url), 'r');
@@ -96,11 +95,5 @@ for (const [character, asset] of assets) {
   assert.ok(nodes.every((node, i) => node.quaternion.equals(initial[i])), `${asset} restores the original pose`);
   assert.equal(body.position.y, 0);
 }
-const kazka = createKazka();
-const kazkaArm = kazka.getObjectByName('SlideLeftArm')!;
-const restoreKazka = applySlidePose(kazka, 'kazka', -1, 0, .5, false)!;
-assert.ok(!kazkaArm.quaternion.equals(new Quaternion()));
-restoreKazka();
-assert.ok(kazkaArm.quaternion.equals(new Quaternion()));
 console.log('Movement animation checks passed, including Slide timing and character rigs.');
 

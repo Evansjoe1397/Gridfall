@@ -63,7 +63,7 @@ function setup() {
   for (const name of ['processedBlessingAnimations', 'processedStoicShellHeals', 'processedManaConsumeEvents', 'preCombatFire',
     'pendingMovementCancellationTargets', 'pendingDeathAnimationIds', 'heldAbsorptionTiles']) context[name] = new Set();
   Object.assign(context, { patchOfFlamesVisuals: { clear() {} }, clearPerkUseLabels() {}, resetDiagnosticObservations() {},
-    overlayMeasurements: { forget() {} }, wrecknaFigure() {}, postCombatVisualNotBefore: 0, matchEndPresentation: null,
+    overlayMeasurements: { forget() {} }, wrecknaFigure() {}, kazkaFigure() {}, postCombatVisualNotBefore: 0, matchEndPresentation: null,
     activeCombatVisualAttackId: null, pendingFlurryAttack: null, burningTransitionsPending: true,
     combatTraceOwner: { playerId: 'P1', cardId: 'arcane-bolt', visualId: 'attack-1' },
     merylinCombatImpactPending: false, obiWanCombatImpactPending: false, orkkCombatImpactPending: false,

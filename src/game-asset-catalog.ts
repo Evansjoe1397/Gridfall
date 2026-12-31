@@ -2,7 +2,7 @@
 export const GAME_MODEL_PATHS = [
   'arena-crate-square', 'arena-lordaeron-pillar', 'arena-wooden-pillar',
   'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03', 'excalibur',
-  'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'lightbringer',
+  'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'lightbringer',
   'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized', 'pipe-column', 'pipe-perimeter',
   'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna',
@@ -26,7 +26,7 @@ export function artworkForCharacters(path: string, characters: readonly string[]
 }
 
 const characterModels: Record<string, string[]> = {
-  wreckna: ['wreckna'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
+  wreckna: ['wreckna'], kazka: ['kazka'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],
   'john-christ': ['john-christ', 'john-christ-spirit', 'john-christ-scepter'],
   merylin: ['merylin-pendragon', 'sting', 'excalibur', 'moonlight', 'lightbringer'],
