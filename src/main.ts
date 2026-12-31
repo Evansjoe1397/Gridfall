@@ -236,6 +236,7 @@ import {
   isForbiddenHighGroundAscentForPlayer,
   isWindwalkerEnemyTransit,
   isFixedWallObject,
+  isImmovableObject,
   canDrawSquareBonus,
   isBonusDrawSquare,
   isSpectreShadowTrailCell,
@@ -262,6 +263,8 @@ import {
   spectreReplica,
   spectreReplicas,
   spiritGuardianEnemyPenalty,
+  spiritGuardianSquareInRange,
+  SPIRIT_GUARDIAN_RANGE,
   sweetPotatoStatusCount,
   wizardActionEventForCommand,
   wrecknaPerkTargetInRange,
@@ -2592,7 +2595,12 @@ function renderUI(combatAlreadyRendered = false) {
   }
   if (gameState.phase === 'choosing-boomerang-target') prompt.textContent = 'Boomerang: select an enemy within Range 3 · Range 1 automatically uses an Action for 2 Damage · Range 2-3 is a Free Action for 1 Damage · Escape to cancel';
   if (gameState.phase === 'choosing-portal-target') prompt.textContent = 'Portal: select a visible empty Square · Escape to cancel';
-  if (gameState.phase === 'choosing-spirit-guardian-square') prompt.textContent = 'Spirit Guardian: select an empty highlighted Square within Range · Escape to cancel';
+  if (gameState.phase === 'choosing-spirit-guardian-square') {
+    const guardian = (gameState as GameState & { spiritGuardian?: unknown }).spiritGuardian;
+    prompt.textContent = guardian
+      ? `Spirit Guardian: select an empty highlighted Square within Range ${SPIRIT_GUARDIAN_RANGE} · Escape to cancel`
+      : 'Select a highlighted Square for the replica';
+  }
   if (gameState.phase === 'choosing-chain-lightning-target') prompt.textContent = 'Chain Lightning: select an enemy or Object in range and line of sight. Columns and Flood Buttons remain intact · Escape to cancel';
   if (gameState.phase === 'choosing-magic-hand-target') prompt.textContent = `Magic Hand: select any visible Object${gameState.magicHand?.level === 3 ? ' or enemy' : ''} · Escape to cancel`;
   if (gameState.phase === 'choosing-magic-hand-direction') prompt.textContent = gameState.magicHand?.targetKind === 'object' || gameState.players[gameState.magicHand!.targetId as PlayerId]?.wrecknaInsideTombId
@@ -8429,7 +8437,7 @@ function updateObjectMovement(time: number) {
       destructionRouteProgress.set(animationId, routeProgress);
       if (gameState.objectPushAnimations.some((event) => {
         const threshold = event.triggerRouteProgress ?? 1;
-        return (event.destroy || event.boxDamaged) && event.triggerAnimationId === animationId && previousProgress < threshold && threshold <= routeProgress;
+        return (event.destroy || event.boxDamaged || event.objectCallout) && event.triggerAnimationId === animationId && previousProgress < threshold && threshold <= routeProgress;
       })) syncBoard();
     }
     if (animation.parachute) group.position.lerpVectors(animation.from, animation.to, 1 - Math.pow(1 - progress, 2));
@@ -13720,11 +13728,9 @@ function syncBoard() {
       return;
     }
     if (event.objectCallout && !event.destroy) {
-      // A surviving Redirect target (currently an indestructible Column) has no
-      // destruction animation to route through the deferred branch below. Keep
-      // its label queued while the combat summary is open, just like the
-      // destruction callouts for Boxes and Shields.
+      // Surviving Objects display their callouts at combat or projectile impact.
       if (gameState.combatReveal || combatAnimationImpactPending()) return;
+      if (event.triggerAnimationId && (destructionRouteProgress.get(event.triggerAnimationId) ?? 0) < (event.triggerRouteProgress ?? 1)) return;
       processedObjectPushAnimations.add(event.id);
       const attackPlayer = event.attackAnimationPlayerId ? gameState.players[event.attackAnimationPlayerId] : undefined;
       const obiWanClip = attackPlayer ? obiWanAttackClip(attackPlayer.character, attackPlayer.lightsaberBuff, event.attackCardId) : null;
@@ -13927,7 +13933,7 @@ function syncBoard() {
       return isOrkkRecall ? point.add(recallRootOffset) : point;
     });
     const animationDelay = shieldThrow ? (orkkState?.shieldThrowReleaseMs ?? 1000) + 16 : isOrkkRecall ? 180 : boxAttackDelay;
-    if (gameState.objectPushAnimations.some((effect) => (effect.destroy || effect.boxDamaged) && effect.triggerAnimationId === event.id)) {
+    if (gameState.objectPushAnimations.some((effect) => (effect.destroy || effect.boxDamaged || effect.objectCallout) && effect.triggerAnimationId === event.id)) {
       destructionRouteProgress.set(event.id, 0);
     }
     objectMovementAnimations.set(event.objectId, { animationId: event.id, from, to, startedAt: performance.now(), delay: animationDelay, duration, collided: event.collided, dx: event.dx, dy: event.dy, path: visualPath, collisionAt: event.collisionAt ? worldPosition(event.collisionAt) : undefined, collisionTargetKind: event.collisionTargetKind, collisionTargetId: event.collisionTargetId, impactDamage, preserveQuaternion: isOrkkRecall ? group.quaternion.clone() : undefined, targetQuaternion: recallTargetQuaternion, removeOnComplete: event.removeOnComplete, destroy: event.destroy, shadowDissolve: event.shadowDissolve, baseScale: group.scale.clone(), equipPlayerId: event.equipPlayerId, parachute: event.parachute, releaseSource: shieldThrow, idleQuaternion: idleWorldQuaternion, landingShakeDuration: shieldThrow && !event.collided ? 320 : 0, collisionBounceDuration: shieldThrow && event.collided ? 230 : 0 });
@@ -14570,7 +14576,7 @@ function highlightCells() {
     const playerOnCell = Object.values(gameState.players).find((player) => player.hp > 0 && player.position.x === cell.x && player.position.y === cell.y);
     const objectsOnCell = gameState.objects.filter((object) => object.position.x === cell.x && object.position.y === cell.y);
     const objectOnCell = objectsOnCell[0];
-    const movableObjectOnCell = Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!);
+    const movableObjectOnCell = Boolean(objectOnCell) && !isImmovableObject(objectOnCell!);
     const replicaOnCell = objectOnCell?.kind === 'spectre-replica' ? objectOnCell : null;
     const replicaOwnerOnCell = replicaOnCell?.ownerId ? gameState.players[replicaOnCell.ownerId] : null;
     const enemyBodyOwnerOnCell = playerOnCell ?? replicaOwnerOnCell;
@@ -14621,7 +14627,7 @@ function highlightCells() {
       : gameState.phase === 'choosing-blink-teleport' ? gameState.players[gameState.pendingAttack!.defenderId]
       : gameState.phase === 'choosing-portal-target' ? gameState.players[(gameState as any).portal.casterId as PlayerId]
       : null;
-    const preparationValid = gameState.phase === 'choosing-preparation-teleport' && Boolean(teleportCaster) && Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!) && hasLineOfSight(gameState, teleportCaster!.position, cell);
+    const preparationValid = gameState.phase === 'choosing-preparation-teleport' && Boolean(teleportCaster) && movableObjectOnCell && hasLineOfSight(gameState, teleportCaster!.position, cell);
     const teleportDestinationValid = teleportCaster && (gameState.phase === 'choosing-blink-teleport'
       ? blinkDestinationValid(gameState, teleportCaster, cell)
       : gameState.phase === 'choosing-portal-target' && !playerOnCell && !occupiedByObject && hasLineOfSight(gameState, teleportCaster.position, cell));
@@ -14637,7 +14643,7 @@ function highlightCells() {
     const replacingOwnReplica = spectrePlacement?.source === 'replicate' && objectOnCell?.kind === 'spectre-replica' && objectOnCell.ownerId === spectrePlacement.casterId;
     const replicaCanUseBox = spectrePlacement?.source === 'replicate' && objectsOnCell.every((object) => object.kind === 'wooden-box' || (object.kind === 'spectre-replica' && object.ownerId === spectrePlacement.casterId));
     const guardianPlacementValid = gameState.phase === 'choosing-spirit-guardian-square' && !occupiedByPlayer && (!occupiedByObject || replacingOwnReplica || replicaCanUseBox) && (
-      Boolean(guardianPending) && distance(gameState.players[guardianPending!.casterId].position, cell) <= effectiveAttackRange(gameState, gameState.players[guardianPending!.casterId])
+      Boolean(guardianPending) && spiritGuardianSquareInRange(gameState, gameState.players[guardianPending!.casterId], cell)
       || Boolean(spectrePlacement) && distance(spectrePlacement!.origin ?? gameState.players[spectrePlacement!.casterId].position, cell) <= spectrePlacement!.range && hasReplicaPlacementLineOfSight(gameState, spectrePlacement!.origin ?? gameState.players[spectrePlacement!.casterId].position, cell, Boolean(gameState.players[spectrePlacement!.casterId].spectreOnBoxId) && !spectrePlacement!.origin)
     );
     const dakkoth = (gameState as GameState & { dakkoth?: { casterId: PlayerId } | null }).dakkoth;
@@ -14706,7 +14712,7 @@ function highlightCells() {
     const chargeCasterId = gameState.phase === 'choosing-charge-target' ? gameState.charge?.casterId : undefined;
     const chargeTargetValid = Boolean(chargeCasterId && enemyBodyOwnerOnCell && canLocalAct(chargeCasterId)
       && chargePath(gameState, chargeCasterId, playerOnCell?.id ?? replicaOnCell!.id, playerOnCell ? 'player' : 'replica'));
-    const kykTargetValid = gameState.phase === 'choosing-kyk-target' && Boolean(force) && ((Boolean(objectOnCell) && !isFixedWallObject(objectOnCell!)) || (Boolean(playerOnCell) && playerOnCell!.id !== force!.casterId)) && distance(gameState.players[force!.casterId].position, cell) === 1;
+    const kykTargetValid = gameState.phase === 'choosing-kyk-target' && Boolean(force) && (movableObjectOnCell || (Boolean(playerOnCell) && playerOnCell!.id !== force!.casterId)) && distance(gameState.players[force!.casterId].position, cell) === 1;
     if (canLocalAct(actingPlayer())) {
       let command: GameCommand | undefined;
       if (chargeTargetValid) command = { type: 'charge-target', playerId: chargeCasterId!, targetKind: playerOnCell ? 'player' : 'replica', targetId: playerOnCell?.id ?? replicaOnCell!.id };
@@ -15030,8 +15036,9 @@ function updateTargetHighlights(time: number) {
       || ((gameState.phase as string) === 'choosing-necronomicon-tomb' && object.kind === 'tomb' && !object.phylacteryType)
     ));
     const validReplacementPhylactery = (gameState.phase as string) === 'choosing-wreckna-phylactery-replace' && object?.phylacteryOwnerId === (gameState as GameState & { wrecknaPhylacteryChoice?: { casterId: PlayerId } | null }).wrecknaPhylacteryChoice?.casterId && Boolean(object?.phylacteryType);
-    const validKykObject = canKykTarget && Boolean(object) && !isFixedWallObject(object!) && distance(object!.position, gameState.players[gameState.forceThrow!.casterId].position) === 1;
-    const validMagicObject = canMagicTarget && Boolean(object) && !isFixedWallObject(object!) && (magic!.level >= 2 || distance(object!.position, gameState.players[magic!.casterId].position) <= 5);
+    const movableObject = object && !isImmovableObject(object);
+    const validKykObject = canKykTarget && movableObject && distance(object.position, gameState.players[gameState.forceThrow!.casterId].position) === 1;
+    const validMagicObject = canMagicTarget && movableObject && (magic!.level >= 2 || distance(object.position, gameState.players[magic!.casterId].position) <= 5);
     const replicaOwner = object?.kind === 'spectre-replica' && object.ownerId ? gameState.players[object.ownerId] : null;
     const replicaPerkProtected = Boolean(object && isShadowCloakedPerkTarget(gameState, 'object', object.id));
     const positionalReplicaOwner = replicaOwner && object ? { ...replicaOwner, position: object.position } : null;

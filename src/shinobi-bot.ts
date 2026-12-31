@@ -1,4 +1,4 @@
-import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isFixedWallObject, isNegativeStatusCard, lightsaberMovementPending, lightsaberStackCount, lightsaberTurnEndStacks, pinnedCount,
+import { STARTING_DECKS, cardDefinition, distance, isBurningCard, isImmovableObject, isNegativeStatusCard, lightsaberMovementPending, lightsaberStackCount, lightsaberTurnEndStacks, pinnedCount,
   type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
 
@@ -13,7 +13,7 @@ function shinobiChoices(state: GameState, id: PlayerId): GameCommand[] | undefin
       const power = throwing ? state.forceThrow : state.forcePull;
       if (!power) return [];
       const type = throwing ? 'force-throw-target' : 'force-pull-target';
-      const targets: GameCommand[] = state.objects.filter(object => !isFixedWallObject(object)
+      const targets: GameCommand[] = state.objects.filter(object => !isImmovableObject(object)
         && distance(player.position, object.position) <= power.targetRange)
         .map(object => ({ type, playerId: id, targetId: object.id, targetKind: 'object' }));
       if (!throwing || power.level >= 3) {

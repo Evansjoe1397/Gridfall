@@ -1,5 +1,5 @@
 import {
-  STARTING_DECKS, attackLensesForTarget, flameAbsorptionSources, isBurningCard, isFyrebanksPiloting, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, baseSquareAt, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, lightsaberStackCount, isFixedWallObject, isShallowWater, movementCost, movementPath, pinnedCount,
+  STARTING_DECKS, attackLensesForTarget, flameAbsorptionSources, isBurningCard, isFyrebanksPiloting, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, baseSquareAt, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, lightsaberStackCount, isImmovableObject, isShallowWater, movementCost, movementPath, pinnedCount,
   phaseCardCandidates, prepareOracleDefense, simulateGameCommand, type CardInstance, type CardTypeId, type GameCommand,
   type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
@@ -256,7 +256,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const enemyTurn = state.activePlayerId === enemyId;
     if (!level || enemyTurn && (enemy.actionsRemaining <= 0 || enemy.perkUsed)) return 0;
     const lineObjects = state.objects.filter(object => {
-      if (isFixedWallObject(object) || distance(enemy.position, object.position) > 4) return false;
+      if (isImmovableObject(object) || distance(enemy.position, object.position) > 4) return false;
       const dx = player.position.x - object.position.x, dy = player.position.y - object.position.y;
       const range = object.heavy || object.kind === 'orkk-shield' ? 1 : level >= 2 ? 4 : 3;
       const length = Math.max(Math.abs(dx), Math.abs(dy));

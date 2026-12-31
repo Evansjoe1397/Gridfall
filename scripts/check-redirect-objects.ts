@@ -34,12 +34,11 @@ for (const simultaneousCombatStack of [false, true]) {
     const attacked = step(initial, { type: 'attack', playerId: 'P1', cardInstanceId: 'attack', targetId: 'P2' });
     const result = step(attacked, { type: 'defend', playerId: 'P2', cardInstanceId: 'redirect' });
     assert.equal(result.players.P2.hp, defenderHp, `Level ${guardianLevel} Guardian absorbs Redirect.`);
-    assert.equal(result.objects.some((object) => object.id === 'guardian'), guardianLevel >= 2);
-    if (guardianLevel >= 2) assert.equal(result.objects.find((object) => object.id === 'guardian')?.hp, hp);
+    assert.equal(result.objects.some((object) => object.id === 'guardian'), false);
     const animation = result.objectPushAnimations.find((animation) => animation.objectId === 'guardian');
     assert.equal(animation?.objectCallout?.text, 'Redirect (Spirit Guardian, 1 damage)');
-    assert.equal(Boolean(animation?.destroy), guardianLevel === 1);
-    assert.equal(result.log.some((line) => line.includes('the indestructible Object remained')), guardianLevel >= 2);
+    assert.equal(animation?.destroy, true);
+    assert.equal(result.log.some((line) => line.includes('the indestructible Object remained')), false);
   }
 
   for (const testCase of [

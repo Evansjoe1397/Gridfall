@@ -113,7 +113,7 @@ for (const cardId of ['arch-beam', 'dragon-claws'] as const) {
     assert.equal(animations.length, 1, `${cardId} queues one cast against ${kind}.`);
     assert.equal(animations[0].attackCardId, cardId);
     assert.deepEqual(animations[0].from, initial.objects[0].position);
-    assert.equal(Boolean(animations[0].destroy), kind !== 'spirit-guardian');
+    assert.equal(animations[0].destroy, true);
   }
 }
 const normalJohnBoxAttack = attack(setup('attack-2', 'john-christ'));
@@ -285,11 +285,11 @@ sting.players.P2.position = { x: 2, y: 4 };
 const stung = attack(sting);
 assert.equal(stung.players.P1.merylinSummonActive, true);
 assert.equal(stung.players.P1.hand.some((card) => card.instanceId === 'draw'), true);
-const invincible = setup('light-the-saber');
-Object.assign(invincible.objects[0], { kind: 'spirit-guardian', guardianLevel: 2, ownerId: 'P2' });
-const ignored = attack(invincible);
-assert.equal(ignored.objects.some((object) => object.id === 'target'), true);
-assert.equal(ignored.players.P1.lightsaberBuff, true, 'An invincible target does not cancel self effects');
+const guardian = setup('light-the-saber');
+Object.assign(guardian.objects[0], { kind: 'spirit-guardian', guardianLevel: 2, ownerId: 'P2', heavy: true, hp: 2, maxHp: 2 });
+const destroyedGuardian = attack(guardian);
+assert.equal(destroyedGuardian.objects.some((object) => object.id === 'target'), false);
+assert.equal(destroyedGuardian.players.P1.lightsaberBuff, true, 'Destroying a Guardian still applies self effects');
 const entombed = setup('hex', 'wreckna');
 entombed.players.P1.wrecknaInsideTombId = 'occupied-tomb';
 entombed.players.P2.position = { x: 2, y: 3 };

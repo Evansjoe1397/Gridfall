@@ -1,6 +1,6 @@
 import {
   STARTING_DECKS, arcaneMisslePath, cardDefinition, chainLightningCanTarget, distance, effectiveAttackRange, hasLineOfSight,
-  forcedStatusCount, isBurningCard, isFixedWallObject, isNegativeStatusCard, magicHandDestinationValid, pinnedCount,
+  forcedStatusCount, isBurningCard, isImmovableObject, isNegativeStatusCard, magicHandDestinationValid, pinnedCount,
   type CardTypeId, type GameCommand, type GameState, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
 import { botArenaCells, createNagrandPlanner } from './nagrand-bot-core.ts';
@@ -20,7 +20,7 @@ function loganChoices(state: GameState, id: PlayerId): GameCommand[] | undefined
         .map(card => ({ type, playerId: id, cardInstanceId: card.instanceId }));
     }
     case 'choosing-preparation-teleport':
-      return state.objects.filter(object => !isFixedWallObject(object) && hasLineOfSight(state, player.position, object.position))
+      return state.objects.filter(object => !isImmovableObject(object) && hasLineOfSight(state, player.position, object.position))
         .map(object => ({ type: 'preparation-teleport', playerId: id, objectId: object.id }));
     case 'choosing-shizzle-destination':
       return botArenaCells(state).filter(to => {
@@ -56,7 +56,7 @@ function loganChoices(state: GameState, id: PlayerId): GameCommand[] | undefined
     case 'choosing-magic-hand-target': {
       const level = state.magicHand?.level;
       if (!level) return [];
-      const targets: GameCommand[] = state.objects.filter(object => !isFixedWallObject(object)
+      const targets: GameCommand[] = state.objects.filter(object => !isImmovableObject(object)
         && (level > 1 || distance(player.position, object.position) <= 5))
         .map(object => ({ type: 'magic-hand-target', playerId: id, targetId: object.id, targetKind: 'object' }));
       if (level === 3) {
