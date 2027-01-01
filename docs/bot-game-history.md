@@ -145,6 +145,25 @@ The planner values stored Charges and Burning resistance. It simulates Fire Shie
 
 `check:fyrebanks-bot` covers the Box-assisted Dash, two-Lens finish, and Ray into Immolate from the archived Fyrebanks ladder, plus an alternative Dash landing away from Orkk's Lens collision. It also covers matchup Focus, choosing when to discharge, Fire Shield replies to hidden attacks, Lens selections, and Fyrestarter landing. The bot match and Worker checks exercise the normal integration.
 
+## January 1, 2027 — Mortal Kombat ladder with human Wreckna
+
+The human Wreckna won all five completed matches. The sixth, against Shinobi, was unfinished at Round 21. Client timelines came from dirty builds `592c3ef`, `b6b5761` and `7c636c9`. While a Phylactery stands and Wreckna's trait is not blocked, The Lich cannot fall below 1 HP. Bots had a Phylactery in front of them on 70 turns, could have destroyed one with the Cards in Hand on 39, and attacked one on four.
+
+- `1798738826946-hwd3i1r`, The Trench, Da Orkk. At 1434 the bot had a Free Move route to the Phylactery and attacked Wreckna instead. At 1706 it stood beside one with The Lich at 3 HP and walked away.
+- `1798797247108-5nfjnc8`, The Trench, Fyrebanks. Wreckna sat at 1 HP from Round 11 to Round 16 behind two Phylacteries. At 1495 and 1694 the bot could reach one and did not.
+- `1798742738746-p9gl11g`, The Trench, Shinobi. Wreckna stayed at 1–3 HP from Round 12. At 2195 one Phylactery of Might at G5 kept The Lich at 1 HP. With the Card drawn in the match, the revised planner attacks it from F4 and throws a Tomb for the finish.
+- `1798740985104-om6ent3`, Nagrand, John Christ. One Phylactery of Might stood from Round 4 to Round 19. At 571 the bot can break both in one turn.
+- `1798741826139-ibxfd4n`, The Pipe, Long Hat Logan. At 2439 Snowball breaks a Phylactery the recorded bot left standing.
+- `1798730063251-fq4u9ot`, The Pipe, Fyrebanks. An early Round 4 Phylactery was in reach at 381.
+
+No move-by-move recording of a human playing against a human Wreckna was available. Summaries of 14 online matches show that players who beat Wreckna destroyed about 0.66 Objects per Round and players who lost about 0.46. Bots in these six matches destroyed about 0.30. The counts include ordinary Boxes and Tombs, so they support the direction but not any specific line.
+
+The shared planner now scores every standing enemy Phylactery as a threat. The score grows as Wreckna drops from 12 to 3 HP, and the last guard matters most. It prefers the cheapest Attack Card that reaches one, follows Free Move routes that end beside one, and walks closer when none is in reach. Profile penalties for attacking Boxes do not apply to an infused Box. Phylactery type and owner are public, and nothing changes against other characters.
+
+Replaying all 96 recorded bot turns with scripted replies raised destroyed Phylacteries from 9 to 54. Direct Damage to Wreckna fell slightly from 15 to 13. In 54 seeded matches against a scripted stand-in Wreckna, covering all six bots and three arenas, wins rose from 37 to 48. The average match shortened from 23 to 16 Rounds. Fyrebanks improved most (2 to 6 of 9) and remains the weakest at 6, followed by Da Orkk at 7. The stand-in is weaker than the human, so these are relative results.
+
+`check:wreckna-counter-bot` covers six sanitized positions, including the Shinobi finish with and without the recorded draw, plus Summoned Merylin and a position without Phylacteries.
+
 ## Future bots
 
 Every new bot entry point must declare controller roles when calling `debugRecorder.start`. Hotseat passes the actual participant IDs and characters and marks P2 in duels and P2/P3 in solo Lordaeron as bots. Keep exactly one human for archive eligibility and use the same recording pipeline. Planner and Worker versions should remain identifiable through the existing build metadata.

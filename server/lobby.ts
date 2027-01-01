@@ -1,6 +1,9 @@
 import { DUEL_ARENAS, LORDAERON_ARENA, type ArenaId } from '../shared/arenas.ts';
 import { createBestOfThreeState, createLordaeronMultiplayerState, createMultiplayerState, enablePerkMode,
   type BestOfThreeMode, type CharacterId, type GameState, type PlayerId } from '../shared/game.ts';
+import type { GameStateWithMerylinLooks, MerylinLook, MerylinLooks } from '../shared/merylin-look.ts';
+import type { GameStateWithOrkkLooks, OrkkLook, OrkkLooks } from '../shared/orkk-look.ts';
+import type { CharacterLooks, GameStateWithCharacterLooks } from '../shared/character-look.ts';
 import type { ClientMessages, GameFormat, JoinOptions, OnlineLobbyState } from '../shared/protocol.ts';
 
 export class Lobby {
@@ -13,6 +16,9 @@ export class Lobby {
   private selections: OnlineLobbyState['selections'] = {};
   private characters: OnlineLobbyState['characters'] = {};
   private pairs: OnlineLobbyState['seriesCharacters'] = {};
+  private looks: MerylinLooks = {};
+  private orkkLooks: OrkkLooks = {};
+  private characterLooks: CharacterLooks = {};
   private started = false;
 
   constructor(options: JoinOptions) {
@@ -40,6 +46,9 @@ export class Lobby {
       delete this.selections[seat];
       delete this.characters[seat];
       delete this.pairs[seat];
+      delete this.looks[seat];
+      delete this.orkkLooks[seat];
+      delete this.characterLooks[seat];
     }
     return seat;
   }
@@ -47,6 +56,25 @@ export class Lobby {
   setPerkMode(seat: PlayerId, enabled: boolean) {
     if (seat !== 'P1' || this.started || Object.keys(this.characters).length) return false;
     this.perkMode = enabled;
+    return true;
+  }
+
+  // A model is presentation only, so it may still change after a character is confirmed.
+  setMerylinLook(seat: PlayerId, look: MerylinLook) {
+    if (this.started || (this.looks[seat] ?? 'classic') === look) return false;
+    this.looks[seat] = look;
+    return true;
+  }
+
+  setOrkkLook(seat: PlayerId, look: OrkkLook) {
+    if (this.started || (this.orkkLooks[seat] ?? 'classic') === look) return false;
+    this.orkkLooks[seat] = look;
+    return true;
+  }
+
+  setCharacterLook(seat: PlayerId, { character, look }: ClientMessages['set-character-look']) {
+    if (this.started || (this.characterLooks[seat]?.[character] ?? 'classic') === look) return false;
+    this.characterLooks[seat] = { ...this.characterLooks[seat], [character]: look };
     return true;
   }
 
@@ -74,6 +102,12 @@ export class Lobby {
       ? createLordaeronMultiplayerState({ P1: P1!, P2: P2!, P3: P3! })
       : createMultiplayerState({ P1: P1!, P2: P2!, P3: P3! }, this.arena);
     if (this.perkMode && !game.perkMode) enablePerkMode(game);
+    (game as GameState & GameStateWithMerylinLooks).merylinLooks = { ...this.looks };
+    if (game.series) game.series.merylinLooks = { ...this.looks };
+    (game as GameState & GameStateWithOrkkLooks).orkkLooks = { ...this.orkkLooks };
+    if (game.series) game.series.orkkLooks = { ...this.orkkLooks };
+    (game as GameState & GameStateWithCharacterLooks).characterLooks = { ...this.characterLooks };
+    if (game.series) game.series.characterLooks = { ...this.characterLooks };
     this.started = true;
     return { character, game };
   }
@@ -82,7 +116,8 @@ export class Lobby {
     const series = this.format === 'bo3';
     return {
       perkMode: this.perkMode, playerCount: this.seats.size, requiredPlayerCount: this.capacity,
-      selections: { ...this.selections }, characters: { ...this.characters }, seriesCharacters: { ...this.pairs },
+      selections: { ...this.selections }, characters: { ...this.characters }, seriesCharacters: { ...this.pairs }, merylinLooks: { ...this.looks }, orkkLooks: { ...this.orkkLooks },
+      characterLooks: { ...this.characterLooks },
       seriesMode: series ? this.seriesMode : null, started: this.started,
       arena: series ? 'Nagrand, Trench, Pipe (random order)' : this.arena === 'lordaeron' ? LORDAERON_ARENA.name : DUEL_ARENAS[this.arena].name,
       mode: this.format === 'ffa' ? 'Free For All' : series ? `Best-of-Three · ${this.seriesMode === 'tournament' ? 'The Tournament' : '1 versus 1'}` : '1 versus 1',

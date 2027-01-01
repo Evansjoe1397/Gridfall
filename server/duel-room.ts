@@ -104,6 +104,24 @@ export abstract class GridfallRoom extends Room {
       this.diagnostics.record('lobby.perk-mode', { enabled });
       this.broadcastLobby();
     });
+    this.listenFor('set-merylin-look', (client, look) => {
+      const seat = this.seats.get(client.sessionId)!;
+      if (!this.lobby.setMerylinLook(seat, look)) return;
+      this.diagnostics.record('lobby.merylin-look', { seat, look }, 'telemetry');
+      this.broadcastLobby();
+    });
+    this.listenFor('set-orkk-look', (client, look) => {
+      const seat = this.seats.get(client.sessionId)!;
+      if (!this.lobby.setOrkkLook(seat, look)) return;
+      this.diagnostics.record('lobby.orkk-look', { seat, look }, 'telemetry');
+      this.broadcastLobby();
+    });
+    this.listenFor('set-character-look', (client, choice) => {
+      const seat = this.seats.get(client.sessionId)!;
+      if (!this.lobby.setCharacterLook(seat, choice)) return;
+      this.diagnostics.record('lobby.character-look', { seat, ...choice }, 'telemetry');
+      this.broadcastLobby();
+    });
     this.listenFor('ready', (client) => { this.diagnostics.record('client.ready', { seat: this.seats.get(client.sessionId) }); this.sendSnapshot(client); });
     this.listenFor('debug-export', (client, raw) => this.exportDiagnostics(client, raw));
     this.listenFor('match-replay-request', (client, id) => {

@@ -154,7 +154,7 @@ for (const stack of [false, true]) {
     assert.equal(state.players.P1.lensBurningReady, undefined);
     state = acknowledge(state);
     assert.equal(burning(state, 'P2'), 1, 'Lens applies once even when the Attack Card effect is cancelled.');
-    assert.equal(burning(state, 'P1'), 0, 'Late Burning cannot trigger Fire Shield retaliation in this combat.');
+    assert.equal(burning(state, 'P1'), 0); assert.ok(!state.players.P1.hand.some((card) => card.cardId === 'headache'), 'Late Burning cannot trigger Fire Shield retaliation in this combat.');
     assert.equal(state.pendingLensBurning, undefined);
     state = step(state, { type: 'ack-combat', playerId: 'P1' }); assert.equal(burning(state, 'P2'), 1);
   }

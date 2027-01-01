@@ -379,6 +379,6 @@ const renderer = parsed.statements.find((node) => ts.isFunctionDeclaration(node)
 const output = { dataset: {}, className: '', innerHTML: '', style: { setProperty() {} }, querySelector() { return null; } };
 const hudState = setup(); hudState.players.P1.pyroCharges = 2;
 const code = ts.transpileModule(renderer.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-const render = runInNewContext(code + '\nrenderFighter;', { gameState: hudState, byId: () => output, playerUiColor: () => '#fff', combatImpactUiDeferred: () => false, renderHudPortrait: () => {}, characterProfile: () => '', playerAbilityIcon: () => '', playerStatusIcons: () => '', escapeHtml: (value: string) => value });
+const render = runInNewContext(code + '\nrenderFighter;', { gameState: hudState, byId: () => output, playerUiColor: () => '#fff', combatImpactUiDeferred: () => false, renderHudPortrait: () => {}, characterProfile: () => '', orkkLookFor: () => 'classic', playerAbilityIcon: () => '', playerStatusIcons: () => '', escapeHtml: (value: string) => value });
 render('P1', 1); assert.match(output.innerHTML, /Pyro Charges: 2\/3/); assert.equal((output.innerHTML.match(/class="filled"/g) ?? []).length, 2);
 console.log('Pyro Charges checks passed: routing, nearest/ties, transfer, healing, discharge/no target, controlled Dash, no incidental charges, HUD and visuals.');

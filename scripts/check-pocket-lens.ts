@@ -144,7 +144,7 @@ for (const stack of [false, true]) {
   state = acknowledge(fight(state, 'defend-1', false, true));
   assert.deepEqual(state.players.P1.position, cell('B4'), 'Magnified Attack retreats opposite the incoming Lens leg.'); assert.equal(lenses(state).length, 2); assert.deepEqual(lenses(state)[1].position, cell('D4'));
   state = acknowledge(fight(setup(stack), 'fire-shield'));
-  assert.equal(burning(state), 1); assert.equal(burning(state, 'P1'), 1, 'Pocket Lens Burning precedes Fire Shield retaliation.');
+  assert.equal(burning(state), 1); assert.equal(burning(state, 'P1'), 0); assert.equal(state.players.P1.hand.filter((card) => card.cardId === 'headache').length, 1, 'Pocket Lens Burning precedes Fire Shield Headache retaliation.');
   state = setup(stack); assert.ok(modifySquare(state, cell('C4'), 'patch-of-flames'));
   state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 1, 'Forced retreat pays Burning once on leaving the Patch.'); assert.equal(state.players.P1.pyroCharges, 0);
   state = setup(stack); state.players.P1.hp = 1; state.players.P2.flameWard = { level: 2, triggered: false };

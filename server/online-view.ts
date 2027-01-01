@@ -12,7 +12,7 @@ type Source = OnlineSource & {
 // New top-level continuations must be reviewed before going on the wire.
 const fields = new Set(`
   online boardSize turn activePlayerId phase players objects elevations arenaId roundFirstPlayerId
-  simultaneousCombatStack series matchStartedAt matchEndedAt perkMode winner log damageLog privateNotice
+  simultaneousCombatStack series matchStartedAt matchEndedAt perkMode merylinLooks orkkLooks characterLooks winner log damageLog privateNotice
   objectPushAnimations spellProjectiles blessingAnimations pendingAttack combatReveal perkUndoRevision
   lordaeronPlacement openingSetup questPhases squareModifications flameSquareCreators flameVisits
   appleObjects swampPickups pipeTurnIndex pipeFloodUntil fyrebanksShovedDelayMs fyrebanksControlledBurningDash
@@ -150,9 +150,9 @@ export function onlineView(source: Source, seat?: PlayerId, log = publicBattleLo
     && !(defender && attack.oracleAttackRevealed);
   if (hidden) {
     const { attackerId, defenderId, attackerPosition, defenderPosition, attackerBody, defenderBody,
-      attackerReplicaId, defenderReplicaId, defenderTombId } = attack;
+      attackerReplicaId, defenderReplicaId, defenderTombId, wisdomDefenseBonus } = attack;
     online.concealedAttack = { attackerId, defenderId, attackerPosition, defenderPosition, attackerBody, defenderBody,
-      attackerReplicaId, defenderReplicaId, defenderTombId,
+      attackerReplicaId, defenderReplicaId, defenderTombId, wisdomDefenseBonus,
       oracleInstanceId: defender ? attack.oracleInstanceId : undefined,
       oracleRequiredInstanceIds: defender ? attack.oracleRequiredInstanceIds : undefined };
   }

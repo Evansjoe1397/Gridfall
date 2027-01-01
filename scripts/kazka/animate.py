@@ -98,7 +98,56 @@ class Puppet:
                 self.soft[n] = (70, 8.5, .45) if n == "Hair1" else (46, 6.4, .50)
             elif n.startswith("Sash"):
                 self.soft[n] = (50, 5.6, .30)
+        self.gown()
         self.reset()
+
+    def gown(self):
+        """Sample the underskirt so the legs can press against the cloth itself, not only its bones."""
+        a, z = (v.ravel() for v in np.meshgrid(np.linspace(0, tau, 40, endpoint=False), np.linspace(1.02, .05, 14), indexing="ij"))
+        rx, ry, shift = F.skirt_profile(z)
+        # The underskirt hangs a tenth inside the profile, and its pleats reach further in.
+        cloth = np.stack([(rx * .90 - .012) * np.sin(a), shift - (ry * .90 - .012) * np.cos(a), z], -1)
+        weights = F.skirt_weights(cloth)
+        self.bones = ["Hips"] + [f"Skirt{i}{part}" for i in range(F.SKIRT_ANGLES) for part in "AB"]
+        self.share = np.stack([weights[:, F.BONES.index(n)] for n in self.bones])
+        self.cloth = np.stack([cloth - np.array(self.head[n]) for n in self.bones])
+        self.outward = np.stack([np.sin(a), -np.cos(a), 0 * a], -1)
+        # A push at height z turns a joint by its distance from the hinge.
+        self.lever = np.stack([np.clip((self.head[n].z - z) / max(.01, -self.axis[n].z), .35, 1.2) for n in self.bones])
+
+    def press(self, D, pos):
+        """Lay the skirt over both legs: no part of the cloth may rest inside a limb."""
+        centres, radii = [], []
+        for side in ("Left", "Right"):
+            for a, r0, r1 in ((f"{side}UpLeg", .080, .052), (f"{side}Leg", .052, .034), (f"{side}Foot", .034, .020)):
+                for t in np.linspace(0, 1, 9):
+                    centres.append(pos[a] + D[a] @ self.axis[a] * float(t))
+                    radii.append(r0 + (r1 - r0) * t + .020)
+        centres, radii = np.array(centres), np.array(radii)
+        skirt = self.bones[1:]
+        for _ in range(24):
+            turn = {n: np.array(D[n].to_matrix()) for n in self.bones}
+            points = sum(self.share[i][:, None] * (self.cloth[i] @ turn[n].T + np.array(pos[n])) for i, n in enumerate(self.bones))
+            out = self.outward @ turn["Hips"].T
+            reach = centres[None] - points[:, None]
+            along = np.einsum("pck,pk->pc", reach, out)
+            across = np.maximum(radii ** 2 - (reach ** 2).sum(-1) + along ** 2, 0)
+            need = np.where(across > 0, along + np.sqrt(across), 0).max(1).clip(0, .20)
+            if need.max() < .002:
+                break
+            for i, n in enumerate(skirt, 1):
+                push = need * self.share[i] / self.lever[i]
+                k = int(push.argmax())
+                shove = Vector(out[k]) * float(push[k]) * .4
+                q = self.parent[n]
+                before = pos[n]
+                pos[n] = pos[q] + D[q] @ (self.head[n] - self.head[q])
+                self.tip[n] = self.tip[n] + (pos[n] - before) + shove
+                self.tip[n] = pos[n] + (self.tip[n] - pos[n]).normalized() * self.axis[n].length
+                if shove.length > 1e-6:  # Contact stops the cloth from swinging into the leg.
+                    away = shove.normalized()
+                    self.speed[n] = self.speed[n] - away * min(0, self.speed[n].dot(away))
+                D[n] = swing(D[q] @ self.axis[n], self.tip[n] - pos[n]) @ D[q]
 
     def reset(self):
         self.tip, self.speed = {}, {}
@@ -201,6 +250,7 @@ class Puppet:
                 tip = pos[n] + (tip - pos[n]).normalized() * length
             self.tip[n], self.speed[n] = tip, speed
             D[n] = swing(base, tip - pos[n]) @ D[q]
+        self.press(D, pos)
         return D, pos
 
     def collide(self, n, tip, pos, D):
@@ -282,21 +332,25 @@ def bake(arm, name, keys, loop=False, wind=(0, 0, 0), overlay=None, step=1, pupp
             for i in range(count + 1):
                 values[n][i] = values[n][i] @ Quaternion().slerp(fix, F.ramp(i / count, .55, 1).item())
         lift[count] = lift[0]
-    frames = [i for i in range(count + 1) if i % step == 0 or i == count]
     for b in bones:
         b.rotation_mode = "QUATERNION"
-        for i in frames:
+        # Blinks, glances and syllables are too quick for a thinned clip.
+        thin = 1 if b.name == "Jaw" or b.name.endswith(("Lid", "Eye")) else step
+        for i in range(count + 1):
+            if i % thin and i != count:
+                continue
+            # Clips start at zero: the exporter keeps timeline seconds.
             b.rotation_quaternion = values[b.name][i]
-            b.keyframe_insert("rotation_quaternion", frame=i + 1, group=b.name)
+            b.keyframe_insert("rotation_quaternion", frame=i, group=b.name)
             if b.name == "Hips":
                 b.location = lift[i]
-                b.keyframe_insert("location", frame=i + 1, group=b.name)
+                b.keyframe_insert("location", frame=i, group=b.name)
     data = arm.animation_data
     slot = data.action_slot
     data.action = None
     nla = data.nla_tracks.new()
     nla.name = name
-    strip = nla.strips.new(name, 1, action)
+    strip = nla.strips.new(name, 0, action)
     strip.action_slot = slot
     nla.mute = True
     print("CLIP", name, f"{length:.2f}s")
@@ -314,7 +368,8 @@ def breathe(p, t, period=3.0):
 def blinks(*times):
     def apply(p, t):
         for b in times:
-            p["blink"] = max(p["blink"], max(0, 1 - abs(t - b) / .10))
+            # The lids stay shut for a whole frame wherever the blink falls between keys.
+            p["blink"] = max(p["blink"], min(1, max(0, 1.3 * (1 - abs(t - b) / .12))))
     return apply
 
 
@@ -347,21 +402,24 @@ def layers(*fs):
     return apply
 
 
-def stride(period, reach, height, bob, crouch, sway):
-    """Heel-to-toe foot paths under the gown, with counter-turning hips."""
+def stride(period, reach, height, bob, crouch, sway, stance=.56, rise=.9):
+    """Heel-to-toe foot paths under the gown, with counter-turning hips.
+
+    A planted foot travels 2 * reach in stance * period; src/kazkaModel.ts moves her at that speed.
+    """
     def apply(p, t):
         ph = t / period
         for s, offset, sign in (("l", 0, 1), ("r", .5, -1)):
             u = (ph + offset) % 1
-            if u < .56:
-                y, z = -reach + 2 * reach * (u / .56), 0
+            if u < stance:
+                y, z = -reach + 2 * reach * (u / stance), 0
             else:
-                k = (u - .56) / .44
+                k = (u - stance) / (1 - stance)
                 e = k * k * (3 - 2 * k)
                 y, z = reach - 2 * reach * e, height * math.sin(math.pi * k)
             p[s + "t"] = np.array((sign * .072, .02 + y, .115 + z))
             p[s + "h"] = p[s + "h"] + np.array((0, (.035 + reach * .12) * math.cos(tau * (ph + offset)), .012 * math.sin(tau * (ph + offset) * 1)))
-        p["hips"] = p["hips"] + np.array((sway * .012 * math.sin(tau * ph + .6), 0, -crouch + bob * math.cos(2 * tau * ph + .9)))
+        p["hips"] = p["hips"] + np.array((sway * .012 * math.sin(tau * ph + .6), 0, -crouch + bob * math.cos(2 * tau * ph + rise)))
         p["turn"] = p["turn"] + np.array((0, 1.6 * sway * math.sin(tau * ph + .6), 5.5 * math.cos(tau * ph)))
         p["chest"] = p["chest"] + np.array((0, -1.2 * sway * math.sin(tau * ph + .6), -8 * math.cos(tau * ph)))
         p["head"] = p["head"] + np.array((-1.0 * math.cos(2 * tau * ph), 0, 2.4 * math.cos(tau * ph)))
@@ -386,10 +444,11 @@ def all_clips(arm):
         speech((1.5, 2.6), (2.85, 3.7), (4.9, 5.7), (5.9, 6.6)), glances((1.2, -9, 1), (3.95, 0, 0), (4.7, 9, 0), (6.8, 0, 3), (7.6, 0, 0))), step=2)
     hold = dict(lh=(.200, -.240, 1.300), lf=(-.12, -.55, -.82), lp=(-.92, 0, .2), rh=(-.200, -.240, 1.300), rf=(.12, -.55, -.82), rp=(.92, 0, .2),
                 spine=(3, 0, 0), chest=(2, 0, 0), head=(-4, 0, 0))
-    bake(arm, "Walk", [(0, hold), (1.0, {})], True, (0, .22, 0), stride(1.0, .165, .06, .012, .030, 1), step=2)
+    bake(arm, "Walk", [(0, hold), (.7, {})], True, (0, .22, 0), stride(.7, .28, .035, .012, .040, 1, .52))
     dash = dict(lh=(.330, -.020, 1.330), lf=(.42, .25, -.86), lp=(-.8, .5, -.1), le=(.6, 1, .2), rh=(-.330, -.020, 1.330), rf=(-.42, .25, -.86), rp=(.8, .5, -.1), re=(-.6, 1, .2),
                 turn=(9, 0, 0), spine=(8, 0, 0), chest=(4, 0, 0), neck=(-8, 0, 0), head=(-11, 0, 0))
-    bake(arm, "Run", [(0, dash), (.6333, {})], True, (0, .62, .05), stride(.6333, .30, .15, .022, .055, 1.2))
+    # Both feet leave the ground between strides, so the hips dip at each landing.
+    bake(arm, "Run", [(0, dash), (.5, {})], True, (0, .50, .05), stride(.5, .28, .05, .022, .045, 1.2, .30, 1.26))
 
     release = dict(spine=(10, 0, 0), chest=(9, 0, 6), head=(-10, 0, -4), hips=(0, -.05, -.030))
     # Qombucha: cup the brew, stir it, lift it overhead and hurl it.

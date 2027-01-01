@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import {
-  CARDS, applyCommand, cardDefinition, createHotseatTestState, isBurningCard, isNegativeStatusCard, lightsaberStackCount, MAX_LIGHTSABER_STACKS, pinnedCount,
+  CARDS, addForcedStatusCard, applyCommand, cardDefinition, createHotseatTestState, isBurningCard, isNegativeStatusCard, lightsaberStackCount, MAX_LIGHTSABER_STACKS, pinnedCount,
   resolveMultiplayerCombatStack, spiritGuardianEnemyPenalty,
   type CardTypeId, type GameCommand, type GameState, type HotseatCharacterId, type PlayerState,
 } from '../shared/game.ts';
@@ -47,7 +47,7 @@ function acknowledge(state: GameState): GameState {
 }
 
 assert.equal(cardDefinition({ instanceId: '', cardId: 'not-a-shinobi' }).effectText,
-  'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any were cleared, removed, or blocked.');
+  'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any Status Cards were blocked in this combat.');
 const negativeCards = CARDS.filter((card) => card.kind === 'status' && card.negative).map((card) => card.id);
 assert.ok(negativeCards.includes('burning') && negativeCards.includes('panic') && negativeCards.includes('grave-chill'));
 
@@ -75,7 +75,7 @@ for (const stack of [false, true]) {
   assert.equal(spiritGuardianEnemyPenalty(guardianState, guardianState.players.P2), 1);
   const protectedFromAura = acknowledge(reveal(guardianState));
   assert.equal(spiritGuardianEnemyPenalty(protectedFromAura, protectedFromAura.players.P2), 0, 'Protection suppresses an adjacent enemy Guardian penalty.');
-  assert.equal(protectedFromAura.players.P2.hp, 9, 'Suppressing Spirit Guardian\'s Judgment qualifies for healing.');
+  assert.equal(protectedFromAura.players.P2.hp, 8, 'Suppressing Spirit Guardian\'s Judgment is not a blocked Status Card.');
   const auraAfterExpiry = step(protectedFromAura, { type: 'end-turn', playerId: 'P1' });
   assert.equal(spiritGuardianEnemyPenalty(auraAfterExpiry, auraAfterExpiry.players.P2), 1, 'The aura applies again once protection expires.');
 
@@ -118,9 +118,9 @@ for (const stack of [false, true]) {
   assert.equal(cleaned.movementRemaining, 3, 'Only the restored effective MOV is available.');
   assert.ok(cleaned.lightsaberBuff && cleaned.hand.some((card) => card.instanceId === 'blessing'));
   assert.equal(cleaned.hand.find((card) => card.instanceId === 'marked-attack')?.soulStrikeForcedUse, 'attack');
-  assert.equal(cleaned.hp, shown.players.P2.hp + 1);
-  assert.equal(cleaned.matchStats?.hitPointsHealed, 1);
-  assert.deepEqual(cleaned.shinobiTurnProtection, { rewarded: true });
+  assert.equal(cleaned.hp, shown.players.P2.hp, 'Clearing statuses he already had does not heal.');
+  assert.equal(cleaned.matchStats?.hitPointsHealed ?? 0, 0);
+  assert.deepEqual(cleaned.shinobiTurnProtection, { rewarded: false });
 
   state = setup('hello-there', stack);
   state.players.P2.hand.push({ instanceId: 'pin', cardId: 'pinned' });
@@ -128,7 +128,7 @@ for (const stack of [false, true]) {
   const hello = reveal(state);
   assert.equal(hello.combatReveal?.afterCombatAttackDamage, 2, 'Pinned-based after-combat Damage still applies.');
   state = acknowledge(hello);
-  assert.equal(state.players.P2.hp, 7, 'Hello There deals 2 Damage and the status cleanse restores 1 HP.');
+  assert.equal(state.players.P2.hp, 7, 'Hello There deals 2 Damage and the blocked Headache restores 1 HP.');
   assert.ok(!state.players.P2.hand.some(isNegativeStatusCard), 'Hello There cannot add Headache.');
 
   const preCombat = acknowledge(reveal(setup('bone-chill', stack, 'wreckna')));
@@ -174,11 +174,11 @@ for (const stack of [false, true]) {
   state.players.P2.hand.push({ instanceId: 'burn', cardId: 'burning' });
   state = acknowledge(reveal(state));
   assert.equal(state.phase, 'dance-through');
-  const hpAfterCleanse = state.players.P2.hp;
+  assert.equal(state.players.P2.hp, 8, 'Removing the old Burning Card does not heal.');
   state = step(state, { type: 'move', playerId: 'P1', to: { x: 4, y: 3 } });
   state = step(state, { type: 'move', playerId: 'P1', to: { x: 5, y: 3 } });
   assert.equal(state.players.P2.pinnedStacks, 0, 'The Dance Through follow-up cannot apply Pinned.');
-  assert.equal(state.players.P2.hp, hpAfterCleanse, 'A delayed prevented effect cannot heal a second time.');
+  assert.equal(state.players.P2.hp, 9, 'Blocking Pinned from the Dance Through movement heals.');
 
   state = acknowledge(reveal(setup('pyrodash', stack, 'fyrebanks')));
   assert.equal(state.players.P2.hp, 9, 'Blocking Burning from a Pyrodash pass also qualifies.');
@@ -207,7 +207,7 @@ for (const stack of [false, true]) {
   state = acknowledge(step(state, { type: 'pass-defense', playerId: 'P2' }));
   assert.equal(state.players.P2.pinnedStacks, 0, 'Protection blocks Pinned from a later attack in the same turn.');
   assert.ok(state.players.P2.hp < 9, 'Later normal combat Damage still applies.');
-  assert.equal(state.players.P2.matchStats?.hitPointsHealed, 1, 'Later blocked effects do not heal a second time.');
+  assert.equal(state.players.P2.matchStats?.hitPointsHealed, 1, 'The blocked Pinned of Light the Saber healed; the later Attack did not.');
   const round = state.turn;
   state = step(state, { type: 'end-turn', playerId: 'P1' });
   assert.equal(state.activePlayerId, 'P2');
@@ -228,10 +228,10 @@ for (const stack of [false, true]) {
   state = step(state, { type: 'decay-target', playerId: 'P1', targetId: 'P2' });
   assert.equal(state.players.P2.hexMovementPenalty ?? 0, 0, 'A later Perk cannot steal MOV or add a debuff.');
   assert.equal(state.players.P1.decayMovementBonus ?? 0, 0);
-  assert.equal(state.players.P2.hp, 9, 'The first later prevented effect can trigger the heal.');
+  assert.equal(state.players.P2.hp, 8, 'Effects blocked after this combat do not heal.');
   state = step(state, { type: 'play-free-action', playerId: 'P1', cardInstanceId: 'boomerang' });
   state = step(state, { type: 'boomerang-target', playerId: 'P1', targetId: 'P2' });
-  assert.equal(state.players.P2.hp, 8, 'Boomerang still deals 1 Damage at Range 2.');
+  assert.equal(state.players.P2.hp, 7, 'Boomerang still deals 1 Damage at Range 2.');
   assert.equal(state.spellProjectiles.find((projectile) => projectile.style === 'boomerang')?.damage, 1);
 
   state = setup('attack-2', stack);
@@ -244,6 +244,41 @@ for (const stack of [false, true]) {
   assert.deepEqual(state.players.P2.position, { x: 3, y: 3 }, 'Force Pull still moves Shinobi.');
   assert.equal(state.players.P2.hp, 8, 'A pull alone cannot trigger the heal.');
 
+  // A later Attack never heals through ongoing protection alone, but using the Card again can.
+  for (const defendAgain of [false, true]) {
+    state = setup('attack-2', stack);
+    state.players.P1.hand.push({ instanceId: 'next-attack', cardId: 'hello-there' });
+    state.players.P2.hand.push({ instanceId: 'next-defense', cardId: 'not-a-shinobi' });
+    state = acknowledge(reveal(state));
+    assert.equal(state.players.P2.hp, 8);
+    state.players.P1.actionsRemaining = 1;
+    state = step(state, { type: 'attack', playerId: 'P1', targetId: 'P2', cardInstanceId: 'next-attack' });
+    state = step(state, defendAgain ? { type: 'defend', playerId: 'P2', cardInstanceId: 'next-defense' } : { type: 'pass-defense', playerId: 'P2' });
+    if (state.phase === 'choosing-combat-stack') state = resolveMultiplayerCombatStack(state, {}).state;
+    state = acknowledge(state);
+    assert.ok(!state.players.P2.hand.some(isNegativeStatusCard), 'Headache stays blocked.');
+    assert.equal(state.players.P2.matchStats?.hitPointsHealed ?? 0, Number(defendAgain));
+  }
+
+  // Several blocked Status Cards still restore only 1 Hit Point.
+  state = acknowledge(reveal(setup('enforce', stack, 'john-christ')));
+  assert.equal(state.players.P2.hp, 9);
+
+  // A Perk Status Card after combat, then a magnified Attack's queued Burning.
+  state = setup('attack-2', stack);
+  state.players.P1.attackRange = 2;
+  state.players.P1.position = { x: 2, y: 3 };
+  state = acknowledge(reveal(state));
+  assert.ok(!addForcedStatusCard(state, state.players.P2, 'headache', 'hand', 'P1', 'perk'));
+  assert.equal(state.players.P2.hp, 8, 'A Status Card blocked after the combat does not heal.');
+  state = step(setup('attack-2', stack, 'fyrebanks'), { type: 'attack', playerId: 'P1', targetId: 'P2', cardInstanceId: 'attack' });
+  state.pendingAttack!.lensBurning = true;
+  state = step(state, { type: 'defend', playerId: 'P2', cardInstanceId: 'defense' });
+  if (state.phase === 'choosing-combat-stack') state = resolveMultiplayerCombatStack(state, {}).state;
+  state = acknowledge(state);
+  assert.equal(state.players.P2.hp, 9, 'Blocking the Burning due from this magnified Attack heals.');
+  assert.ok(!state.players.P2.hand.some(isNegativeStatusCard));
+
   for (const [defenseId, opponent] of [['brain-freeze', 'wreckna'], ['blessed-swiftness', 'john-christ']] as const) {
     state = createHotseatTestState(true, 'shinobi', 2, opponent);
     Object.assign(state, { phase: 'active', activePlayerId: 'P1', objects: [], elevations: {}, simultaneousCombatStack: stack });
@@ -255,7 +290,7 @@ for (const stack of [false, true]) {
       position: { x: 4, y: 3 }, hand: [{ instanceId: 'defense', cardId: defenseId }], deck: [], discard: [],
     });
     state = acknowledge(reveal(state));
-    assert.equal(state.players.P1.hp, 9);
+    assert.equal(state.players.P1.hp, 8, 'Ongoing protection blocks a later combat without healing.');
     assert.ok(!state.players.P1.brainFreezeCombatBlocked && !state.players.P1.movementAnnulledByBlessedSwiftness);
     assert.ok(!state.players.P1.hand.some(isNegativeStatusCard));
     assert.equal(state.players.P1.movementRemaining, 2);

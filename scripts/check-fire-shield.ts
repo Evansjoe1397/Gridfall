@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applyCommand, cardBaseValue, cardDefinition, createHotseatTestState, defenseCardValueBonus, handCardValueBonus, isBurningCard, isBurningSquare, modifySquare, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function setup(stack = true, attack: CardTypeId = 'attack-3'): GameState {
   const state = createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks');
@@ -37,16 +37,18 @@ function acknowledge(state: GameState): GameState {
   return step(step(state, { type: 'ack-combat', playerId: 'P1' }), { type: 'ack-combat', playerId: 'P2' });
 }
 const burn = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.push({ instanceId: `burn-${id}`, cardId: 'burning' });
+const headaches = (state: GameState, id: 'P1' | 'P2' = 'P1') => state.players[id].hand.filter((card) => card.cardId === 'headache').length;
 const burning = (state: GameState, id: 'P1' | 'P2') => state.players[id].hand.filter(isBurningCard).length;
 assert.equal(cardDefinition({ instanceId: '', cardId: 'fire-shield' }).kind, 'defend');
 assert.equal(cardDefinition({ instanceId: '', cardId: 'fire-shield' }).value, 1);
+assert.equal(cardDefinition({ instanceId: '', cardId: 'fire-shield' }).effectText, 'If you are Burning, Fire Shield has Value 3. Before combat: Absorb Flames. After combat: if you are Burning, apply Headache to the Attacker.');
 for (const player of Object.values(createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks').players)) assert.equal([...player.hand, ...player.deck].some((card) => card.cardId === 'fire-shield'), true, 'fire-shield belongs to the base starting pool.');
 
 for (const stack of [false, true]) {
   let state = fight(setup(stack));
   assert.equal(state.combatReveal?.defendTotal, 1);
   assert.equal(state.players.P2.pyroCharges, 0);
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 0); assert.equal(burning(state, 'P2'), 0);
+  state = acknowledge(state); assert.equal(headaches(state), 0, 'Without Burning there is no retaliation.'); assert.equal(burning(state, 'P1'), 0); assert.equal(burning(state, 'P2'), 0);
 
   state = setup(stack); burn(state);
   assert.equal(defenseCardValueBonus(state.players.P2, 'fire-shield'), 0);
@@ -57,50 +59,51 @@ for (const stack of [false, true]) {
   assert.equal(state.players.P2.pyroCharges, 1); assert.equal(burning(state, 'P1'), 0); assert.equal(burning(state, 'P2'), 1);
   assert.ok(state.players.P2.hand.some(card => card.cardId === 'burning' && card.instanceId === 'burn-P1'), 'Absorb transfers the original Burning.');
   assert.equal(state.spellProjectiles.filter((event) => event.style === 'absorb-flames').length, 1);
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 1); assert.equal(burning(state, 'P2'), 1);
+  assert.equal(headaches(state), 0, 'Headache waits for acknowledgement.');
+  state = acknowledge(state); assert.equal(headaches(state), 1); assert.equal(headaches(state, 'P2'), 0); assert.equal(burning(state, 'P1'), 0, 'Retaliation no longer applies Burning.'); assert.equal(burning(state, 'P2'), 1);
   assert.equal(state.players.P2.pyroCharges, 1, 'Retaliation is not another absorption or Charge.');
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 1);
+  state = acknowledge(state); assert.equal(headaches(state), 1); assert.equal(burning(state, 'P1'), 0);
 
   state = setup(stack); burn(state, 'P2'); state = fight(state);
   assert.equal(state.combatReveal?.defendTotal, 3); assert.equal(state.players.P2.pyroCharges, 0);
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 1);
+  state = acknowledge(state); assert.equal(headaches(state), 1); assert.equal(burning(state, 'P1'), 0);
 
   state = setup(stack); assert.ok(modifySquare(state, { x: 4, y: 1 }, 'patch-of-flames'));
   state = fight(state); assert.equal(isBurningSquare(state, { x: 4, y: 1 }), false);
   assert.equal(state.combatReveal?.defendTotal, 3); assert.equal(state.players.P2.pyroCharges, 1);
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 1);
+  state = acknowledge(state); assert.equal(headaches(state), 1); assert.equal(burning(state, 'P1'), 0);
 
   state = setup(stack); burn(state); state = acknowledge(fight(state, true));
-  assert.equal(burning(state, 'P1'), 0, 'Heated Debate cancels Burning retaliation.');
+  assert.equal(headaches(state), 0, 'Heated Debate cancels Headache retaliation.'); assert.equal(burning(state, 'P1'), 0);
   assert.equal(state.players.P2.hp, 11); assert.equal(state.players.P2.pyroCharges, 1, 'Heated Debate preserves pre-combat absorption and DEF 3.');
   for (const attack of ['feint', 'blessed-might'] as CardTypeId[]) {
     state = setup(stack, attack); burn(state); state = fight(state);
     assert.equal(state.combatReveal?.defendTotal, 3, `${attack} cannot undo defensive pre-combat absorption or its value.`);
-    state = acknowledge(state); assert.equal(burning(state, 'P1'), 0); assert.equal(state.players.P2.pyroCharges, 1);
+    state = acknowledge(state); assert.equal(headaches(state), 0); assert.equal(burning(state, 'P1'), 0); assert.equal(state.players.P2.pyroCharges, 1);
   }
 
   state = setup(stack); burn(state); state.players.P2.pyroCharges = 2;
   state = fight(state); assert.equal(state.players.P2.pyroCharges, 0);
   assert.equal(state.spellProjectiles.filter((event) => event.style === 'pyro-discharge').length, 1);
   assert.equal(state.players.P1.hp, state.players.P1.maxHp - 2); assert.equal(state.combatReveal?.defendTotal, 3);
-  state = acknowledge(state); assert.equal(burning(state, 'P1'), 2, 'Third-Charge discharge and retaliation each apply their own Burning.');
+  state = acknowledge(state); assert.equal(burning(state, 'P1'), 1, 'Only the third-Charge discharge applies Burning.'); assert.equal(headaches(state), 1);
 
   state = setup(stack, 'dragon-claws'); burn(state);
   state = fight(state); assert.equal(state.combatReveal?.defendTotal, 3);
   assert.equal(state.players.P2.hp, 10, 'Absorption Burning triggers the later Dragon Claws pre-combat Damage.');
   state = acknowledge(state);
-  assert.equal(burning(state, 'P2'), 0); assert.equal(burning(state, 'P1'), 1, 'Attack absorption removed defender Burning before retaliation was checked.');
+  assert.equal(burning(state, 'P2'), 0); assert.equal(burning(state, 'P1'), 1); assert.equal(headaches(state), 0, 'Attack absorption removed defender Burning before retaliation was checked.');
   assert.equal(state.players.P1.pyroCharges, 1); assert.equal(state.players.P2.pyroCharges, 1);
 
   state = fight(setup(stack, 'arch-beam')); assert.equal(state.combatReveal?.defendTotal, 1);
   assert.equal(state.combatReveal?.attackTotal, 2, 'Fire Shield does not cancel Attack Card effects.');
-  state = acknowledge(state); assert.equal(burning(state, 'P2'), 1); assert.equal(burning(state, 'P1'), 1, 'Retaliation sees Burning applied by the Attack after combat.');
+  state = acknowledge(state); assert.equal(burning(state, 'P2'), 1); assert.equal(burning(state, 'P1'), 0); assert.equal(headaches(state), 1, 'Retaliation sees Burning applied by the Attack after combat.');
 }
 
 let state = setup(); burn(state); state.players.P2.traitBlocked = true;
 state = fight(state); assert.equal(state.combatReveal?.defendTotal, 1); assert.equal(state.players.P2.pyroCharges, 0); assert.equal(burning(state, 'P1'), 1);
 state = setup(); burn(state, 'P2'); state.players.P2.traitBlocked = true;
-state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 1, 'The conditional Card value and retaliation work with a blocked Trait.');
+state = acknowledge(fight(state)); assert.equal(burning(state, 'P1'), 0); assert.equal(headaches(state), 1, 'The conditional Card value and retaliation work with a blocked Trait.');
 state = setup(); burn(state); state.players.P2.pyroCharges = 2; state.players.P1.hp = 2;
 state = fight(state); assert.equal(state.phase, 'finished'); assert.equal(state.winner, 'P2');
 assert.equal(state.players.P2.pyroCharges, 0); assert.equal(state.pendingAttack, null); assert.equal(state.combatReveal, null);
@@ -112,14 +115,14 @@ state = fight(state); assert.equal(state.phase, 'choosing-exhaust'); assert.equa
 assert.equal(state.players.P2.pyroCharges, 1); state = acknowledge(state); assert.equal(state.players.P2.pyroCharges, 1);
 assert.equal(state.spellProjectiles.filter((event) => event.style === 'absorb-flames').length, 1);
 
-// Execute the production Hand value formatter: 1 normally, 3 Burning, 2 with Exhaust.
+// Execute the production Hand value formatter with Burning and Exhaust.
 const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
 const render = parsed.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'renderHand') as ts.FunctionDeclaration;
 const formatter = render.body!.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(parsed) === 'handValueHtml'))!;
-const hud = setup(); const context = { viewer: hud.players.P2, hasHeldExhaust: false, gameState: hud, cardDefinition, cardBaseValue, defenseCardValueBonus };
+const hud = setup(); const context = { viewer: hud.players.P2, hasHeldExhaust: false, gameState: hud, cardDefinition, cardBaseValue, handCardValueBonus };
 const format = runInNewContext(ts.transpileModule(formatter.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nhandValueHtml;', context);
 assert.equal(format(hud.players.P2.hand[0]), '<b>1</b>'); burn(hud, 'P2');
-assert.equal(format(hud.players.P2.hand[0]), '<b>3</b>'); context.hasHeldExhaust = true;
-assert.match(format(hud.players.P2.hand[0]), />2<\/b>/);
+assert.equal(format(hud.players.P2.hand[0]), '<b>1+2</b>'); context.hasHeldExhaust = true;
+assert.match(format(hud.players.P2.hand[0]), />1\+2 − 1<\/b>/);
 console.log('Fire Shield checks passed: dynamic DEF after absorption, pre-combat ordering, source transfer/Patch removal, Charges/healing/discharge/lethal cleanup, retaliation timing, cancellation, resumptions and actual Hand values.');

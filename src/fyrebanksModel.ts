@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadGameModel, trackGameAssetPreparation } from './game-assets.ts';
 import { FyrebanksAnimation, FYREBANKS_SCALE, type FyrebanksMotion } from './fyrebanksAnimation.ts';
+import { loadCharacterLook } from './characterLookModel.ts';
+import type { CharacterLook } from '../shared/character-look.ts';
 
 type Pose = 'idle' | 'attack' | 'defend' | 'playing';
 type FyreRig = { leftArm: THREE.Group; rightArm: THREE.Group; lens: THREE.MeshStandardMaterial };
 
 /** Procedural red-robed Fire Mage, facing negative Z like the other custom rigs. */
-export function createFyrebanks(): THREE.Group {
+export function createFyrebanks(look: CharacterLook = 'classic'): THREE.Group {
   const root = new THREE.Group();
   root.userData.facingSide = 'positive-z';
   root.userData.characterModelLoadSettled = false;
@@ -62,23 +64,26 @@ export function createFyrebanks(): THREE.Group {
   muzzle.position.set(.14, -.74, 0);
   arms[1].add(muzzle);
   body.rotation.y = Math.PI;
-  void trackGameAssetPreparation(attachModel(root, body));
+  void trackGameAssetPreparation(attachModel(root, body, look));
   return root;
 }
 
-async function attachModel(root: THREE.Group, body: THREE.Group) {
+async function attachModel(root: THREE.Group, body: THREE.Group, look: CharacterLook) {
   try {
-    const [asset, block, immolate, pilot, shoved] = await Promise.all([
+    const [asset, block, immolate, pilot, shoved, chosen] = await Promise.all([
       loadGameModel('models/crimson-archmage.glb'),
       loadGameModel('models/fyrebanks-block.glb'),
       loadGameModel('models/fyrebanks-cast-2.glb'),
       loadGameModel('models/fyrebanks-pilot.glb'),
       loadGameModel('models/fyrebanks-shoved.glb'),
+      loadCharacterLook('fyrebanks', look),
     ]);
-    const model = clone(asset.scene);
+    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton.
+    const model = clone(chosen ?? asset.scene);
     model.scale.setScalar(FYREBANKS_SCALE);
     model.traverse(part => {
-      if (part instanceof THREE.Mesh) part.castShadow = true;
+      // The monocle's glass must not shade his eye.
+      if (part instanceof THREE.Mesh) part.castShadow = !(chosen && part.material.transparent);
     });
     const animation = new FyrebanksAnimation(model, [...asset.animations, ...block.animations, ...immolate.animations, ...pilot.animations, ...shoved.animations]);
     const materials = new Set<THREE.Material>();

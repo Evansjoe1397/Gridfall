@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applicableCombatCardInstanceIds, applyCommand, cellLabel, createHotseatTestState, resolveMultiplayerCombatStack, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
+import { applicableCombatCardInstanceIds, applyCommand, cellLabel, createHotseatTestState, handCardValueBonus, resolveMultiplayerCombatStack, type CardTypeId, type GameCommand, type GameState } from '../shared/game.ts';
 
 function step(state: GameState, command: GameCommand): GameState {
   const result = applyCommand(state, command);
@@ -79,6 +79,7 @@ for (const stack of [true, false]) {
     if (terrain === 'on-high-ground') initial.elevations[cellLabel({ x: 3, y: 2 })] = 1;
     const empowered = ['column', 'high-ground', 'both'].includes(terrain);
     const expected = empowered ? [{ value: 2, source: `Tactician · adjacent ${terrain === 'both' ? 'Column and High Ground' : terrain === 'column' ? 'Column' : 'High Ground'}` }] : [];
+    assert.equal(handCardValueBonus(initial, initial.players.P2, initial.players.P2.hand[0]), empowered ? 2 : 0, `${terrain}: the Hand uses the same Tactician terrain check`);
     let state = reveal(initial);
     if (stack && state.phase === 'choosing-combat-stack') {
       assert.deepEqual(state.combatReveal?.defendModifiers, expected, `${terrain}: preview identifies the terrain bonus`);
@@ -91,4 +92,36 @@ for (const stack of [true, false]) {
   }
 }
 
-console.log('Combat Value checks passed: excessive Defense, useful reductions, zero Values, partial prevention, negation, undecided Attack boosts, and Tactician terrain sources.');
+const buffed = setup('mana-blast', 'mana-baryer');
+const logan = buffed.players.P1;
+logan.character = 'magician';
+logan.manaMode = 'consume';
+logan.arcaneBoltAttackBonus = 2;
+logan.mortalKombatChampion = true;
+logan.hand.push({ instanceId: 'optional-banner', cardId: 'banner' });
+buffed.elevations[cellLabel(logan.position)] = 1;
+assert.equal(handCardValueBonus(buffed, logan, logan.hand[0]), 5, 'Consume, Arcane Bolt and Champion add together without High Ground or an optional Banner.');
+assert.equal(handCardValueBonus(buffed, logan, { instanceId: 'ordinary-attack', cardId: 'attack-2' }), 3, 'Only Mana Blast gains its Consume Attack Value.');
+logan.arcaneBoltAttackBonus = 0;
+assert.equal(handCardValueBonus(buffed, logan, logan.hand[0]), 3, 'An expired Attack buff leaves the other bonuses.');
+
+const orkk = buffed.players.P2;
+orkk.character = 'orkk';
+orkk.shieldEquipped = true;
+assert.equal(handCardValueBonus(buffed, orkk, orkk.hand[0]), 3, 'Mana Baryer uses its equipped-Shield value.');
+assert.equal(handCardValueBonus(buffed, orkk, { instanceId: 'ordinary-defense', cardId: 'defend-1' }), 1, 'Other Defend Cards get the standard Shield bonus.');
+orkk.shieldEquipped = false;
+assert.equal(handCardValueBonus(buffed, orkk, orkk.hand[0]), 0, 'Removing the Shield removes the upgraded value.');
+orkk.rageStacks = 3;
+const rageAttack = { instanceId: 'rage-attack', cardId: 'attack-2' } as const;
+assert.equal(handCardValueBonus(buffed, orkk, rageAttack), 3, 'Stored Rage is automatic for ordinary Attacks.');
+logan.character = 'wreckna';
+logan.wrecknaInsideTombId = 'occupied';
+buffed.elevations = {};
+buffed.objects.push({ id: 'occupied', name: 'Tomb', kind: 'tomb', ownerId: logan.id, position: logan.position, hp: 1, maxHp: 1 });
+assert.equal(handCardValueBonus(buffed, orkk, rageAttack), 0, 'A targetable occupied Tomb makes the Rage bonus conditional.');
+logan.position = { x: 7, y: 6 };
+buffed.objects[0].position = logan.position;
+assert.equal(handCardValueBonus(buffed, orkk, rageAttack), 3, 'An out-of-range Tomb does not suppress guaranteed Rage.');
+
+console.log('Combat Value checks passed: excessive Defense, useful reductions, zero Values, partial prevention, negation, undecided Attack boosts, Tactician terrain sources and guaranteed Hand bonuses.');

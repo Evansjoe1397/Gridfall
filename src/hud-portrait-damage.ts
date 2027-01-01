@@ -158,14 +158,14 @@ export const hudPortraitDamage: Record<PortraitCharacter, PortraitDamage> = {
       fragments: [[74, 66.4, 1.2, 28], [83.5, 71, 1.1, 50], [87, 76, .85, -20], [65.8, 16.1, 1.25, 30], [59, 21.8, .95, -15]] },
   },
   kazka: {
-    facesLeft: false, material: 'skin',
-    wear: { fade: [.03, .29], stains: [[39.8, 58.2, 4.4, 4, -20], [65.5, 55.8, 3.3, 3.5, 18]] },
+    facesLeft: true, material: 'skin',
+    wear: { fade: [.03, .29], stains: [[39.4, 40.9, 4.4, 4, -20], [58.2, 40.6, 3.3, 3.5, 18]] },
     injury: { fade: [.20, .53], marks: [
-      { width: 1.65, path: [[36.8, 55.6], [38, 58], [37.5, 61], [40, 64]] },
+      { width: 1.65, path: [[58.5, 37.5], [57.4, 40], [56.7, 42.1], [55, 44.1]] },
     ] },
-    critical: { fade: [.48, .84], soaks: [[47, 84, 5, 6, -21]], marks: [
-      { width: 1.2, path: [[67.7, 54], [66.8, 56.8], [65, 59.2]] },
-    ], flow: { width: 1.9, path: [[39.8, 63.8], [40.7, 67], [42.4, 70], [45.6, 72.2], [48, 73.5]] } },
+    critical: { fade: [.48, .84], soaks: [[25, 78, 5, 6, -21]], marks: [
+      { width: 1.2, path: [[34.8, 38], [35.5, 41.2], [37, 44.3]] },
+    ], flow: { width: 1.9, path: [[56.7, 42.1], [56.3, 45.3], [55.8, 48.5], [54.6, 51.8], [53.6, 53.4]] } },
   },
   vesper: {
     facesLeft: false, material: 'metal',
@@ -408,8 +408,31 @@ function paintFragment(ctx: CanvasRenderingContext2D, [x, y, size, angle]: Fragm
   ctx.restore();
 }
 
-export function paintHudPortraitDamage(ctx: CanvasRenderingContext2D, character: PortraitCharacter, layer: PortraitDamageLayer) {
-  const design = hudPortraitDamage[character];
+// Da Orkk's scholarly looks hide his brow behind a hat or circlet and spectacles. Their lenses crack
+// and the open cut moves to the cheek below them; his collar tears in the same place.
+const spectacledOrkk: PortraitDamage = {
+  ...hudPortraitDamage.orkk,
+  wear: { ...hudPortraitDamage.orkk.wear, stains: [[60.4, 44.6, 4.6, 4.2, -23]], marks: [
+    { surface: 'glass', width: .8, path: [[57.6, 31.8], [56, 33.4], [56.3, 35], [54.2, 36.4]] },
+  ] },
+  injury: { ...hudPortraitDamage.orkk.injury, marks: [
+    { surface: 'glass', width: 1, path: [[51.4, 32.2], [53.4, 34], [54.2, 36.4], [57.2, 38.4]] },
+    { width: 1.7, path: [[61.8, 42.6], [60.2, 44.4], [61.2, 45.8], [59.6, 48.2]] },
+    ...hudPortraitDamage.orkk.injury.marks!.filter(mark => mark.surface === 'cloth'),
+  ] },
+  critical: { ...hudPortraitDamage.orkk.critical, marks: [
+    { surface: 'glass', width: 1, path: [[39.8, 32], [41.8, 33.8], [41.4, 35.6], [44.6, 37.6]] },
+    { surface: 'glass', width: .7, path: [[41.8, 33.8], [44.4, 32.6]] },
+    ...hudPortraitDamage.orkk.critical.marks!.filter(mark => mark.surface === 'cloth'),
+  ], flow: { width: 1.9, path: [[60.4, 46], [61.2, 48.2], [60.6, 50.4], [61.6, 52.6], [61.8, 55]] } },
+};
+
+export function portraitDamageDesign(character: PortraitCharacter, look?: string): PortraitDamage {
+  return character === 'orkk' && look && look !== 'classic' ? spectacledOrkk : hudPortraitDamage[character];
+}
+
+export function paintHudPortraitDamage(ctx: CanvasRenderingContext2D, character: PortraitCharacter, layer: PortraitDamageLayer, look?: string) {
+  const design = portraitDamageDesign(character, look);
   const palette = palettes[design.material];
   const fabric = design.material === 'spectral' ? palette : design.material === 'bone' ? graveCloth : cloth;
   const stage = design[layer];

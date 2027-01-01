@@ -51,6 +51,8 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   const approachThreatCache = new Map<string, number>();
   let pressingTurn = false;
   let rivalHitPointWeight = 8;
+  // Fixed for one decision, so wounding Wreckna never looks worse for raising the stakes.
+  const lichUrgency = new Map<PlayerId, number>();
 
   function readyHand(state: GameState, id: PlayerId): boolean {
     const player = state.players[id];
@@ -159,6 +161,59 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     return threat;
   }
 
+  /** Objects that hold a living rival Wreckna's Phylacteries. Their type and owner are public. */
+  function rivalPhylacteries(state: GameState, id: PlayerId) {
+    return state.objects.filter(object => object.phylacteryType && object.phylacteryOwnerId
+      && object.phylacteryOwnerId !== id && (state.players[object.phylacteryOwnerId]?.hp ?? 0) > 0);
+  }
+
+  /**
+   * Any surviving Phylactery keeps The Lich at 1 HP, fuels its bonus every turn
+   * and can be sacrificed to Immortality. Price each one above an ordinary hit,
+   * and the last guard higher still once Wreckna is wounded.
+   */
+  function phylacteryHold(state: GameState, id: PlayerId): number {
+    const guarded = new Set<PlayerId>();
+    let hold = 0;
+    for (const object of rivalPhylacteries(state, id)) {
+      const urgency = lichUrgency.get(object.phylacteryOwnerId!) ?? 0;
+      const worth = 12 + urgency * 14;
+      // One more collision breaks a damaged Tomb or Box.
+      hold += object.hp < object.maxHp ? worth * 0.75 : worth;
+      if (!guarded.has(object.phylacteryOwnerId!) && !state.players[object.phylacteryOwnerId!].traitBlocked) hold += urgency * 14;
+      guarded.add(object.phylacteryOwnerId!);
+    }
+    return hold;
+  }
+
+  /** Walk toward the closest Phylactery even when no attack on it fits this turn. */
+  function phylacteryApproach(state: GameState, id: PlayerId): number {
+    const player = state.players[id], range = effectiveAttackRange(state, player);
+    const gaps = rivalPhylacteries(state, id).map(object => {
+      const pull = 0.35 + (lichUrgency.get(object.phylacteryOwnerId!) ?? 0) * 1.1;
+      const open = hasLineOfSight(state, player.position, object.position) && canAttackTargetSquare(state, player.position, object.position);
+      return Math.max(open ? 0 : 1, distance(player.position, object.position) - range) * pull;
+    });
+    return gaps.length ? -Math.min(...gaps) : 0;
+  }
+
+  const attacksPhylactery = (state: GameState, cmd: GameCommand, id: PlayerId) => cmd.type === 'attack' && cmd.targetKind === 'object'
+    && rivalPhylacteries(state, id).some(object => object.id === cmd.targetId);
+
+  /** Profiles discourage spending Attacks on Boxes. An infused Box is a real target. */
+  const commandValue = (before: GameState, after: GameState, cmd: GameCommand, id: PlayerId) =>
+    attacksPhylactery(before, cmd, id) ? 0 : profile.commandValue?.(before, after, cmd, id) ?? 0;
+
+  /** The two cheapest Attacks on each Phylactery from here: any hit breaks it. The rules engine still checks each one. */
+  function phylacteryAttacks(state: GameState, id: PlayerId): GameCommand[] {
+    const player = state.players[id];
+    if (state.phase !== 'active' || state.activePlayerId !== id || player.actionsRemaining <= 0 && !player.spellsingerExtraAttacks) return [];
+    return rivalPhylacteries(state, id).flatMap(object => player.hand
+      .filter(card => cardDefinition(card).kind === 'attack' && directAttackReaches(state, player, card.cardId, object.position))
+      .sort((a, b) => cardWorth(a) - cardWorth(b)).slice(0, 2)
+      .map(card => command('attack', id, { cardInstanceId: card.instanceId, targetId: object.id, targetKind: 'object' })));
+  }
+
   function fortifiedThreat(state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]): number {
     if (profile.character !== 'merylin') return 0;
     const base = baseSquareAt(state, cellLabel(enemy.position));
@@ -246,7 +301,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       const goalDistance = Math.min(...goal.map((entry) => distance(player.position, { x: entry.charCodeAt(0) - 64, y: Number(entry.slice(1)) - 1 })));
       value += (carrying ? 8 : 2) - goalDistance * (carrying ? 1.5 : 0.35);
     }
-    return value + (profile.position?.(state, id) ?? 0);
+    return value + phylacteryApproach(state, id) + (profile.position?.(state, id) ?? 0);
   }
 
   /** Check visible Spell Echo and straight object lanes when a collision could decide the match. */
@@ -390,7 +445,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       : 0), 0);
     const shields = (player.manaShieldAbsorption ?? 0)
       - rivals.reduce((total, enemy) => total + (enemy.hp > 0 ? enemy.manaShieldAbsorption ?? 0 : 0), 0);
-    return shields * 3.5 + player.hp * 9 - rivalHealth - knownOracleValue - Math.max(0, 7 - player.hp) ** 2
+    return shields * 3.5 + player.hp * 9 - rivalHealth - phylacteryHold(state, id) - knownOracleValue - Math.max(0, 7 - player.hp) ** 2
       + player.hand.reduce((total, card) => total + cardWorth(card) * 0.65, 0)
       - Math.max(0, player.hand.length - 5) * 2
       + player.spellEcho.reduce((total, card, index) => total + (card ? cardWorth(card) * (0.65 + index * 0.2) : 0), 0)
@@ -846,6 +901,12 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   function forecastAttackValue(declared: GameState, id: PlayerId, followups: number | null): number {
     const pending = declared.pendingAttack;
     if (!pending) return evaluate(resolveForecast(declared, id), id);
+    if (declared.phase === 'wreckna-wisdom-offer') {
+      // Assume Wreckna takes it: the Hand size stays the same and the Defend Card gains 1 DEF.
+      const rival = declared.players[pending.defenderId];
+      return forecastAttackValue({ ...declared, phase: 'defending', wrecknaWisdom: null,
+        pendingAttack: { ...pending, wisdomDefenseBonus: Number(rival.deck.length + rival.discard.length > 0) } } as GameState, id, followups);
+    }
     const defenderId = pending.defenderId, defender = declared.players[defenderId];
     const unknown = defender.hand.filter(card => card.instanceId.startsWith('unknown-'));
     const legalDefense = (card: CardInstance) => cardDefinition(card).kind === 'defend'
@@ -947,10 +1008,10 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const samples = new Set([types[Math.floor(types.length / 2)], types.at(-1)]);
     if (defender.character === 'merylin' && !pending.defenderTombId) samples.add('oracle');
     if (defender.character === 'fyrebanks') {
-      // Printed DEF misses Fire Shield's bonus and a possible Pyro discharge.
+      // Printed DEF misses both Cards' conditional bonuses and a possible Pyro discharge.
       const canDischarge = !defender.traitBlocked && (defender.pyroCharges ?? 0) === 2;
       if (defender.hand.some(isBurningCard) || canDischarge && flameAbsorptionSources(declared, defenderId).length) samples.add('fire-shield');
-      if (declared.players[id].hand.some(isBurningCard)) samples.add('block-with-flames');
+      if (!defender.pyroCharges || declared.players[id].hand.some(isBurningCard)) samples.add('block-with-flames');
     }
     if (followups !== null && !pending.defenderTombId) {
       if (defender.character === 'merylin') samples.add('yamato');
@@ -1070,6 +1131,21 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       let best = ended ? Math.max(immediate, evaluate(resolveForecast(ended, id), id)) : immediate;
       if (actor.actionsRemaining > 0 && actor.hand.some(card => cardDefinition(card).kind === 'attack')) {
         const enemy = nearestRival(result, id);
+        if (freeMoveForecast) {
+          // The same route can end beside a Phylactery instead of the rival.
+          const range = effectiveAttackRange(result, actor), phylacteries = rivalPhylacteries(result, id);
+          const lanes = (phylacteries.length ? botArenaCells(result) : []).flatMap(to => {
+            const walk = distance(to, actor.position);
+            if (!walk || walk > actor.movementRemaining || !phylacteries.some(object => distance(to, object.position) <= range
+              && hasLineOfSight(result, to, object.position) && canAttackTargetSquare(result, to, object.position))) return [];
+            const moved = simulate(result, command('move', id, { to }));
+            return moved && phylacteryAttacks(moved, id).length ? [moved] : [];
+          }).sort((a, b) => positionValue(b, id) - positionValue(a, id)).slice(0, 2);
+          for (const lane of [result, ...lanes]) for (const attack of phylacteryAttacks(lane, id)) {
+            const hit = scoredTransition({ state: lane, playerId: id, hiddenAttack: false }, attack, false);
+            if (hit) best = Math.max(best, hit.score - (lane === result ? 0.2 : 0.35));
+          }
+        }
         if (enemy) {
           // Free Move -> approach -> Attack needs one more decision than the
           // ordinary beam. Bound that option to three legal melee approaches.
@@ -1218,7 +1294,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         if (enemy) score += (distance(player.position, enemy.position) - distance(simulated.players[id].position, enemy.position)) * 0.04;
       }
     }
-    score += profile.commandValue?.(state, simulated, cmd, id) ?? 0;
+    score += commandValue(state, simulated, cmd, id);
     if (spiritExit) score -= spiritExit.steps * 0.35;
     // Orkk can still use spare MOV or another Action after the Shield lands
     // or Kyk finishes. Keep that position available to the next search step.
@@ -1236,6 +1312,10 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     if (!decisionPending(state, playerId)) return null;
     const player = state.players[playerId];
     approachThreatCache.clear();
+    lichUrgency.clear();
+    for (const rival of Object.values(state.players)) {
+      if (rival.id !== playerId && rival.character === 'wreckna') lichUrgency.set(rival.id, Math.max(0, Math.min(1, (12 - rival.hp) / 9)));
+    }
     // Value outgoing damage more while Logan can afford to sustain pressure.
     rivalHitPointWeight = profile.character === 'magician' && state.activePlayerId === playerId && player.hp > 6
       && player.hand.some(card => cardDefinition(card).kind === 'defend') ? 12 : 8;
@@ -1296,12 +1376,15 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         if (choice && !beam.includes(choice)) beam.push(choice);
       }
     }
-    for (const choice of new Set([...beam, ...attackingMoves, ...appleMoves])) {
+    // Likewise check any walk that opens a hit on a Phylactery.
+    const phylacteryMoves = new Set(choices.slice(5).filter(choice => choice.command.type === 'move'
+      && phylacteryAttacks(choice.state, playerId).length > 0).slice(0, 4));
+    for (const choice of new Set([...beam, ...attackingMoves, ...appleMoves, ...phylacteryMoves])) {
       if (choice.speculativeDraw) continue;
       if (!['active', 'dashing'].includes(choice.state.phase) || choice.state.activePlayerId !== playerId || choice.state.combatReveal) continue;
       const nextObservation = { state: choice.state, playerId, hiddenAttack: false };
       let best = choice.score;
-      const firstCommandValue = profile.commandValue?.(state, choice.state, choice.command, playerId) ?? 0;
+      const firstCommandValue = commandValue(state, choice.state, choice.command, playerId);
       for (const cmd of candidates(choice.state, playerId)) {
         if (cmd.type === 'move' && choice.command.type === 'move') {
           // An Apple can fund a second leg that could not be selected from
@@ -1320,7 +1403,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           continue;
         }
         const gainsSaber = saberEchoIndex > 0 && cmd.type === 'use-echo-perk' && cmd.position === saberEchoIndex + 1;
-        if (tacticalMoves.has(choice) && !gainsSaber && cmd.type !== 'spectre-attack'
+        const breaksPhylactery = attacksPhylactery(choice.state, cmd, playerId);
+        if (phylacteryMoves.has(choice) && !tacticalMoves.has(choice) && !breaksPhylactery) continue;
+        if (tacticalMoves.has(choice) && !gainsSaber && !breaksPhylactery && cmd.type !== 'spectre-attack'
           && (cmd.type !== 'attack' || cmd.targetKind !== 'player')) continue;
         evaluated++;
         const next = scoredTransition(nextObservation, cmd);

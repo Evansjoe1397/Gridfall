@@ -19,8 +19,12 @@ for (const [path, url] of Object.entries(portraitModules)) {
   portraitBySlot.set(`${character.toLowerCase()}:${role.toLowerCase()}:${generalVariant ? '*' : cardId?.toLowerCase() ?? '*'}:${generalVariant ?? variant?.toLowerCase() ?? '*'}`, url);
 }
 
-export function combatPortrait(character: HotseatCharacterId | 'dummy', role: CombatPortraitRole, cardId?: CardTypeId, variant?: string): string | undefined {
+export function combatPortrait(character: HotseatCharacterId | 'dummy', role: CombatPortraitRole, cardId?: CardTypeId, variant?: string, look?: string): string | undefined {
   if (character === 'dummy') return undefined;
+  return (look ? portraitFor(`${character}-${look}`, role, cardId, variant) : undefined) ?? portraitFor(character, role, cardId, variant);
+}
+
+function portraitFor(character: string, role: CombatPortraitRole, cardId?: CardTypeId, variant?: string) {
   return (cardId && variant ? portraitBySlot.get(`${character}:${role}:${cardId}:${variant}`) : undefined)
     ?? (variant ? portraitBySlot.get(`${character}:${role}:*:${variant}`) : undefined)
     ?? (cardId ? portraitBySlot.get(`${character}:${role}:${cardId}:*`) : undefined)

@@ -1,0 +1,15 @@
+.orkk-choice { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+.orkk-choice > .character-choice-card { width: 100%; }
+.character-choice-card[data-profile-character="orkk"]:not([data-look="classic"]) .character-choice-portrait img { top: 56%; width: 118%; height: 118%; }
+.orkk-look-switch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 5px; border: 1px solid #4a6a3c; border-top: 0; background: #14201099; }
+.orkk-look-switch > button[data-orkk-look] { display: grid; justify-items: center; gap: 3px; min-width: 0; min-height: 50px; padding: 3px 2px 4px; border: 1px solid #3a5230; border-radius: 3px; background: #18241a; color: #cfe0c4; cursor: pointer; }
+.orkk-look-switch > button[data-orkk-look]:hover { border-color: #8fb870; box-shadow: none; }
+.orkk-look-switch > button[data-orkk-look][aria-pressed="true"] { border-color: #e3b65a; background: #33452a; color: #fff6df; }
+.orkk-look-switch > button[data-orkk-look]:focus-visible { outline: 2px solid #efcb86; outline-offset: 2px; }
+.orkk-look-switch img { width: 34px; height: 34px; border-radius: 2px; object-fit: cover; }
+.orkk-look-switch b { max-width: 100%; overflow: hidden; font-size: 10px; font-weight: 700; line-height: 1.1; text-overflow: ellipsis; }
+.character-browser-profile > .orkk-look-switch { margin-bottom: clamp(12px, 2.4dvh, 20px); border-top: 1px solid #4a6a3c; }
+.orkk-animation-test { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; }
+.orkk-animation-test small { width: 100%; color: #8fa695; font-size: 10px; letter-spacing: .08em; }
+.orkk-animation-test button[data-orkk-animation] { min-height: 26px; padding: 3px 7px; border: 1px solid #3a5230; border-radius: 3px; background: #1a2a1d; color: #cfdcc9; font-size: 11px; }
+.orkk-animation-test button[data-orkk-animation]:hover { border-color: #8fb870; }

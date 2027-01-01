@@ -37,7 +37,7 @@ type PortraitSlot = {
 
 const slots = new WeakMap<HTMLElement, PortraitSlot>();
 
-function buildPortraitArtwork(breath: HTMLElement, character: PortraitCharacter, imageUrl?: string) {
+function buildPortraitArtwork(breath: HTMLElement, character: PortraitCharacter, imageUrl?: string, look?: string) {
   if (!imageUrl) {
     const dummy = document.createElement('div');
     dummy.className = 'hud-portrait-dummy';
@@ -58,7 +58,7 @@ function buildPortraitArtwork(breath: HTMLElement, character: PortraitCharacter,
       canvas.height = image ? Math.round(canvas.width * image.naturalHeight / image.naturalWidth) : canvas.width;
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
-      paintHudPortraitDamage(ctx, character, layer);
+      paintHudPortraitDamage(ctx, character, layer, look);
       if (image) {
         ctx.globalCompositeOperation = 'destination-in';
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -77,13 +77,15 @@ function buildPortraitArtwork(breath: HTMLElement, character: PortraitCharacter,
 }
 
 export function renderHudPortrait(root: HTMLElement, player: { character: PortraitCharacter; hp: number; maxHp: number }, options: {
-  imageUrl?: string; color: string; side: 'left' | 'right'; active: boolean; identity: string; updateHealth: boolean;
+  imageUrl?: string; color: string; side: 'left' | 'right'; active: boolean; identity: string; updateHealth: boolean; look?: string;
 }) {
   root.classList.toggle('is-active', options.active);
   let slot = slots.get(root);
-  if (slot?.key !== options.identity) {
+  const key = `${options.identity}:${options.look ?? ''}`;
+  if (slot?.key !== key) {
     slot?.reaction?.cancel();
     root.dataset.character = player.character;
+    root.dataset.look = options.look ?? 'classic';
     root.classList.toggle('is-mirrored', hudPortraitFlip(player.character, options.side));
     root.classList.toggle('is-spectral', hudPortraitDamage[player.character].material === 'spectral');
     root.style.setProperty('--portrait-color', options.color);
@@ -92,11 +94,11 @@ export function renderHudPortrait(root: HTMLElement, player: { character: Portra
     body.className = 'hud-portrait-reaction';
     const breath = document.createElement('div');
     breath.className = 'hud-portrait-breath';
-    buildPortraitArtwork(breath, player.character, options.imageUrl);
+    buildPortraitArtwork(breath, player.character, options.imageUrl, options.look);
     body.append(breath);
     root.replaceChildren(body);
     root.hidden = false;
-    slot = { key: options.identity, body, hp: player.hp, maxHp: player.maxHp };
+    slot = { key, body, hp: player.hp, maxHp: player.maxHp };
     slots.set(root, slot);
     applyHealth();
     return;

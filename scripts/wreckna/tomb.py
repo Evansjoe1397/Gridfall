@@ -1,8 +1,10 @@
 """Generate the raw GLB for public/models/wreckna-tomb.glb.
 
-blender -b --factory-startup -P scripts/wreckna/tomb.py -- RAW.glb [--draft]
+blender -b --factory-startup -P scripts/wreckna/tomb.py -- RAW.glb [--draft] [--only=Yard]
 node scripts/kazka/compress.mjs RAW.glb public/models/wreckna-tomb.glb
-Four objects: TombCoffin, TombLid (its origin is the hinge), TombEarth and TombSoul, the skull that travels between coffins.
+TombCoffin, TombLid (its origin is the hinge), TombEarth and TombSoul, the skull that travels between coffins.
+TombCoffin1..3, TombLid1..3 and TombRubble1..3 are the damaged Tombs from ruin.py. Yard* objects are the fence and
+decorations of grouped Tombs from graveyard.py. Everything shares one set of textures.
 """
 import math
 import sys
@@ -18,8 +20,10 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "kazka")]
 import build as B  # noqa: E402  (clears the scene)
 import fabric as P  # noqa: E402
 import figure as K  # noqa: E402
+import graveyard as G  # noqa: E402
 import lich as L  # noqa: E402
 import make as M  # noqa: E402
+import ruin as R  # noqa: E402
 import skull as S  # noqa: E402
 
 pi, tau = math.pi, 2 * math.pi
@@ -146,7 +150,7 @@ def coffin():
     return c
 
 
-def lid():
+def lid(detail=1.0):
     c = {k: K.Mesh() for k in ("wood", "metal", "bone", "shroud", "soul")}
     wall(c["wood"], -.012, -.150, -.012, -.215, flip=True)
     panel(c["wood"], -.012, -.150, (.5, .5, .5), flip=False)
@@ -157,10 +161,10 @@ def lid():
     frame(c["metal"], .088, -.216, .013, GOLD)
     rivets(c["metal"], .040, -.222, BRONZE * 1.35)
     # A skeleton lies in relief with its hands crossed over a soul gem.
-    p, f = K.simplify(*S.cranium(), 4200)
+    p, f = K.simplify(*S.cranium(), 4200 * detail)
     head, k = np.array((0, -.235, 1.830)), 1.06
     c["bone"].add(head + k * p, f, "Still", L.bone_uv(p, 3), (1, .97, .92))
-    p, f = K.simplify(*S.jaw(), 1500)
+    p, f = K.simplify(*S.jaw(), 1500 * detail)
     c["bone"].add(head + k * p, f, "Still", L.bone_uv(p, 3), (.94, .90, .84))
     for a, b, r, _ in S.teeth():
         c["bone"].tube([head + k * np.array(a), head + k * np.array(b)], [r * k, r * k * .5], "Still", 5, (1.0, .88, .66), .8, (1.0, 0, 0))
@@ -173,7 +177,7 @@ def lid():
             a = np.linspace(.35, pi - .10, 9)
             c["bone"].tube(np.stack([s * rx * np.sin(a), -.190 - .075 * np.sin(a / 2) ** 2 - .030 * np.sin(a), z + .025 * np.sin(a) - .050 * a / pi], -1), np.linspace(.013, .011, 9), "Still", 6, (.94, .90, .82))
     c["bone"].tube([(0, -.268, 1.570), (0, -.285, 1.42), (0, -.270, 1.250)], [.024, .020, .010], "Still", 8, (.95, .91, .84), .5, (1.0, 0, 0))
-    hp, hf = K.simplify(*S.hand(), 1700)
+    hp, hf = K.simplify(*S.hand(), 1700 * detail)
     for s in (-1, 1):
         shoulder, elbow, wrist = np.array((s * .215, -.215, 1.560)), np.array((s * .262, -.235, 1.215)), np.array((s * .070, -.300, 1.165))
         for a, b, r in ((shoulder, elbow, .024), (elbow, wrist, .020)):
@@ -199,7 +203,7 @@ def lid():
         c["metal"].tube([(x, -.165, z - .07), (x, -.165, z + .07)], .024, "Still", 9, IRON)
     # The relief stops inside the timber, so nothing shows when the lid stands open.
     c["bone"].p = [np.stack([p[:, 0], np.minimum(p[:, 1], -.165), p[:, 2]], -1) for p in c["bone"].p]
-    return {k: shift(m, -HINGE) for k, m in c.items()}
+    return c
 
 
 def shift(mesh, offset):
@@ -287,6 +291,9 @@ def soul():
     return c
 
 
+ONLY = next((a[7:] for a in sys.argv if a.startswith("--only=")), "")  # Quick previews of some objects.
+
+
 def dress(name, parts, mats, tree_faces):
     parts = {k: m for k, m in parts.items() if m.n}
     names = list(parts)
@@ -340,10 +347,22 @@ if __name__ == "__main__":
         "soil": B.material("Tomb soil", dirt[0], relief(dirt[1], 2.4), .97),
         "stone": B.material("Tomb flagstones", stone_colour, relief(metal[1], 2.6), .90, two_sided=True),
     }
-    dress("TombCoffin", coffin(), mats, None)
-    dress("TombLid", lid(), mats, None).location = HINGE
-    dress("TombEarth", earth(), mats, None)
-    dress("TombSoul", soul(), mats, None)
+    from_hinge = lambda parts: {k: shift(m, -HINGE) for k, m in parts.items()}
+    if not ONLY:
+        dress("TombCoffin", coffin(), mats, None)
+        dress("TombLid", from_hinge(lid()), mats, None).location = HINGE
+        dress("TombEarth", earth(), mats, None)
+        dress("TombSoul", soul(), mats, None)
+    for i, damage in enumerate(R.VARIANTS, 1):
+        if ONLY and not f"TombCoffin{i}".startswith(ONLY):
+            continue
+        body, top, rubble = damage(coffin(), lid(.42))
+        dress(f"TombCoffin{i}", body, mats, None)
+        dress(f"TombLid{i}", from_hinge(top), mats, None).location = HINGE
+        dress(f"TombRubble{i}", rubble, mats, None)
+    for name, make in G.OBJECTS.items():
+        if name.startswith(ONLY):
+            dress(name, make(), mats, None)
     bpy.ops.wm.save_as_mainfile(filepath=str(destination.with_suffix(".blend")))
     bpy.ops.export_scene.gltf(filepath=str(destination), export_format="GLB", export_yup=True, export_image_format="AUTO", export_vertex_color="ACTIVE",
                               export_normals=True, export_tangents=False, export_animations=False, export_cameras=False, export_lights=False, export_extras=False)

@@ -16,7 +16,20 @@ type KazkaClip = 'Idle' | 'Walk' | 'Run' | 'Fall' | FigureMove;
 
 const clips: readonly KazkaClip[] = ['Idle', 'Walk', 'Run', 'Qombucha', 'Escalation', 'Mockingjay', 'Attack', 'Ward', 'Narrate', 'Fall'];
 const loops = new Set<KazkaClip>(['Idle', 'Walk', 'Run']);
-const locomotionSpeed: Partial<Record<KazkaClip, number>> = { Walk: 1.45, Run: 1.15 };
+export type KazkaGait = 'Walk' | 'Run';
+/** Backward speed of a planted foot, board units per second: 2 * reach / (stance * period) in scripts/kazka/animate.py. */
+export const KAZKA_STANCE_SPEED: Record<KazkaGait, number> = { Walk: 1.5385, Run: 3.7333 };
+/** Her usual playback rate; it keeps short moves brisk without lengthening the stride under the gown. */
+const pace: Record<KazkaGait, number> = { Walk: 1.15, Run: 1.2 };
+/** Vesper shares this figure class but not her stride, so keeps their own playback rates. */
+const vesperPace: Record<KazkaGait, number> = { Walk: 1.45, Run: 1.15 };
+export function vesperGait(squares: number, fastRun = false): KazkaGait {
+  return fastRun || squares > 2 ? 'Run' : 'Walk';
+}
+/** Board time for Vesper and Tsuru moves. */
+export function legacyMovementDuration(squares: number, fastRun = false) {
+  return fastRun || squares > 2 ? 200 + squares * 300 : 240 + squares * 520;
+}
 /** Eyes burn crimson as she attacks, blue as she defends and gold as she narrates. */
 const moods: Partial<Record<KazkaClip, number>> = {
   Rake: 0x30ffe1, Dive: 0x30ffe1, Zenith: 0xffc65c, Mantle: 0x30ffe1, Parry: 0x30ffe1,
@@ -27,8 +40,13 @@ export function kazkaCast(cardId: string): KazkaCast {
   return cardId === 'qombucha' ? 'Qombucha' : cardId === 'escalation' ? 'Escalation' : cardId === 'mockingjay' ? 'Mockingjay' : 'Attack';
 }
 
-export function kazkaMovementDuration(squares: number, fastRun: boolean) {
-  return fastRun || squares > 2 ? 200 + squares * 300 : 240 + squares * 520;
+export function kazkaGait(squares: number, fastRun = false): KazkaGait {
+  return !fastRun && squares <= 1 ? 'Walk' : 'Run';
+}
+
+export function kazkaMovementDuration(squares: number, fastRun = false) {
+  const gait = kazkaGait(squares, fastRun);
+  return Math.max(1, squares) * 1.92 / (KAZKA_STANCE_SPEED[gait] * pace[gait]) * 1000;
 }
 
 const figures = new WeakMap<THREE.Object3D, KazkaFigure>();
@@ -103,7 +121,7 @@ export class KazkaFigure {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true;
       }
-      action.setEffectiveTimeScale(locomotionSpeed[name] ?? 1);
+      action.setEffectiveTimeScale(name === 'Walk' || name === 'Run' ? (this.vesper ? vesperPace : pace)[name] : 1);
       this.actions.set(name, action);
     }
     model.traverse(child => {
@@ -169,7 +187,8 @@ export class KazkaFigure {
     return target;
   }
 
-  update(delta: number, time: number, moving = false, fastRun = false, holdIdle = false, defeated = false) {
+  /** `speed` is her board speed; the stride follows it so planted feet stay put. */
+  update(delta: number, time: number, gait?: KazkaGait, holdIdle = false, defeated = false, speed?: number) {
     if (!this.mixer) return;
     if (!defeated && this.deathEnd !== undefined) {
       this.deathEnd = undefined;
@@ -178,8 +197,9 @@ export class KazkaFigure {
     if (this.deathEnd === undefined) {
       const action = this.actions.get(this.current)!;
       if (!this.inCombat || action.time >= action.getClip().duration || !canAdvanceClip(action)) {
-        const next = moving ? fastRun ? 'Run' : 'Walk' : 'Idle';
+        const next = gait ?? 'Idle';
         if (next !== this.current) this.play(next, this.inCombat ? .22 : .16);
+        if (gait) this.actions.get(gait)!.setEffectiveTimeScale(speed ? THREE.MathUtils.clamp(speed / KAZKA_STANCE_SPEED[gait], .5, 2) : (this.vesper ? vesperPace : pace)[gait]);
       }
     }
     this.actions.get('Idle')!.paused = holdIdle && this.current === 'Idle';

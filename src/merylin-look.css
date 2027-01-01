@@ -1,0 +1,11 @@
+.merylin-choice { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+.merylin-choice > .character-choice-card { width: 100%; }
+.merylin-look-switch { display: flex; align-items: stretch; gap: 4px; padding: 5px; border: 1px solid #5b4a78; border-top: 0; background: #17132399; }
+.merylin-look-switch > span { align-self: center; padding: 0 4px; color: #b9a9d6; font-size: 8px; letter-spacing: .12em; }
+.merylin-look-switch > button[data-merylin-look] { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; min-height: 40px; padding: 3px 8px 3px 3px; border: 1px solid #43385a; border-radius: 3px; background: #1d182b; color: #cfc5e2; cursor: pointer; text-align: left; }
+.merylin-look-switch > button[data-merylin-look]:hover { border-color: #9a82c9; box-shadow: none; }
+.merylin-look-switch > button[data-merylin-look][aria-pressed="true"] { border-color: #e3b65a; background: #34264f; color: #fff6df; }
+.merylin-look-switch > button[data-merylin-look]:focus-visible { outline: 2px solid #efcb86; outline-offset: 2px; }
+.merylin-look-switch img { width: 34px; height: 34px; border-radius: 2px; object-fit: cover; }
+.merylin-look-switch b { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; }
+.character-browser-profile > .merylin-look-switch { margin-bottom: clamp(12px, 2.4dvh, 20px); border-top: 1px solid #5b4a78; }

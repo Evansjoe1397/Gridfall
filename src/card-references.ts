@@ -1,4 +1,4 @@
-import { CARDS, LIGHTSABER_DESCRIPTION, type Card } from '../shared/game.ts';
+import { CARDS, LIGHTSABER_DESCRIPTION, WISDOM_DESCRIPTION, type Card } from '../shared/game.ts';
 
 export type CardReference = { id: string; name: string; cardId?: string; description?: string };
 
@@ -13,9 +13,9 @@ export const CARD_REFERENCES: readonly CardReference[] = [
   { id: 'stun', name: 'Stun', description: 'Cannot use Defend Cards and must Take the Hit. Includes all Concussion restrictions.' },
   { id: 'rage', name: 'Rage', description: 'Each stack adds +1 Attack Value to Da Orkk’s Attack Card. Applied stacks are consumed after attacking a Character; attacking an Object keeps them. At turn start, gain 1 Rage if the Shield is unequipped, Rage is 0 and the Trait is not blocked. Remove 1 stack at turn end.' },
   { id: 'phylactery-might', name: 'Phylactery of Might', description: 'During Combat Stack selection, spend 1 MOV for +1 Attack Value instead of using a Combat Card.' },
-  { id: 'phylactery-wisdom', name: 'Phylactery of Wisdom', description: 'Before choosing a Defend Card, draw 1 Card, then discard 1 Card.' },
+  { id: 'phylactery-wisdom', name: 'Phylactery of Wisdom', description: WISDOM_DESCRIPTION },
   { id: 'phylactery-ritual', name: 'Phylactery of Ritual', description: 'Creating a Phylactery ignores its HP or Tomb sacrifice. Replacing one still requires destroying an active Phylactery.' },
-  { id: 'phylactery', name: 'Phylactery', description: 'Wreckna infuses an Object with Phylactery of Might, Phylactery of Wisdom or Phylactery of Ritual. Up to 2 may be active, with no duplicate types. Creating a third requires sacrificing an existing Phylactery.' },
+  { id: 'phylactery', name: 'Phylactery', description: 'Wreckna infuses an Object with Phylactery of Might, Phylactery of Wisdom or Phylactery of Ritual. Up to 2 may be active, with no duplicate types. Creating a third requires sacrificing an existing Phylactery. Entering a Tomb costs 2 MOV, 1 MOV with one active Phylactery, and nothing with two. Infusing a damaged Tomb restores it.' },
   { id: 'blessing', name: 'Blessing', description: 'John Christ’s positive Status Cards grant their individual effects and create Stoic Shell. The Blessings are Blessing: Light, Blessing: Prayer, Blessing: Might, Blessing: Shield, Blessing: Swiftness and Blessing: Faith. Cards containing “Bless” in their name cannot be used in Spirit Form.' },
   { id: 'stoic-shell', name: 'Stoic Shell', description: 'Restore 1 HP at the start of John Christ’s turn. Does not stack. HP Damage removes Stoic Shell.' },
 ];

@@ -21,6 +21,12 @@ const HINGE = new THREE.Vector3(-.5, 0, .15);
 /** Tombs in the open keep to the grid, but not perfectly. */
 const LOOSE_ANGLE = THREE.MathUtils.degToRad(15);
 const WITCHFIRE = 0x4cbcff;
+/** How each damaged coffin leans. Rubble stays level on the ground. Matches VARIANTS in scripts/wreckna/ruin.py. */
+const LEANS = [[0, 0], [-.02, -.055], [0, .055], [.02, -.145]];
+export const TOMB_DAMAGE_VARIANTS = LEANS.length - 1;
+const HIT_MS = 720;
+const CHIPS = 30;
+const DUST = 12;
 const CLODS = 88;
 const PUFFS = 28;
 const SOULS = 6;
@@ -32,13 +38,15 @@ type Emergence = {
   clods: THREE.InstancedMesh; puffs: THREE.InstancedMesh; souls: THREE.InstancedMesh;
   fade: THREE.InstancedBufferAttribute;
 };
-type Model = { lid: THREE.Group; earth: THREE.Object3D; soulfire: THREE.MeshStandardMaterial[] };
-type TombState = { facing: number; coffin: THREE.Group; model?: Model; floor: { value: number }; emergence?: Emergence;
+type Model = { gltf: GLTF; lid: THREE.Group; earth: THREE.Object3D; soulfire: THREE.MeshStandardMaterial[]; paints: Map<THREE.Material, THREE.MeshStandardMaterial> };
+type Hit = { startedAt: number; effects: THREE.Group; chips: THREE.InstancedMesh; dust: THREE.InstancedMesh; fade: THREE.InstancedBufferAttribute };
+type TombState = { facing: number; coffin: THREE.Group; lean: THREE.Group; damage: number; model?: Model; floor: { value: number }; emergence?: Emergence; hit?: Hit;
   gate?: { open: number; jolt: number; flare: number } };
 const tombs = new WeakMap<THREE.Object3D, TombState>();
 /** Set once loaded, so later Tombs are complete from their first frame. */
 const loaded = new WeakMap<Promise<GLTF>, GLTF>();
 export async function primeTombModel(asset: Promise<GLTF>) { loaded.set(asset, await asset); }
+export function loadedTombModel(asset: Promise<GLTF>) { return loaded.get(asset); }
 
 let soul: THREE.BufferGeometry | undefined;
 /** A private copy of the skull that travels between coffins, facing +Z. */
@@ -93,50 +101,100 @@ function grounded(source: THREE.MeshStandardMaterial, floor: { value: number }) 
   return material;
 }
 
+function tombPart(gltf: GLTF, name: string) {
+  const found = gltf.scene.getObjectByName(name);
+  if (!found) throw new Error(`The Tomb is missing ${name}`);
+  return found;
+}
+
+/** A copy of one part in this Tomb's own materials. */
+function painted(state: TombState, source: string, name: string) {
+  const { gltf, paints, soulfire } = state.model!, copy = tombPart(gltf, source).clone(true);
+  copy.name = name;
+  copy.traverse(part => {
+    if (!(part instanceof THREE.Mesh)) return;
+    const original = part.material as THREE.MeshStandardMaterial;
+    let paint = paints.get(original);
+    if (!paint) {
+      paint = grounded(original, state.floor);
+      paints.set(original, paint);
+      if (original.name === 'Tomb soulfire') soulfire.push(paint);
+    }
+    part.material = paint;
+    part.castShadow = part.receiveShadow = original.name !== 'Tomb soulfire';
+  });
+  return copy;
+}
+
+/** Swap timber for the healthy coffin or one of the damaged ones. Geometry is shared and materials are kept. */
+function showTombStage(state: TombState) {
+  const { lid, earth } = state.model!, stage = state.damage || '';
+  for (const parent of [state.lean, lid, earth]) for (const child of [...parent.children]) if (/^Tomb(Body|LidPanel|Rubble)$/.test(child.name)) child.removeFromParent();
+  const top = painted(state, `TombLid${stage}`, 'TombLidPanel');
+  top.position.sub(HINGE);
+  lid.add(top);
+  state.lean.add(painted(state, `TombCoffin${stage}`, 'TombBody'));
+  if (stage) earth.add(painted(state, `TombRubble${stage}`, 'TombRubble'));
+  const [x, z] = LEANS[state.damage];
+  state.lean.rotation.set(x, 0, z);
+}
+
+/** The id picks the variant, so every player sees the same damage. */
+export function tombDamageVariant(id: string) {
+  let seed = 2166136261;
+  for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
+  // Consecutive Tombs take turns, so neighbors rarely break in the same way.
+  const number = Number(/(\d+)$/.exec(id)?.[1] ?? NaN);
+  return (Number.isFinite(number) ? number : seed >>> 0) % TOMB_DAMAGE_VARIANTS + 1;
+}
+
+/** Pass `hitAt` when the damage lands now: the coffin jolts and sheds splinters. Undo restores the healthy coffin. */
+export function setTombDamage(root: THREE.Object3D, damaged: boolean, id: string, hitAt?: number) {
+  const state = tombs.get(root), damage = damaged ? tombDamageVariant(id) : 0;
+  if (!state || state.damage === damage) return;
+  state.damage = damage;
+  if (state.model) showTombStage(state);
+  if (root.userData.objectId) root.traverse(child => { child.userData.objectId = root.userData.objectId; });
+  finishHit(state);
+  if (damaged && hitAt !== undefined) startHit(root, state, hitAt);
+}
+export function tombDamage(root: THREE.Object3D) { return tombs.get(root)?.damage ?? 0; }
+/** World pose of the coffin, including its lean and any jolt. */
+export function tombPose(root: THREE.Object3D, out: THREE.Matrix4) {
+  const lean = tombs.get(root)?.lean;
+  if (!lean) return out.copy(root.matrixWorld);
+  lean.updateWorldMatrix(true, false);
+  return out.copy(lean.matrixWorld);
+}
+/** Whether the coffin still has to land. */
+export function tombRising(root: THREE.Object3D, time: number) {
+  const emergence = tombs.get(root)?.emergence;
+  return Boolean(emergence && time - emergence.startedAt < SLAM_MS);
+}
+
 /** Purely visual coffin. The caller owns the root, its position and disposal. */
 export function addTombCoffin(root: THREE.Group, facing: number, asset: Promise<GLTF>, track: (pending: Promise<void>) => void = () => {}) {
-  const coffin = new THREE.Group();
+  const coffin = new THREE.Group(), lean = new THREE.Group();
   coffin.name = 'TombCoffin';
   coffin.rotation.y = facing;
+  lean.name = 'TombLean';
+  coffin.add(lean);
   root.add(coffin);
-  const state: TombState = { facing, coffin, floor: { value: -1e6 } };
+  const state: TombState = { facing, coffin, lean, damage: 0, floor: { value: -1e6 } };
   tombs.set(root, state);
   const attach = (gltf: GLTF) => {
     if (coffin.parent !== root) return; // The Tomb was removed while its model was loading.
-    const scene = gltf.scene.clone(true);
-    scene.updateMatrixWorld(true);
-    const paints = new Map<THREE.Material, THREE.MeshStandardMaterial>(), soulfire: THREE.MeshStandardMaterial[] = [];
-    scene.traverse(part => {
-      if (!(part instanceof THREE.Mesh)) return;
-      const source = part.material as THREE.MeshStandardMaterial;
-      let paint = paints.get(source);
-      if (!paint) {
-        paint = grounded(source, state.floor);
-        paints.set(source, paint);
-        if (source.name === 'Tomb soulfire') soulfire.push(paint);
-      }
-      part.material = paint;
-      part.castShadow = part.receiveShadow = source.name !== 'Tomb soulfire';
-    });
-    const node = (name: string) => {
-      const found = scene.getObjectByName(name);
-      if (!found) throw new Error(`The Tomb is missing ${name}`);
-      return found;
-    };
-    const body = node('TombCoffin'), top = node('TombLid'), earth = node('TombEarth');
-    const spirit = node('TombSoul');
-    captureSoul(spirit);
-    spirit.removeFromParent();
+    gltf.scene.updateMatrixWorld(true);
+    captureSoul(tombPart(gltf, 'TombSoul'));
     const lid = new THREE.Group(), ground = new THREE.Group();
-    body.name = 'TombBody'; top.name = 'TombLidPanel'; earth.name = 'TombSoil';
     lid.name = 'TombLid'; ground.name = 'TombEarth';
     lid.position.copy(HINGE);
-    top.position.sub(HINGE);
-    lid.add(top); ground.add(earth);
-    coffin.add(body, lid);
     ground.rotation.y = facing;
     root.add(ground);
-    state.model = { lid, earth: ground, soulfire };
+    state.model = { gltf, lid, earth: ground, soulfire: [], paints: new Map() };
+    lean.add(lid);
+    ground.add(painted(state, 'TombEarth', 'TombSoil'));
+    showTombStage(state);
     if (state.emergence) ground.scale.setScalar(.001);
   };
   const ready = loaded.get(asset);
@@ -201,6 +259,67 @@ function lump() {
   }
   geometry.computeVertexNormals();
   return geometry;
+}
+
+const TIMBER = [0x3b2a3c, 0x2c2030, 0xb98a5c, 0x8f6a45];
+function startHit(root: THREE.Object3D, state: TombState, startedAt: number) {
+  const effects = new THREE.Group();
+  effects.name = 'TombHit';
+  const chips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .16, .34), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, flatShading: true }), CHIPS);
+  for (let i = 0; i < CHIPS; i++) chips.setColorAt(i, new THREE.Color(TIMBER[i % TIMBER.length]));
+  chips.castShadow = true;
+  const cloud = new THREE.IcosahedronGeometry(1, 2), fade = new THREE.InstancedBufferAttribute(new Float32Array(DUST), 1);
+  cloud.setAttribute('fade', fade);
+  const dust = new THREE.InstancedMesh(cloud, dustMaterial(), DUST);
+  for (const mesh of [chips, dust]) {
+    mesh.raycast = () => {};
+    mesh.frustumCulled = false;
+    effects.add(mesh);
+  }
+  root.add(effects);
+  state.hit = { startedAt, effects, chips, dust, fade };
+  updateHit(state, startedAt);
+}
+
+function finishHit(state: TombState) {
+  const hit = state.hit;
+  if (!hit) return;
+  hit.effects.removeFromParent();
+  for (const mesh of [hit.chips, hit.dust]) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); mesh.dispose(); }
+  state.hit = undefined;
+  if (!state.emergence && !state.gate) state.coffin.rotation.set(0, state.facing, 0);
+}
+
+function updateHit(state: TombState, time: number) {
+  const hit = state.hit!, age = Math.max(0, time - hit.startedAt), t = age / 1000;
+  if (age >= HIT_MS) { finishHit(state); return; }
+  if (!state.emergence && !state.gate) {
+    const jolt = Math.exp(-age / 150);
+    state.coffin.rotation.set(Math.cos(age * .045) * .05 * jolt, state.facing, Math.sin(age * .040) * .10 * jolt);
+  }
+  // Most splinters leave the side that gave way.
+  const breach = state.facing + [0, .6, 0, Math.PI / 2][state.damage], height = [1.2, 2.0, .8, 1.15][state.damage];
+  for (let i = 0; i < CHIPS; i++) {
+    const angle = breach + (scatter(i, 21) - .5) * 3.4, out = .7 + 1.5 * scatter(i, 22), up = .4 + 2.6 * scatter(i, 23);
+    const y = height + (scatter(i, 24) - .5) * .8 + up * t - 5.4 * t * t, size = .05 + .11 * scatter(i, 25) ** 2;
+    node.position.set(Math.sin(angle) * (.30 + out * t), Math.max(.05, y), Math.cos(angle) * (.30 + out * t));
+    node.rotation.set(i + t * 9 * scatter(i, 26), i * 2 + t * 7, t * 11 * (scatter(i, 27) - .5));
+    node.scale.setScalar(size * (1 - THREE.MathUtils.smoothstep(age, HIT_MS * .6, HIT_MS)));
+    node.updateMatrix();
+    hit.chips.setMatrixAt(i, node.matrix);
+  }
+  hit.chips.instanceMatrix.needsUpdate = true;
+  (hit.dust.material as THREE.ShaderMaterial).uniforms.time.value = t;
+  for (let i = 0; i < DUST; i++) {
+    const u = THREE.MathUtils.clamp((age - 50 * scatter(i, 28)) / 620, 0, 1), eased = 1 - (1 - u) ** 3, angle = breach + (scatter(i, 29) - .5) * 3;
+    node.position.set(Math.sin(angle) * (.25 + eased * .45), height - .3 + .6 * scatter(i, 30) + eased * .25, Math.cos(angle) * (.25 + eased * .45));
+    node.rotation.set(0, angle, u);
+    node.scale.setScalar(u > 0 && u < 1 ? .12 + eased * .26 : 0);
+    node.updateMatrix();
+    hit.dust.setMatrixAt(i, node.matrix);
+    hit.fade.setX(i, .6 * Math.min(1, u * 9) * (1 - u) ** 1.4);
+  }
+  hit.dust.instanceMatrix.needsUpdate = hit.fade.needsUpdate = true;
 }
 
 export function startTombEmergence(root: THREE.Object3D, startedAt: number) {
@@ -282,8 +401,11 @@ export function updateTombCoffin(root: THREE.Object3D, time: number) {
   if (emergence && age >= TOMB_EMERGENCE_MS) finishTombEmergence(root);
   // Eyes, gem and runes flare while the ritual runs, then breathe slowly.
   const gate = state.gate;
-  const flare = age < TOMB_EMERGENCE_MS ? 2.2 : 1.05 + Math.sin(time * .0022) * .30 + 1.4 * (gate?.flare ?? 0);
+  // Light escaping from a damaged coffin gutters like a flame.
+  const breath = state.damage ? 1.45 + Math.sin(time * .0031) * .25 + Math.sin(time * .017) * Math.sin(time * .0067) * .45 : 1.05 + Math.sin(time * .0022) * .30;
+  const flare = age < TOMB_EMERGENCE_MS ? 2.2 : breath + 1.4 * (gate?.flare ?? 0) + (state.hit ? 1.6 * Math.exp(-Math.max(0, time - state.hit.startedAt) / 220) : 0);
   for (const paint of state.model?.soulfire ?? []) paint.emissiveIntensity = flare;
+  if (state.hit) updateHit(state, time);
   if (gate && !state.emergence) {
     state.coffin.rotation.set(Math.cos(time * .047) * .030 * gate.jolt, state.facing, Math.sin(time * .055) * (.045 * gate.jolt + .006 * gate.open));
     state.coffin.position.y = Math.abs(Math.sin(time * .03)) * .05 * gate.jolt;

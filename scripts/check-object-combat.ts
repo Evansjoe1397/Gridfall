@@ -264,6 +264,24 @@ assert.equal(waveDamage.triggerRouteProgress,1,'Second wave square hits at the e
 const waveDestruction=wave.objectPushAnimations.find(event=>event.objectId==='wave-box' && event.destroy)! as { triggerAnimationId?: string; triggerRouteProgress?: number };
 assert.equal(waveDestruction.triggerAnimationId,waveProjectile.id);
 assert.equal(waveDestruction.triggerRouteProgress,.5);
+
+const shieldTarget = setup('moonlight', 'merylin');
+shieldTarget.players.P1.position = { x: 8, y: 1 };
+shieldTarget.players.P2.position = { x: 5, y: 1 };
+shieldTarget.objects = [
+  { id: 'target', kind: 'orkk-shield', name: "Da Orkk's Iron Shield", ownerId: 'P2', position: { x: 7, y: 1 }, hp: 3, maxHp: 3, heavy: true },
+  { id: 'wave-box', kind: 'wooden-box', name: 'Wooden Box', position: { x: 6, y: 1 }, hp: 2, maxHp: 2 },
+];
+const shieldAttack = attack(shieldTarget);
+assert.ok(!shieldAttack.objects.some(object => object.id === 'target'), 'Moonlight destroys the Iron Shield on a direct hit.');
+const shieldImpact = shieldAttack.objectPushAnimations.find(event => event.objectId === 'target' && event.destroy);
+assert.equal(shieldImpact?.attackAnimationPlayerId, 'P1');
+assert.equal(shieldImpact?.triggerAnimationId, undefined);
+const shieldWave = shieldAttack.spellProjectiles.find(event => event.style === 'moonwave');
+assert.deepEqual(shieldWave?.path, [{ x: 6, y: 1 }, { x: 5, y: 1 }]);
+assert.equal(shieldAttack.objectPushAnimations.find(event => event.objectId === 'wave-box' && event.destroy)?.triggerAnimationId, shieldWave?.id);
+assert.equal(shieldAttack.players.P2.hp, shieldTarget.players.P2.hp - 2);
+
 const firstSquare=setup('moonlight','merylin');
 firstSquare.players.P2.position={x:4,y:2};
 const firstWave=attack(firstSquare);
