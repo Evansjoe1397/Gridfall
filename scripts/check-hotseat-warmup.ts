@@ -29,7 +29,7 @@ for (const inlineLoading of [true, false]) {
   const context = load(['startHotseatState'], {
     botChallengeSession: null, mortalKombatSession: null, restartHotseat: null, returnToHotseatSetup: null,
     prepareGameResources: async () => {}, setAssetPreparationStatus() {},
-    preferredMerylinLook: () => 'classic', firstHotseatMerylinLook: undefined, preferredOrkkLook: () => 'classic', firstHotseatOrkkLook: undefined, matchCharacters: () => [],
+    preferredMerylinLook: () => 'classic', firstHotseatMerylinLook: undefined, preferredOrkkLook: () => 'classic', firstHotseatOrkkLook: undefined, preferredCharacterLooks: () => ({}), firstHotseatCharacterLooks: undefined, matchCharacters: () => [],
     trackGameAssetPreparation(promise: Promise<unknown>, blocking = false) { calls.push(`track:${blocking}`); return promise; },
     enterHotseatState() { calls.push('enter'); }, reportDiagnosticError(_: string, error: unknown) { throw error; },
   });

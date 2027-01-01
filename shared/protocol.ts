@@ -4,6 +4,7 @@ import { CharacterIdSchema, GameCommandSchema, type BestOfThreeMode, type Charac
   type PlayerId, type SpectreActionEvent, type WizardActionEvent } from './game.ts';
 import { MERYLIN_LOOKS, type MerylinLooks } from './merylin-look.ts';
 import { ORKK_LOOKS, type OrkkLooks } from './orkk-look.ts';
+import { CHARACTER_LOOKS, type CharacterLooks } from './character-look.ts';
 import type { OnlineView } from './online-view.ts';
 import type { ReplayChunk, ReplaySummary } from './match-replay.ts';
 
@@ -25,6 +26,7 @@ export type OnlineLobbyState = {
   seriesMode: BestOfThreeMode | null;
   merylinLooks?: MerylinLooks;
   orkkLooks?: OrkkLooks;
+  characterLooks?: CharacterLooks;
   arena: string;
   mode: string;
   started: boolean;
@@ -46,6 +48,12 @@ const schemas = {
   'set-perk-mode': z.boolean(),
   'set-merylin-look': z.enum(MERYLIN_LOOKS),
   'set-orkk-look': z.enum(ORKK_LOOKS),
+  'set-character-look': z.discriminatedUnion('character', [
+    z.object({ character: z.literal('fyrebanks'), look: z.enum(CHARACTER_LOOKS.fyrebanks) }),
+    z.object({ character: z.literal('john-christ'), look: z.enum(CHARACTER_LOOKS['john-christ']) }),
+    z.object({ character: z.literal('shinobi'), look: z.enum(CHARACTER_LOOKS.shinobi) }),
+    z.object({ character: z.literal('magician'), look: z.enum(CHARACTER_LOOKS.magician) }),
+  ]),
   command: OnlineCommandSchema,
   'match-replay-request': z.string().max(100),
   'debug-ping': z.object({ id: z.number().int().safe() }),

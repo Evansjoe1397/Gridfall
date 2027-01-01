@@ -1,6 +1,7 @@
 import { loadGameModel, trackGameAssetPreparation } from './game-assets.ts';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { CharacterLook } from '../shared/character-look.ts';
 import { prepareJohnSpiritTransition, updateJohnSpiritTransition } from './johnChristTransition.ts';
 
 export const MEDITATION_IDLE_MS = 20_000;
@@ -18,7 +19,21 @@ export function advanceMeditation(state: MeditationTiming, now: number, delta: n
 
 type MeditationState = MeditationTiming & { model?: THREE.Group; loading?: boolean; retryAt: number };
 const states = new WeakMap<THREE.Group, MeditationState>();
-let assetPromise: ReturnType<GLTFLoader['loadAsync']> | undefined;
+const assets = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
+
+/** He sits down in the clothes he was standing in. */
+function loadAsset(look: CharacterLook) {
+  const file = look === 'classic' ? 'obi-wan-meditation.glb?v=2' : `shinobi-${look}-meditation.glb`;
+  let asset = assets.get(file);
+  if (!asset) {
+    asset = loadGameModel(`${import.meta.env.BASE_URL}models/${file}`).catch(error => {
+      assets.delete(file);
+      throw error;
+    });
+    assets.set(file, asset);
+  }
+  return asset;
+}
 
 function stateFor(root: THREE.Group, now: number) {
   let state = states.get(root);
@@ -47,20 +62,17 @@ function loadMeditation(...args: Parameters<typeof loadMeditationImpl>) {
 }
 
 /** Attach the alternate body while the character itself is being prepared. */
-export async function prepareObiWanMeditation(root: THREE.Group) {
+export async function prepareObiWanMeditation(root: THREE.Group, look: CharacterLook = 'classic') {
   prepareJohnSpiritTransition(root);
   const normal = root.getObjectByName('ObiWanImportedModel');
   const state = stateFor(root, performance.now());
-  if (normal && !state.model && !state.loading) await loadMeditation(root, state, normal);
+  if (normal && !state.model && !state.loading) await loadMeditation(state, normal, look);
 }
 
-async function loadMeditationImpl(root: THREE.Group, state: MeditationState, normal: THREE.Object3D) {
+async function loadMeditationImpl(state: MeditationState, normal: THREE.Object3D, look: CharacterLook) {
   state.loading = true;
   try {
-    const asset = await (assetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/obi-wan-meditation.glb?v=2`).catch(error => {
-      assetPromise = undefined;
-      throw error;
-    }));
+    const asset = await loadAsset(look);
     if (!normal.parent) return;
     const model = asset.scene.clone(true);
     model.name = 'ObiWanMeditation';

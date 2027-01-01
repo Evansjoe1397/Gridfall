@@ -84,7 +84,7 @@ import { addTombCoffin, finishTombEmergence, loadedTombModel, primeTombModel, se
 import { TombGraveyards, graveyardWarmupRoots, type TombPlace } from './tomb-graveyard.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
-import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
+import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, WISDOM_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
@@ -138,6 +138,10 @@ import { merylinLookFor, type GameStateWithMerylinLooks, type MerylinLook, type 
 import { initializeOrkkLookSwitch, orkkLookSwitch, preferredOrkkLook } from './orkkLookSwitch.ts';
 import { prepareOrkkLook } from './orkkLookModel.ts';
 import { orkkLookFor, type GameStateWithOrkkLooks, type OrkkLook, type OrkkLooks } from '../shared/orkk-look.ts';
+import { characterLookSwitch, initializeCharacterLookSwitch, preferredCharacterLook, preferredCharacterLooks } from './characterLookSwitch.ts';
+import { loadCharacterLook } from './characterLookModel.ts';
+import { ManaComets } from './manaComets.ts';
+import { characterLookFor, hasCharacterLooks, knownLook, LOOK_CHARACTERS, type CharacterLook, type CharacterLooks, type GameStateWithCharacterLooks, type PlayerLooks } from '../shared/character-look.ts';
 import { johnSpiritMovementDuration, johnSpiritPlaybackRate } from './johnChristLocomotion.ts';
 import { JOHN_BLESSED_BEAM_FPS, JOHN_BLESSED_BEAM_HOLD_SECONDS, JOHN_BLESSED_BEAM_RECOVERY_SECONDS, JOHN_BLESSED_BEAM_SPEED, johnAttackPlaybackRate } from './johnChristLocomotion.ts';
 import { JohnBlessedBeam } from './johnBlessedBeam.ts';
@@ -524,6 +528,7 @@ let announcedTurnKey = '';
 // Player 1 picks first in Hotseat; the switch may show another model by the time Player 2 picks.
 let firstHotseatMerylinLook: MerylinLook | undefined;
 let firstHotseatOrkkLook: OrkkLook | undefined;
+let firstHotseatCharacterLooks: PlayerLooks | undefined;
 let turnAnnouncementTimer = 0;
 let hintsOpen = false;
 let healthBarsVisible = true;
@@ -1293,12 +1298,14 @@ function characterSelectButton(character: HotseatCharacter, dataAttribute: 'data
   const trait = info.trait ? `<small class="character-trait-stat"><span class="character-select-trait-icon" tabindex="0" aria-label="${info.trait}: ${info.traitDescription}">${gameIcon(info.traitIcon)}<span class="character-select-trait-tooltip"><b>${info.trait}</b>${info.traitDescription}</span></span><span>${info.trait}</span></small>` : '<small class="character-trait-stat">TRAIT COMING LATER</small>';
   const card = `<button class="character-choice-card" data-profile-character="${character}" ${orkkLook ? `data-look="${orkkLook}"` : ''} ${dataAttribute}="${character}" ${disabled ? 'disabled' : ''}>${selectionFrames}<strong>${info.name}${info.title ? ` · ${info.title}` : ''}</strong><span class="character-choice-layout"><span class="character-choice-portrait" aria-hidden="true">${portraitMarkup}</span><span class="character-core-stats"><small><b>${info.hp}</b> MAX HP</small><small><b>${info.movement}</b> MOV</small><small><b>${info.attackRange}</b> ${character === 'merylin' ? 'MELEE' : 'ATT RANGE'}</small>${trait}</span></span></button>`;
   return character === 'merylin' ? `<div class="merylin-choice">${card}${merylinLookSwitch()}</div>`
-    : character === 'orkk' ? `<div class="orkk-choice">${card}${orkkLookSwitch()}</div>` : card;
+    : character === 'orkk' ? `<div class="orkk-choice">${card}${orkkLookSwitch()}</div>`
+      : hasCharacterLooks(character) ? `<div class="character-look-choice">${card}${characterLookSwitch(character)}</div>` : card;
 }
 
 function rememberFirstHotseatLook() {
   firstHotseatMerylinLook = preferredMerylinLook();
   firstHotseatOrkkLook = preferredOrkkLook();
+  firstHotseatCharacterLooks = preferredCharacterLooks();
 }
 
 /** Imported models a match needs, including a chosen alternative look. */
@@ -1306,7 +1313,8 @@ function matchCharacters(state: GameState) {
   return Object.values(state.players).flatMap(player => player.character === 'merylin' && merylinLookFor(state, player.id) === 'starweaver'
     ? ['merylin', 'merylin-starweaver']
     : player.character === 'orkk' && orkkLookFor(state, player.id) !== 'classic' ? ['orkk', `orkk-${orkkLookFor(state, player.id)}`]
-      : [player.character]);
+      : characterLookFor(state, player.id, player.character) !== 'classic' ? [player.character, `${player.character}-${characterLookFor(state, player.id, player.character)}`]
+        : [player.character]);
 }
 
 function dummySelectButton(): string {
@@ -1577,7 +1585,7 @@ function startHotseat(character: HotseatCharacter, format: GameFormat, opponentC
 }
 
 function startHotseatState(createState: () => GameState, bot = false, restarting = false,
-  options: { beforeStart?: () => boolean; inlineLoading?: boolean; preserveRun?: boolean; returnToSetup?: () => void; merylinLooks?: MerylinLooks; orkkLooks?: OrkkLooks } = {}): Promise<boolean> {
+  options: { beforeStart?: () => boolean; inlineLoading?: boolean; preserveRun?: boolean; returnToSetup?: () => void; merylinLooks?: MerylinLooks; orkkLooks?: OrkkLooks; characterLooks?: CharacterLooks } = {}): Promise<boolean> {
   const state = createState();
   const other = preferredMerylinLook();
   const merylinLooks = options.merylinLooks ?? { P1: firstHotseatMerylinLook ?? other, P2: other, P3: other };
@@ -1587,6 +1595,10 @@ function startHotseatState(createState: () => GameState, bot = false, restarting
   const orkkLooks = options.orkkLooks ?? { P1: firstHotseatOrkkLook ?? otherOrkk, P2: otherOrkk, P3: otherOrkk };
   (state as GameState & GameStateWithOrkkLooks).orkkLooks = orkkLooks;
   if (state.series) state.series.orkkLooks = orkkLooks;
+  const otherLooks = preferredCharacterLooks();
+  const characterLooks = options.characterLooks ?? { P1: firstHotseatCharacterLooks ?? otherLooks, P2: otherLooks, P3: otherLooks };
+  (state as GameState & GameStateWithCharacterLooks).characterLooks = characterLooks;
+  if (state.series) state.series.characterLooks = characterLooks;
   return trackGameAssetPreparation(prepareGameResources(
     (state as GameState & { arenaId?: string }).arenaId ?? (Object.keys(state.players).length > 2 ? 'lordaeron' : 'nagrand'),
     matchCharacters(state),
@@ -1597,7 +1609,7 @@ function startHotseatState(createState: () => GameState, bot = false, restarting
     } else {
       botChallengeSession = null;
       mortalKombatSession = null;
-      restartHotseat = () => startHotseatState(createState, bot, true, { merylinLooks, orkkLooks });
+      restartHotseat = () => startHotseatState(createState, bot, true, { merylinLooks, orkkLooks, characterLooks });
     }
     if (options.returnToSetup) returnToHotseatSetup = options.returnToSetup;
     enterHotseatState(state, bot, restarting);
@@ -1811,6 +1823,7 @@ async function connectOnline(action: 'create' | 'join', format: GameFormat = 'du
       onlineLobbyState = state;
       sendPreferredMerylinLook();
       sendPreferredOrkkLook();
+      sendPreferredCharacterLooks();
       if (previousState && sameLobbyExceptSelections(previousState, state)) renderOnlineSelectionFrames();
       else renderOnlineLobby();
     });
@@ -2180,6 +2193,16 @@ function sendPreferredOrkkLook() {
   if (!localSeat || !onlineLobbyState || onlineLobbyState.started) return;
   const look = preferredOrkkLook();
   if ((onlineLobbyState.orkkLooks?.[localSeat] ?? 'classic') !== look) sendRoomMessage('set-orkk-look', look);
+}
+
+function sendPreferredCharacterLooks() {
+  if (!localSeat || !onlineLobbyState || onlineLobbyState.started) return;
+  for (const character of LOOK_CHARACTERS) {
+    const look = preferredCharacterLook(character);
+    if (knownLook(character, onlineLobbyState.characterLooks?.[localSeat]?.[character]) !== look) {
+      sendRoomMessage('set-character-look', { character, look } as ClientMessages['set-character-look']);
+    }
+  }
 }
 
 function characterSelectionFrames(character: OnlineCharacter, state: OnlineLobbyState | null) {
@@ -2586,7 +2609,7 @@ function renderUI(combatAlreadyRendered = false) {
       : `Waiting for ${defender.name} to resolve Bak Door.`;
   }
   if (gameState.phase === 'double-jump') prompt.textContent = `Double Jump: ${gameState.doubleJump?.stepsRemaining ?? 0} one-square steps remain`;
-  if (gameState.phase === 'wreckna-wisdom-discard') prompt.textContent = 'Phylactery of Wisdom: select 1 Card from Hand to discard before choosing a Defend Card';
+  if (gameState.phase === 'wreckna-wisdom-discard') prompt.textContent = 'Phylactery of Wisdom: select 1 Card from Hand to discard and gain +1 DEF in this combat';
   if (gameState.phase === 'choosing-end-discard' && actor.hand.length <= 5) prompt.textContent = 'Hand limit satisfied · discard more eligible cards or select End Turn';
   if (gameState.phase === 'choosing-force-throw-target') prompt.textContent = 'Force Throw: select a valid target · Escape to cancel';
   if (gameState.phase === 'choosing-force-throw-direction') prompt.textContent = 'Force Throw: select the linear push direction · Escape to cancel';
@@ -3430,7 +3453,7 @@ function playerStatusIcons(player: GameState['players'][PlayerId]) {
     const boomerangAway = player.deck.concat(player.discard).some((card) => card.cardId === 'boomerang' || card.cardId === 'boomerang-draw');
     const phylacteryIcons = player.character === 'wreckna' ? ([
       ['might', 'might', 'Phylactery of Might', 'Spend 1 MOV during Combat Stack selection for +1 Attack Value instead of using a Combat Card.'],
-      ['wisdom', 'wisdom', 'Phylactery of Wisdom', 'Before choosing a Defend Card, draw 1 Card and then discard 1 Card.'],
+      ['wisdom', 'wisdom', 'Phylactery of Wisdom', WISDOM_DESCRIPTION],
       ['ritual', 'ritual', 'Phylactery of Ritual', 'Creating a Phylactery ignores its HP or Tomb sacrifice. Replacing one still destroys an active Phylactery.'],
     ] as const).map(([type, icon, name, description]) => `<div class="status-icon phylactery-status ${activeWrecknaPhylactery(gameState, player.id, type) ? 'active' : 'inactive'}" tabindex="0">${gameIcon(icon)}<span class="status-tooltip"><strong>${name} · ${activeWrecknaPhylactery(gameState, player.id, type) ? 'ACTIVE' : 'INACTIVE'}</strong>${description}</span></div>`).join('') : '';
     const orkkShieldIcon = player.character === 'orkk' ? `<div class="status-icon orkk-shield-status ${player.shieldEquipped ? 'highground-active' : 'inactive'}" tabindex="0" aria-label="Iron Shield · ${player.shieldEquipped ? 'Equipped' : 'Unequipped'}">${gameIcon('shield')}<span class="status-tooltip"><strong>Iron Shield · ${player.shieldEquipped ? 'Equipped' : 'Unequipped'}</strong>${player.shieldEquipped ? 'Defend Cards gain +1 Defence Value.' : 'The Shield is currently on the Board as an obstacle.'}</span></div>` : '';
@@ -3891,14 +3914,14 @@ function renderArmDaWizModal() {
   if (gameState.phase === 'wreckna-wisdom-offer' && wrecknaState.wrecknaWisdom && canLocalAct(wrecknaState.wrecknaWisdom.playerId)) {
     const player = gameState.players[wrecknaState.wrecknaWisdom.playerId];
     modal.classList.remove('hidden');
-    modal.innerHTML = `<div class="choice-dialog"><span>PHYLACTERY POWER</span><h2>Of Wisdom</h2><p>Draw 1 Card, then discard 1 Card before choosing a Defend Card.</p><div class="choice-cards"><button id="useWrecknaWisdom"><strong>Use Of Wisdom</strong><small>Draw 1, then discard 1</small></button></div><button class="choice-decline" id="declineWrecknaWisdom">Continue without using</button></div>`;
+    modal.innerHTML = `<div class="choice-dialog"><span>PHYLACTERY POWER</span><h2>Of Wisdom</h2><p>${WISDOM_DESCRIPTION}</p><div class="choice-cards"><button id="useWrecknaWisdom"><strong>Use Of Wisdom</strong><small>Draw 1, discard 1, gain +1 DEF</small></button></div><button class="choice-decline" id="declineWrecknaWisdom">Continue without using</button></div>`;
     modal.querySelector('#useWrecknaWisdom')?.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-choice', playerId: player.id, use: true }));
     modal.querySelector('#declineWrecknaWisdom')?.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-choice', playerId: player.id, use: false }));
     return;
   }
   if (gameState.phase === 'choosing-wreckna-phylactery' && wrecknaState.wrecknaPhylacteryChoice && canLocalAct(wrecknaState.wrecknaPhylacteryChoice.casterId)) {
     const choice = wrecknaState.wrecknaPhylacteryChoice;
-    const copy = { might: ['Of Might', 'Spend 1 MOV for +1 Attack Value as a Combat Power.'], wisdom: ['Of Wisdom', 'Draw 1 Card and discard 1 before choosing a Defend Card.'], ritual: ['Of Ritual', 'Ignore HP or Tomb sacrifices when creating future Phylacteries. Replacing one still destroys an active Phylactery.'] } as const;
+    const copy = { might: ['Of Might', 'Spend 1 MOV for +1 Attack Value as a Combat Power.'], wisdom: ['Of Wisdom', WISDOM_DESCRIPTION], ritual: ['Of Ritual', 'Ignore HP or Tomb sacrifices when creating future Phylacteries. Replacing one still destroys an active Phylactery.'] } as const;
     modal.classList.remove('hidden');
     modal.innerHTML = `<div class="choice-dialog"><span>INFUSE OBJECT</span><h2>Choose Phylactery Type</h2><p>${choice.replacementRequired ? 'Choose an inactive type, then destroy one of your active Phylacteries anywhere on the board. The original creation cost is paid afterward.' : 'Only currently inactive types are available. Wreckna can maintain no more than 2 active Phylacteries.'}</p><div class="choice-cards">${choice.availableTypes.map((type) => `<button data-phylactery-type="${type}"><strong>${choice.replacementRequired ? 'Create ' : ''}${copy[type][0]}</strong><small>${copy[type][1]}</small></button>`).join('')}</div></div>`;
     modal.querySelectorAll<HTMLButtonElement>('[data-phylactery-type]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'wreckna-phylactery-choice', playerId: choice.casterId, phylacteryType: button.dataset.phylacteryType as 'might' | 'wisdom' | 'ritual' })));
@@ -10288,7 +10311,7 @@ function updateMatchEndPresentation(time: number) {
   }
 }
 
-function createLongHatLogan(playerColor = 0x169bd3) {
+function createLongHatLogan(playerColor = 0x169bd3, look: CharacterLook = 'classic') {
   const root = new THREE.Group(); const body = new THREE.Group(); body.name = 'LongHatLoganBody'; root.add(body);
   root.userData.deathAnimationAvailable = false;
   root.userData.characterModelLoadSettled = false;
@@ -10309,12 +10332,17 @@ function createLongHatLogan(playerColor = 0x169bd3) {
   const wand = add(new THREE.CylinderGeometry(0.035, 0.045, 0.86, 12), wood, [0.62, 1.43, -0.03]); wand.rotation.z = -0.42;
   add(new THREE.OctahedronGeometry(0.11, 1), sapphire, [0.8, 1.82, -0.03]);
   root.userData.player = true;
-  const manaAura = new THREE.Group(); manaAura.name = 'ManaOrbAura'; root.add(manaAura);
-  for (let index = 0; index < 3; index++) {
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 14), new THREE.MeshStandardMaterial({ color: 0x69d4ff, emissive: 0x168fe8, emissiveIntensity: 4.2, roughness: 0.08, transparent: true, opacity: 0.96 }));
-    orb.name = `ManaOrb${index + 1}`; orb.visible = false; orb.userData.orbIndex = index; randomizeManaOrbit(orb); manaAura.add(orb);
+  if (look === 'comet') {
+    const comets = new ManaComets(ARCHMAGE_SCALE);
+    root.userData.manaComets = comets; root.add(comets.root);
+  } else {
+    const manaAura = new THREE.Group(); manaAura.name = 'ManaOrbAura'; root.add(manaAura);
+    for (let index = 0; index < 3; index++) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 14), new THREE.MeshStandardMaterial({ color: 0x69d4ff, emissive: 0x168fe8, emissiveIntensity: 4.2, roughness: 0.08, transparent: true, opacity: 0.96 }));
+      orb.name = `ManaOrb${index + 1}`; orb.visible = false; orb.userData.orbIndex = index; randomizeManaOrbit(orb); manaAura.add(orb);
+    }
   }
-  attachLongHatLoganModel(root, body);
+  attachLongHatLoganModel(root, body, look);
   return root;
 }
 
@@ -10575,12 +10603,14 @@ function attachLongHatLoganModel(...args: Parameters<typeof attachLongHatLoganMo
   return trackGameAssetPreparation(attachLongHatLoganModelImpl(...args));
 }
 
-async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group) {
+async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group, look: CharacterLook) {
   await prepareGameResources(undefined, ['magician']);
   try {
     const asset = await loadLongHatLoganAsset();
+    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton.
+    const chosen = await loadCharacterLook('magician', look);
     if (body.parent !== root) return;
-    const model = cloneSkeleton(asset.scene) as THREE.Group;
+    const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
     model.name = 'LongHatLoganImportedModel';
     model.scale.setScalar(ARCHMAGE_SCALE);
     model.traverse((child) => {
@@ -11627,13 +11657,15 @@ function attachJohnModel(...args: Parameters<typeof attachJohnModelImpl>) {
   return trackGameAssetPreparation(attachJohnModelImpl(...args));
 }
 
-async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit = false) {
+async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit = false, look: CharacterLook = 'classic') {
   await prepareGameResources(undefined, ['john-christ']);
   root.userData.characterModelLoadSettled = false;
   try {
     const asset = await (spirit ? (johnSpiritAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ-spirit.glb?v=20260911-1`).catch((error) => { johnSpiritAssetPromise = null; throw error; })) : (johnAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ.glb?v=20260922-7`).catch((error) => { johnAssetPromise = null; throw error; })));
+    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton. Spirit Form has one model.
+    const chosen = spirit ? undefined : await loadCharacterLook('john-christ', look);
     if (body.parent !== root) return;
-    const model = cloneSkeleton(asset.scene) as THREE.Group;
+    const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
     model.name = spirit ? 'JohnChristSpiritModel' : 'JohnChristImportedModel';
     model.rotation.y = Math.PI;
     model.scale.setScalar(JOHN_MODEL_SCALE);
@@ -11861,7 +11893,7 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
   state.mixer.update(deltaSeconds);
 }
 
-function createJohnChrist(_playerColor = 0x169bd3) {
+function createJohnChrist(_playerColor = 0x169bd3, look: CharacterLook = 'classic') {
   const root = new THREE.Group(); const body = new THREE.Group(); body.name = 'JohnBody'; root.add(body);
   root.userData.facingSide = 'negative-z';
   const white = new THREE.MeshStandardMaterial({ color: 0xf2eee0, roughness: 0.68 });
@@ -11889,7 +11921,7 @@ function createJohnChrist(_playerColor = 0x169bd3) {
   add(new THREE.SphereGeometry(0.11, 14, 10), gold, [0.64, 1.91, 0]);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.88, 48), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
   ring.name = 'TargetRing'; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.visible = false; root.add(ring); root.userData.player = true;
-  void attachJohnModel(root, body);
+  void attachJohnModel(root, body, false, look);
   return root;
 }
 
@@ -11913,6 +11945,11 @@ function rootAttachment(group: THREE.Group, name: string) {
 
 function syncManaOrbVisual(group: THREE.Group, player: GameState['players'][PlayerId]) {
   if (player.character !== 'magician') return;
+  const comets = group.userData.manaComets as ManaComets | undefined;
+  if (comets) {
+    comets.show(player.manaPoints, player.manaMode === 'consume' && player.id === gameState.activePlayerId);
+    return;
+  }
   const importedOrbs = [1, 2, 3].map((index) => group.getObjectByName(`Wizard_Orb_0${index}_Root`));
   if (importedOrbs.every((orb): orb is THREE.Object3D => Boolean(orb))) {
     const visibleCount = player.character === 'magician' ? player.manaPoints : 0;
@@ -11939,6 +11976,7 @@ function syncManaOrbVisual(group: THREE.Group, player: GameState['players'][Play
 }
 
 function updateManaOrbAnimation(group: THREE.Group, time: number) {
+  (group.userData.manaComets as ManaComets | undefined)?.update(time);
   const aura = rootAttachment(group, 'ManaOrbAura');
   if (!aura) return;
   aura.children.forEach((child, index) => {
@@ -12279,12 +12317,14 @@ function attachObiWanModel(...args: Parameters<typeof attachObiWanModelImpl>) {
   return trackGameAssetPreparation(attachObiWanModelImpl(...args));
 }
 
-async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playerColor: number) {
+async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playerColor: number, look: CharacterLook) {
   await prepareGameResources(undefined, ['shinobi']);
   try {
     const asset = await loadObiWanAsset();
+    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton.
+    const chosen = await loadCharacterLook('shinobi', look);
     if (body.parent !== root) return;
-    const model = cloneSkeleton(asset.scene) as THREE.Group;
+    const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
     model.name = 'ObiWanImportedModel';
     model.position.y = 0;
     model.scale.setScalar(OBI_WAN_MODEL_SCALE);
@@ -12298,7 +12338,7 @@ async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playe
     });
     disposeTemporaryCharacterBody(body);
     body.add(model);
-    await prepareObiWanMeditation(root);
+    await prepareObiWanMeditation(root, chosen ? look : 'classic');
     enhanceObiWanLightsaber(model, playerColor);
     updateObiWanLightsaberAnimation(root, 0);
     const idleClip = asset.animations.find((clip) => clip.name === 'Idle');
@@ -12635,7 +12675,7 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
   state.mixer.update(deltaSeconds);
 }
 
-function createObiWanShinobi(playerColor = 0x169bd3, previewLightsaber = false) {
+function createObiWanShinobi(playerColor = 0x169bd3, previewLightsaber = false, look: CharacterLook = 'classic') {
   const root = new THREE.Group();
   root.userData.obiWanLightsaberVisible = previewLightsaber;
   root.userData.deathAnimationAvailable = false;
@@ -12716,7 +12756,7 @@ function createObiWanShinobi(playerColor = 0x169bd3, previewLightsaber = false) 
   targetRing.visible = false;
   root.add(targetRing);
   root.userData.player = true;
-  attachObiWanModel(root, body, playerColor);
+  attachObiWanModel(root, body, playerColor, look);
   return root;
 }
 
@@ -13557,14 +13597,16 @@ function syncBoard() {
     let group = dummyGroups.get(id);
     const merylinLook = merylinLookFor(gameState, id);
     const orkkLook = orkkLookFor(gameState, id);
+    const characterLook = characterLookFor(gameState, id, character);
     if (!group || group.userData.character !== character || character === 'merylin' && group.userData.merylinLook !== merylinLook
-      || character === 'orkk' && group.userData.orkkLook !== orkkLook) {
+      || character === 'orkk' && group.userData.orkkLook !== orkkLook || hasCharacterLooks(character) && group.userData.characterLook !== characterLook) {
       if (group) removeCharacterVisual(group);
       fyrebanksDashVisuals.get(id)?.fire.dispose();
       fyrebanksDashVisuals.delete(id);
       const color = id === 'P1' ? 0x169bd3 : id === 'P2' ? 0xff5d68 : 0xa06cff;
-      group = character === 'orkk' ? createDaOrkk(color, 0, orkkLook) : character === 'shinobi' ? createObiWanShinobi(color) : character === 'magician' ? createLongHatLogan(color) : character === 'john-christ' ? createJohnChrist(color) : character === 'spectre' ? createSpectre(color) : character === 'wreckna' ? createWreckna(color) : character === 'merylin' ? createMerylin(color, merylinLook) : character === 'kazka' ? createKazka() : character === 'fyrebanks' ? createFyrebanks() : createDummy(color);
+      group = character === 'orkk' ? createDaOrkk(color, 0, orkkLook) : character === 'shinobi' ? createObiWanShinobi(color, false, characterLook) : character === 'magician' ? createLongHatLogan(color, characterLook) : character === 'john-christ' ? createJohnChrist(color, characterLook) : character === 'spectre' ? createSpectre(color) : character === 'wreckna' ? createWreckna(color) : character === 'merylin' ? createMerylin(color, merylinLook) : character === 'kazka' ? createKazka() : character === 'fyrebanks' ? createFyrebanks(characterLook) : createDummy(color);
       group.userData.character = character;
+      group.userData.characterLook = characterLook;
       dummyGroups.set(id, group); scene.add(group); lastVisualCells.delete(id); setCharacterMotion(id);
     }
     group.userData.playerId = id;
@@ -15916,7 +15958,7 @@ function selectBrowserCharacter(character: SelectableCharacter) {
 function renderCharacterBrowserProfile() {
   const info = CHARACTER_SELECT_INFO[browserCharacter];
   const trait = info.trait ? `<section class="character-browser-trait"><header><span>${gameIcon(info.traitIcon)}</span><div><small>CHARACTER TRAIT</small><strong>${escapeHtml(info.trait)}</strong></div></header><p>${escapeHtml(info.traitDescription)}</p></section>` : '<p class="character-perk-empty">Traits and Cards will be added later.</p>';
-  byId('characterBrowserProfile').innerHTML = `<h3>${escapeHtml(info.name)}${info.title ? ` · ${escapeHtml(info.title)}` : ''}</h3><div class="character-browser-stats"><span><b>${info.hp}</b>MAX HP</span><span><b>${info.movement}</b>MOV</span><span><b>${info.attackRange}</b>ATT RANGE</span></div>${browserCharacter === 'merylin' ? merylinLookSwitch() : browserCharacter === 'orkk' ? orkkLookSwitch() + orkkAnimationButtons() : ''}${trait}`;
+  byId('characterBrowserProfile').innerHTML = `<h3>${escapeHtml(info.name)}${info.title ? ` · ${escapeHtml(info.title)}` : ''}</h3><div class="character-browser-stats"><span><b>${info.hp}</b>MAX HP</span><span><b>${info.movement}</b>MOV</span><span><b>${info.attackRange}</b>ATT RANGE</span></div>${browserCharacter === 'merylin' ? merylinLookSwitch() : browserCharacter === 'orkk' ? orkkLookSwitch() + orkkAnimationButtons() : characterLookSwitch(browserCharacter)}${trait}`;
 }
 
 /** Development only: tries every animation on the look shown in the archive. */
@@ -16325,16 +16367,16 @@ function showCharacterPreviewModel(character: SelectableCharacter) {
 
 function getCharacterPreviewModel(character: SelectableCharacter) {
   const look = preferredMerylinLook();
-  const key = character === 'merylin' ? `merylin:${look}` : character === 'orkk' ? `orkk:${preferredOrkkLook()}` : character;
+  const key = character === 'merylin' ? `merylin:${look}` : character === 'orkk' ? `orkk:${preferredOrkkLook()}` : `${character}:${preferredCharacterLook(character)}`;
   let model = characterPreviewModels.get(key);
   if (!model) {
-    model = character === 'shinobi' ? createObiWanShinobi(0xffffff, true)
+    model = character === 'shinobi' ? createObiWanShinobi(0xffffff, true, preferredCharacterLook(character))
       : character === 'orkk' ? createDaOrkk(0xff5d68, 8, preferredOrkkLook())
-        : character === 'magician' ? createLongHatLogan(0x9b7cff)
-          : character === 'john-christ' ? createJohnChrist(0xffd166)
+        : character === 'magician' ? createLongHatLogan(0x9b7cff, preferredCharacterLook(character))
+          : character === 'john-christ' ? createJohnChrist(0xffd166, preferredCharacterLook(character))
             : character === 'spectre' ? createSpectre(0xa06cff)
               : character === 'wreckna' ? createWreckna(0x72d8ff)
-                : character === 'merylin' ? createMerylin(0xb069ff, look) : character === 'fyrebanks' ? createFyrebanks() : createKazka();
+                : character === 'merylin' ? createMerylin(0xb069ff, look) : character === 'fyrebanks' ? createFyrebanks(preferredCharacterLook(character)) : createKazka();
     model.userData.character = character;
     model.traverse((child) => { if (child.name === 'TargetRing') child.visible = false; });
     characterPreviewModels.set(key, model);
@@ -16457,13 +16499,15 @@ function renderLobbyModelPreviews() {
     const look = onlineLobbyState.merylinLooks?.[seat] ?? 'classic';
     const currentCharacter = preview.current?.userData.character;
     const orkkLook = onlineLobbyState.orkkLooks?.[seat] ?? 'classic';
+    const characterLook = character ? characterLookFor(onlineLobbyState, seat, character) : 'classic';
     if (currentCharacter === character && (character !== 'merylin' || preview.current?.userData.merylinLook === look)
-      && (character !== 'orkk' || preview.current?.userData.orkkLook === orkkLook)) continue;
+      && (character !== 'orkk' || preview.current?.userData.orkkLook === orkkLook)
+      && (preview.current?.userData.characterLook ?? 'classic') === characterLook) continue;
     if (preview.current) preview.scene.remove(preview.current);
     preview.current = undefined;
     if (!character) continue;
     const slot = own ? 0 : opponents.indexOf(seat) + 1;
-    const model = getLobbyCharacterModel(character, slot, look, orkkLook);
+    const model = getLobbyCharacterModel(character, slot, look, orkkLook, characterLook);
     preview.models.set(character, model);
     preview.current = model;
     preview.scene.add(model);
@@ -16472,18 +16516,19 @@ function renderLobbyModelPreviews() {
 }
 
 const lobbyCharacterModels = new Map<string, THREE.Group>();
-function getLobbyCharacterModel(character: OnlineCharacter, slot: number, look: MerylinLook = 'classic', orkkLook: OrkkLook = 'classic') {
-  const key = slot + ':' + character + (character === 'merylin' ? ':' + look : character === 'orkk' ? ':' + orkkLook : '');
+function getLobbyCharacterModel(character: OnlineCharacter, slot: number, look: MerylinLook = 'classic', orkkLook: OrkkLook = 'classic', characterLook: CharacterLook = 'classic') {
+  const key = slot + ':' + character + (character === 'merylin' ? ':' + look : character === 'orkk' ? ':' + orkkLook : ':' + characterLook);
   let model = lobbyCharacterModels.get(key);
   if (!model) {
     const color = slot === 0 ? 0x45c8ff : 0xff5d68;
-      model = character === 'shinobi' ? createObiWanShinobi(color, true)
+      model = character === 'shinobi' ? createObiWanShinobi(color, true, characterLook)
         : character === 'orkk' ? createDaOrkk(color, 8, orkkLook)
-          : character === 'magician' ? createLongHatLogan(color)
-            : character === 'john-christ' ? createJohnChrist(color)
+          : character === 'magician' ? createLongHatLogan(color, characterLook)
+            : character === 'john-christ' ? createJohnChrist(color, characterLook)
               : character === 'spectre' ? createSpectre(color)
-                : character === 'wreckna' ? createWreckna(color) : character === 'fyrebanks' ? createFyrebanks() : createMerylin(color, look);
+                : character === 'wreckna' ? createWreckna(color) : character === 'fyrebanks' ? createFyrebanks(characterLook) : createMerylin(color, look);
       model.userData.character = character;
+      model.userData.characterLook = characterLook;
       model.traverse((child) => { if (child.name === 'TargetRing') child.visible = false; });
     lobbyCharacterModels.set(key, model);
   }
@@ -16510,6 +16555,10 @@ initializeMerylinLookSwitch(() => {
 initializeOrkkLookSwitch(() => {
   if (browserCharacter === 'orkk') showCharacterPreviewModel('orkk');
   if (room && game.classList.contains('hidden')) sendPreferredOrkkLook();
+});
+initializeCharacterLookSwitch(character => {
+  if (browserCharacter === character) showCharacterPreviewModel(character);
+  if (room && game.classList.contains('hidden')) sendPreferredCharacterLooks();
 });
 initializeCharacterBrowser();
 if (import.meta.env.DEV) byId('characterBrowserProfile').addEventListener('click', event => {

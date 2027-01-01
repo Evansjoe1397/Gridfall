@@ -52,7 +52,7 @@ assert.equal(CharacterIdSchema.safeParse('fyrebanks').success, true, 'Online cha
 assert.equal(cardDefinition({ instanceId: '', cardId: 'arch-beam' }).value, 0);
 assert.equal(cardDefinition({ instanceId: '', cardId: 'arch-beam' }).effectText, 'Before combat: +FP to Attack. Apply Burning to target after combat.');
 assert.equal(CARDS.filter((card) => card.id === 'arch-beam').length, 1);
-assert.deepEqual(characterStatusCards('fyrebanks').map((card) => card.id), ['burning']);
+assert.deepEqual(characterStatusCards('fyrebanks').map((card) => card.id), ['burning', 'headache']);
 
 for (const create of [() => createHotseatTestState(true, 'fyrebanks', 2, 'fyrebanks'), () => createHotseatTestState(true, 'fyrebanks', 3), () => createPipeTestState(true, 'fyrebanks', 'fyrebanks'), () => createTrenchTestState(true, 'fyrebanks', 'fyrebanks')]) {
   const state = create(); const player = state.players.P1;

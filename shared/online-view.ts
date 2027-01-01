@@ -10,7 +10,7 @@ export type OnlineInfo = {
   combatCards: string[];
   might: boolean;
   concealedAttack?: Pick<PendingAttack, 'attackerId' | 'defenderId' | 'attackerPosition' | 'defenderPosition'
-    | 'attackerBody' | 'defenderBody' | 'attackerReplicaId' | 'defenderReplicaId' | 'defenderTombId'
+    | 'attackerBody' | 'defenderBody' | 'attackerReplicaId' | 'defenderReplicaId' | 'defenderTombId' | 'wisdomDefenseBonus'
     | 'oracleInstanceId' | 'oracleRequiredInstanceIds'>;
 };
 export type OnlineSource = GameStateWithQuestPhases & GameStateWithOnceUpon & GameStateWithNarrative & GameStateWithMockingjay

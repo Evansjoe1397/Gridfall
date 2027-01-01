@@ -11,7 +11,7 @@ export const CHARACTER_STATUS_CARD_IDS: Record<HotseatCharacterId, readonly Card
   wreckna: ['headache', 'exhaust', 'grave-chill'], // Grave Chill is Wreckna's unique Status Card.
   merylin: ['headache', 'exhaust'], // Excalibur; Tactician / Frostmourne.
   kazka: ['headache'], // Escalation.
-  fyrebanks: ['burning'], // Fire effects and ordinary Absorb Flames transfers.
+  fyrebanks: ['burning', 'headache'], // Fire effects and ordinary Absorb Flames transfers; Fire Shield.
 };
 
 export function characterStatusCards(character: HotseatCharacterId) {

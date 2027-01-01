@@ -72,7 +72,7 @@ function project(state: GameState | OnlineView, finalized: boolean): DebugValue 
     card.revealedToOpponent && cardDefinition(card).kind === 'status');
   const extended = state as (GameState | OnlineView) & {
     arenaId?: string; lordaeronPlacement?: unknown; questPhases?: { hotPotato?: unknown; captureTheFlag?: unknown };
-    kamelotChanges?: unknown; merylinLooks?: unknown; orkkLooks?: unknown; spectreShadow?: unknown; fireball?: { source?: 'fireball' | 'firebolt' } | null;
+    kamelotChanges?: unknown; merylinLooks?: unknown; orkkLooks?: unknown; characterLooks?: unknown; spectreShadow?: unknown; fireball?: { source?: 'fireball' | 'firebolt' } | null;
   };
   const players = Object.fromEntries(Object.entries(state.players).map(([id, player]) => [id, {
     ...player, hand: publicHand(player.hand), deck: [], discard: player.discard.filter(card => card.cardId === 'grave-chill'),
@@ -89,6 +89,7 @@ function project(state: GameState | OnlineView, finalized: boolean): DebugValue 
     lordaeronPlacement: extended.lordaeronPlacement, kamelotChanges: extended.kamelotChanges,
     merylinLooks: extended.merylinLooks,
     orkkLooks: extended.orkkLooks,
+    characterLooks: extended.characterLooks,
     questPhases: extended.questPhases && { hotPotato: extended.questPhases.hotPotato, captureTheFlag: extended.questPhases.captureTheFlag },
     perkUndoRevision: state.perkUndoRevision, danceThrough: state.danceThrough, doubleJump: state.doubleJump,
     forceThrow: state.forceThrow, forcePull: state.forcePull, shizzle: state.shizzle, pyrodash: state.pyrodash,

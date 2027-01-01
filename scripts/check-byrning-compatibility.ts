@@ -4,7 +4,7 @@ import { characterStatusCards } from '../src/character-status-cards.ts';
 
 const state = createHotseatTestState(true, 'fyrebanks', 2, 'orkk');
 assert.ok(!CARDS.some(c => c.id === 'byrning'));
-assert.deepEqual(characterStatusCards('fyrebanks').map(c => c.id), ['burning']);
+assert.deepEqual(characterStatusCards('fyrebanks').map(c => c.id), ['burning', 'headache']);
 assert.equal(state.players.P1.byrningReserve, undefined);
 assert.equal(addForcedStatusCard(state, state.players.P1, 'byrning', 'hand'), false);
 assert.equal(cardDefinition({ instanceId: 'legacy', cardId: 'byrning' }).id, 'burning');

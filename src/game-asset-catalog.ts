@@ -1,12 +1,12 @@
 /** Only shipped gameplay assets: exclude source models and abandoned variants. */
 export const GAME_MODEL_PATHS = [
   'arena-crate-square', 'arena-lordaeron-pillar', 'arena-wooden-pillar',
-  'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03',
+  'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-imperial', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03',
   'da-orkh-professor', 'da-orkh-runebinder', 'da-orkh-stargazer', 'excalibur',
-  'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'lightbringer',
-  'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon', 'merylin-starweaver',
+  'john-christ', 'john-christ-pontiff', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'lightbringer',
+  'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'magician-comet', 'merylin-pendragon', 'merylin-starweaver',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized', 'pipe-column', 'pipe-perimeter',
-  'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna', 'wreckna-tomb',
+  'shinobi-keeper', 'shinobi-keeper-meditation', 'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna', 'wreckna-tomb',
 ].map(name => `models/${name}.glb`);
 
 export const GAME_TEXTURE_PATHS = [
@@ -34,6 +34,8 @@ const characterModels: Record<string, string[]> = {
   // Loaded only when a player picks this look, together with the entry above.
   'merylin-starweaver': ['merylin-starweaver'],
   'orkk-professor': ['da-orkh-professor'], 'orkk-stargazer': ['da-orkh-stargazer'], 'orkk-runebinder': ['da-orkh-runebinder'],
+  'fyrebanks-imperial': ['fyrebanks-imperial'], 'john-christ-pontiff': ['john-christ-pontiff'],
+  'shinobi-keeper': ['shinobi-keeper', 'shinobi-keeper-meditation'], 'magician-comet': ['magician-comet'],
   fyrebanks: ['crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved'],
 };
 const arenaModels: Record<string, string[]> = {
