@@ -167,6 +167,24 @@ export const hudPortraitDamage: Record<PortraitCharacter, PortraitDamage> = {
       { width: 1.2, path: [[67.7, 54], [66.8, 56.8], [65, 59.2]] },
     ], flow: { width: 1.9, path: [[39.8, 63.8], [40.7, 67], [42.4, 70], [45.6, 72.2], [48, 73.5]] } },
   },
+  vesper: {
+    facesLeft: false, material: 'metal',
+    wear: { fade: [.1, .52], stains: [[35, 38, 6, 3, -20], [58, 60, 4, 5, 25]] },
+    injury: { fade: [.3, .65], marks: [{ width: 1.5, path: [[41, 32], [38, 40], [40, 43], [37, 49]] }] },
+    critical: { fade: [.57, .93], marks: [
+      { width: 1.6, path: [[68, 32], [64, 40], [67, 45], [61, 50]] },
+      { width: 1.2, path: [[56, 70], [49, 77], [50, 80], [44, 86]] },
+    ] },
+  },
+  tsuru: {
+    facesLeft: false, material: 'metal',
+    wear: { fade: [.08, .48], stains: [[44, 34, 4, 3, -20], [57, 47, 3, 4, 25]] },
+    injury: { fade: [.28, .62], marks: [{ width: 1.4, path: [[58, 25], [55, 31], [58, 35], [54, 41]] }] },
+    critical: { fade: [.55, .92], marks: [
+      { width: 1.5, path: [[40, 36], [45, 40], [43, 45], [48, 49]] },
+      { width: 1.1, path: [[56, 53], [53, 57], [55, 60], [51, 64]] },
+    ] },
+  },
   dummy: {
     facesLeft: false, material: 'metal',
     wear: { fade: [.11, .56], stains: [[58, 52, 10, 7, -25], [52, 26, 5, 4, 12]] },

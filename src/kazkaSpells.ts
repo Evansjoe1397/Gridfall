@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { KAZKA_RELEASE_SECONDS, type KazkaCast } from './kazkaModel.ts';
+import { VESPER_RELEASE_SECONDS, type VesperStrike, KAZKA_RELEASE_SECONDS, type KazkaCast } from './kazkaModel.ts';
 
 const FLIGHT_MS: Record<KazkaCast, number> = { Qombucha: 520, Escalation: 460, Mockingjay: 780, Attack: 300 };
 const AFTERMATH_MS: Record<KazkaCast, number> = { Qombucha: 1150, Escalation: 850, Mockingjay: 950, Attack: 450 };
@@ -136,11 +136,23 @@ function puddleMaterial() {
 /** An embroidered band of light: counted cross-stitches on an open cylinder. */
 function bandMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, alpha: { value: 0 }, sewn: { value: 1 }, gold: { value: 0 } },
+    uniforms: { time: { value: 0 }, alpha: { value: 0 }, sewn: { value: 1 }, gold: { value: 0 }, dial: { value: 0 } },
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float time, alpha, sewn, gold; varying vec2 vUv; ${fall}
-      void main() { vec2 grid = vec2(vUv.x * 168.0, vUv.y * 17.0), cell = floor(grid), f = fract(grid);
+    fragmentShader: `uniform float time, alpha, sewn, gold, dial; varying vec2 vUv; ${fall}
+      void main() {
+        if (dial > 0.5) {
+          // A pair of brass rims and twelve luminous hour marks, like the breastplate.
+          float x = fract(vUv.x + time * 0.63);
+          float y = abs(vUv.y - 0.5);
+          float tick = abs(fract(12.0 * x) - 0.5);
+          float brass = smoothstep(0.30, 0.39, y) + fall(0.04, 0.095, tick) * fall(0.14, 0.22, y);
+          float quill = fall(0.0, 0.035, abs(y - 0.29 * tick));
+          vec3 enamel = vec3(0.04, 1.0, 0.86) * (0.32 + quill * 1.7);
+          gl_FragColor = vec4(mix(enamel, vec3(1.8, 0.97, 0.26), brass), alpha * sewn);
+          return;
+        }
+        vec2 grid = vec2(vUv.x * 168.0, vUv.y * 17.0), cell = floor(grid), f = fract(grid);
         // Eight-pointed stars alternate with diamonds between two running borders.
         vec2 q = abs(vec2(mod(cell.x, 21.0) - 10.0, cell.y - 8.0));
         float hi = max(q.x, q.y), lo = min(q.x, q.y);
@@ -221,12 +233,12 @@ export class KazkaSpellVisual {
   constructor(private readonly scene: THREE.Scene, private readonly spell: KazkaCast, private readonly caster: THREE.Object3D,
     private readonly target: THREE.Vector3, private readonly startedAt: number,
     /** Animation clock and palm position; an interrupted rig returns undefined and releases at once. */
-    private readonly rig: { seconds: (time: number) => number | undefined; palm: (out: THREE.Vector3, right: boolean) => THREE.Vector3 },
+    private readonly rig: { strike?: VesperStrike; seconds: (time: number) => number | undefined; palm: (out: THREE.Vector3, right: boolean) => THREE.Vector3 },
     private readonly onImpact: () => void, private readonly random: () => number = Math.random) {
-    this.root.name = `Kazka-${spell}`;
+    this.root.name = rig.strike ? `Vesper-${rig.strike}` : `Kazka-${spell}`;
     this.root.userData.characterEffect = true;
     this.feet = target.clone().setY(target.y - 1.2);
-    const tint = spell === 'Qombucha' ? 0xff8a1c : spell === 'Mockingjay' ? 0xff3a1c : 0xff1d3c;
+    const tint = rig.strike ? 0x32ffe1 : spell === 'Qombucha' ? 0xff8a1c : spell === 'Mockingjay' ? 0xff3a1c : 0xff1d3c;
     this.shock = new THREE.Mesh(this.own(new THREE.RingGeometry(.42, 1, 64)), this.keep(shockMaterial(tint)));
     this.shock.rotation.x = -Math.PI / 2;
     this.shock.visible = false;
@@ -262,10 +274,11 @@ export class KazkaSpellVisual {
       }
       this.head.add(new THREE.Mesh(this.own(tail), this.plumage));
     } else {
-      this.motes = new Motes(stitchGeometry(), glowMaterial(tint), 72);
+      this.motes = new Motes(rig.strike ? featherGeometry() : stitchGeometry(), glowMaterial(tint), 72);
       const count = spell === 'Escalation' ? 3 : 1;
       for (let i = 0; i < count; i++) {
         const material = this.shader(bandMaterial());
+        material.uniforms.dial.value = rig.strike ? 1 : 0;
         material.uniforms.gold.value = i === 2 ? .55 : i * .12;
         const band = new THREE.Mesh(this.own(new THREE.CylinderGeometry(1, 1, .30, 72, 1, true)), material);
         band.visible = false;
@@ -308,7 +321,7 @@ export class KazkaSpellVisual {
   update(time: number) {
     if (this.disposed) return false;
     for (const material of this.shaders) material.uniforms.time.value = (time - this.startedAt) / 1000;
-    const release = KAZKA_RELEASE_SECONDS[this.spell];
+    const release = this.rig.strike ? VESPER_RELEASE_SECONDS[this.rig.strike] : KAZKA_RELEASE_SECONDS[this.spell];
     if (this.releasedAt === undefined) {
       const seconds = this.rig.seconds(time);
       this.rig.palm(this.palm, this.spell === 'Escalation' || this.spell === 'Attack');
@@ -399,7 +412,13 @@ export class KazkaSpellVisual {
           band.visible = true;
           band.position.lerpVectors(this.launch, this.target, k);
           band.scale.setScalar(.24 + .10 * Math.sin(k * Math.PI));
-          band.rotation.set(Math.PI / 2, 0, time * .02);
+          if (this.rig.strike) {
+            const sweep = Math.sin(k * Math.PI);
+            const dive = this.rig.strike === 'Dive';
+            band.position.y += sweep * (dive ? .72 : .17);
+            band.rotation.set(.66 + sweep * .48, time * .013, dive ? -.4 : .75);
+            band.scale.setScalar(.26 + sweep * (dive ? .31 : .16));
+          } else band.rotation.set(Math.PI / 2, 0, time * .02);
         } else {
           this.caster.getWorldPosition(this.point);
           const x = THREE.MathUtils.lerp(this.point.x, this.target.x, eased), z = THREE.MathUtils.lerp(this.point.z, this.target.z, eased);

@@ -10,6 +10,8 @@ export const CHARACTER_STATUS_CARD_IDS: Record<HotseatCharacterId, readonly Card
   spectre: ['headache', 'panic'], // Consume Replica / Devour, Replicate.
   wreckna: ['headache', 'exhaust', 'grave-chill'], // Grave Chill is Wreckna's unique Status Card.
   merylin: ['headache', 'exhaust'], // Excalibur; Tactician / Frostmourne.
+  vesper: [],
+  tsuru: [],
   kazka: ['headache'], // Escalation.
   fyrebanks: ['burning'], // Fire effects and ordinary Absorb Flames transfers.
 };

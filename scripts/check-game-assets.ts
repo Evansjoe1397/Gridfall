@@ -10,6 +10,7 @@ import { MatchLoading } from '../server/match-loading.ts';
 import { serveClient } from '../server/serve-client.ts';
 
 assert.deepEqual(assetsForScene(undefined, []), [], 'Menu/statistics must not download gameplay assets');
+assert.deepEqual(assetsForScene(undefined, ['vesper']), ['models/vesper.glb']);
 const shinobi = assetsForScene(undefined, ['shinobi']);
 assert.deepEqual(shinobi, ['models/obi-wan-optimized.glb', 'models/obi-wan-meditation.glb']);
 const match = assetsForScene('trench', ['john-christ', 'orkk', 'orkk']);
@@ -18,7 +19,7 @@ assert.ok(match.includes('models/john-christ-spirit.glb'), 'Transformations are 
 assert.ok(match.includes('textures/trench/F5.png'));
 assert.ok(!match.some(path => /lordaeron|nagrand|merylin|moonlight/.test(path)), 'Match loading excludes unrelated resources');
 for (const arena of ['nagrand', 'trench', 'lordaeron', 'pipe']) {
-  for (const character of ['magician', 'orkk', 'shinobi', 'spectre', 'john-christ', 'merylin', 'wreckna', 'kazka', 'fyrebanks', 'dummy']) {
+  for (const character of ['magician', 'orkk', 'shinobi', 'spectre', 'john-christ', 'merylin', 'wreckna', 'kazka', 'vesper', 'fyrebanks', 'dummy']) {
     for (const path of assetsForScene(arena, [character])) assert.ok(GAME_ASSET_PATHS.includes(path), `Missing build manifest entry: ${path}`);
   }
 }

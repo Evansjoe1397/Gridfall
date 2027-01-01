@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:vesper": "tsx scripts/check-vesper.ts",
+    "check:tsuru": "tsx scripts/check-tsuru.ts",
     "check:late-object-damage": "tsx scripts/check-late-object-damage.ts",
     "check:shield-recall-routing": "tsx scripts/check-shield-recall-routing.ts",
     "check:bot-presentation-merge": "tsx scripts/check-bot-presentation-merge.ts",

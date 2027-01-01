@@ -122,23 +122,25 @@ def occlusion(points, normals, tree, rays=18, reach=.24):
     return out
 
 
-def assemble():
+def assemble(parts=None, mats=None, label="Kazka"):
     """Join every material into one skinned mesh."""
-    parts = F.build()
-    mats = materials()
+    if parts is None:
+        parts = F.build()
+        mats = materials()
     points = np.concatenate([np.concatenate(m.p) for m in parts.values()])
     uvs = np.concatenate([np.concatenate(m.uv) for m in parts.values()])
     tints = np.concatenate([np.concatenate(m.tint) for m in parts.values()])
     weights = np.concatenate([np.concatenate(m.w) for m in parts.values()])
     names = list(parts)
     kind = np.concatenate([np.full(m.n, i) for i, m in enumerate(parts.values())])
-    tints[kind == names.index("red")] *= (.70, .045, .085)  # Untextured silk takes its dye here.
+    if "red" in names:
+        tints[kind == names.index("red")] *= (.70, .045, .085)  # Untextured silk takes its dye here.
     faces, slots, start = [], [], 0
     for i, m in enumerate(parts.values()):
         faces += [tuple(k + start for k in f) for f in m.f]
         slots += [i] * len(m.f)
         start += m.n
-    mesh = bpy.data.meshes.new("Kazka")
+    mesh = bpy.data.meshes.new(label)
     mesh.from_pydata(points.tolist(), [], faces)
     for name in parts:
         mesh.materials.append(mats[name])
@@ -162,7 +164,7 @@ def assemble():
     attribute = mesh.color_attributes.new("Tint", "BYTE_COLOR", "POINT")
     attribute.data.foreach_set("color", colour.ravel())
     mesh.color_attributes.active_color = attribute
-    body = bpy.data.objects.new("Kazka body", mesh)
+    body = bpy.data.objects.new(label + " body", mesh)
     scene.collection.objects.link(body)
 
     # Keep the four strongest influences.
@@ -175,7 +177,7 @@ def assemble():
         for v, w in zip(rows.tolist(), top[rows, cols].tolist()):
             group.add([v], w, "REPLACE")
 
-    rig = bpy.data.armatures.new("Kazka skeleton")
+    rig = bpy.data.armatures.new(label + " skeleton")
     arm = bpy.data.objects.new("Kazka", rig)
     scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
@@ -189,7 +191,7 @@ def assemble():
     body.parent = arm
     body.modifiers.new("Skin", "ARMATURE").object = arm
     triangles = sum(len(f) - 2 for f in faces)
-    print("KAZKA", {n: sum(len(f) - 2 for f in m.f) for n, m in parts.items()}, "triangles", triangles, "vertices", len(points), "bones", len(F.BONES))
+    print(label, {n: sum(len(f) - 2 for f in m.f) for n, m in parts.items()}, "triangles", triangles, "vertices", len(points), "bones", len(F.BONES))
     return arm, body
 
 

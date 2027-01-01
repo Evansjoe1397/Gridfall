@@ -16,6 +16,7 @@ import { addSpiritGuardianVisuals, disposeSpiritGuardianVisuals, updateSpiritGua
 import { createSpiritGuardian } from '../src/spiritGuardianModel.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
 import { disposeKazkaFigure, kazkaFigure } from '../src/kazkaModel.ts';
+import { disposeTsuruFigure, tsuruFigure } from '../src/tsuruModel.ts';
 import { addTombCoffin, primeTombModel } from '../src/wreckna-tomb.ts';
 import { disposePyroChargeVisuals } from '../src/pyro-charge-visuals.ts';
 import { disposePyrodashVisuals } from '../src/pyrodash-visuals.ts';
@@ -30,7 +31,7 @@ const body = ast.statements.filter(s => ts.isFunctionDeclaration(s) && functions
 const scene = new THREE.Scene(), wrecknaLichTexture = new THREE.Texture();
 const weaverHolograms = new Map();
 const code: Record<string, any> = { THREE, scene, addTombCoffin, weaverHolograms, wrecknaLichTexture, disposeCharacterHologram,
-  disposeWrecknaFigure, wrecknaFigure, disposeKazkaFigure, kazkaFigure, disposePyroChargeVisuals, disposePyrodashVisuals, disposeFlameWardVisuals,
+  disposeWrecknaFigure, wrecknaFigure, disposeKazkaFigure, kazkaFigure, disposeTsuruFigure, tsuruFigure, disposePyroChargeVisuals, disposePyrodashVisuals, disposeFlameWardVisuals,
   disposeSpiritGuardianVisuals, disposeLens, holyFireAnimations: [], shizzleVisuals: new Map(),
   disposeModelResources, fitArenaProp, renderer: { capabilities: { getMaxAnisotropy: () => 16 } },
   targetHighlightsDirty: false, settleOrkkShieldAtRest() {} };

@@ -11,7 +11,7 @@ export type ChallengeSeat = 'P1' | 'P2';
 
 const seats = ['P1', 'P2'] as const;
 const cardId = z.union([CardTypeIdSchema, z.enum(['helmet', 'boomerang-draw', 'feint', 'weak-feint'])]);
-const characterId = CharacterIdSchema.or(z.literal('kazka'));
+const characterId = CharacterIdSchema.or(z.enum(['kazka', 'vesper', 'tsuru']));
 const arenaId = z.enum(BOT_CHALLENGE_ARENAS);
 const seatId = z.enum(seats);
 const timestamp = z.number().int().nonnegative().max(8_640_000_000_000_000);

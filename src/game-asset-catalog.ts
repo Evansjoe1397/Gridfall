@@ -2,7 +2,7 @@
 export const GAME_MODEL_PATHS = [
   'arena-crate-square', 'arena-lordaeron-pillar', 'arena-wooden-pillar',
   'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03', 'excalibur',
-  'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'lightbringer',
+  'john-christ', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'tsuru', 'vesper', 'lightbringer',
   'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'merylin-pendragon',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized', 'pipe-column', 'pipe-perimeter',
   'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna', 'wreckna-tomb',
@@ -19,14 +19,14 @@ export const GAME_TEXTURE_PATHS = [
 export const GAME_ASSET_PATHS = [...GAME_MODEL_PATHS, ...GAME_TEXTURE_PATHS];
 
 /** Spectre is hidden from the public character picker. Keep its resources out of startup. */
-export const STARTUP_CHARACTERS = ['shinobi', 'orkk', 'magician', 'john-christ', 'wreckna', 'merylin', 'fyrebanks', 'kazka'] as const;
+export const STARTUP_CHARACTERS = ['shinobi', 'orkk', 'magician', 'john-christ', 'wreckna', 'merylin', 'fyrebanks', 'kazka', 'vesper', 'tsuru'] as const;
 
 export function artworkForCharacters(path: string, characters: readonly string[]) {
   return path.includes('/icons/') || characters.some(character => path.split('/').at(-1)?.startsWith(`${character}.`));
 }
 
 const characterModels: Record<string, string[]> = {
-  wreckna: ['wreckna', 'wreckna-tomb'], kazka: ['kazka'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
+  wreckna: ['wreckna', 'wreckna-tomb'], kazka: ['kazka'], vesper: ['vesper'], tsuru: ['tsuru'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],
   'john-christ': ['john-christ', 'john-christ-spirit', 'john-christ-scepter'],
   merylin: ['merylin-pendragon', 'sting', 'excalibur', 'moonlight', 'lightbringer'],

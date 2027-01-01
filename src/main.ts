@@ -71,8 +71,11 @@ import { mainMenuMarkup } from './main-menu.ts';
 import { characterStatusCards } from './character-status-cards.ts';
 import { combatPortrait } from './combat-portraits.ts';
 import { characterProfile } from './character-profiles.ts';
-import { createKazkaFigure, disposeKazkaFigure, kazkaCast, kazkaFigure, kazkaMovementDuration, type KazkaCast } from './kazkaModel.ts';
+import { VESPER_CARD_IDS } from '../shared/game.ts';
+import { vesperStrike, vesperMoves, type VesperStrike, createKazkaFigure, disposeKazkaFigure, kazkaCast, kazkaFigure, kazkaMovementDuration, type KazkaCast } from './kazkaModel.ts';
 import { KazkaSpellVisual, kazkaSpellWarmupRoots } from './kazkaSpells.ts';
+import { createTsuruFigure, disposeTsuruFigure, tsuruFigure, tsuruGuard, tsuruMoves, tsuruStrike, TSURU_HIT_SECONDS } from './tsuruModel.ts';
+import { CRANE_WHEEL_SLAM_MS, TSURU_CARD_IDS, TSURU_TRAIT_DESCRIPTION } from '../shared/game.ts';
 import { createFyrebanks, updateFyrebanksAnimation } from './fyrebanksModel.ts';
 import { DragonClawsFire } from './dragonClawsFire.ts';
 import { DRAGON_CLAWS_CLIP, EVOCATION_CLIP, FLAME_WARD_CLIP, IMMOLATE_CLIP, IMMOLATE_BEAM_END_SECONDS, FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, POCKET_LENS_HAND_YAW, POCKET_LENS_SLIDE_MS, pocketLensSlideStartSeconds, fyrebanksMovementDuration, type FyrebanksCast } from './fyrebanksAnimation.ts';
@@ -1080,9 +1083,11 @@ let johnCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: Ca
 let johnCombatImpactPending = false;
 let fyrebanksCombatAttacker: { targetObjectId?: string; clip: FyrebanksCast; attackerId: PlayerId; defenderId: PlayerId; defenderPosition?: Cell; lenses: Cell[] } | null = null;
 let fyrebanksCombatImpactPending = false;
-let kazkaCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cast: KazkaCast; target: THREE.Vector3 } | null = null;
+let kazkaCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cast: KazkaCast | VesperStrike; target: THREE.Vector3 } | null = null;
 let kazkaCombatImpactPending = false;
-let kazkaWard: { playerId: PlayerId; target: Cell } | null = null;
+let tsuruCombatAttacker: { attackerId: PlayerId; cardId: string; target: THREE.Vector3 } | null = null;
+let tsuruWard: { clip: ReturnType<typeof tsuruGuard>; playerId: PlayerId; target: Cell } | null = null;
+let kazkaWard: { clip: 'Ward' | 'Parry' | 'Mantle'; playerId: PlayerId; target: Cell } | null = null;
 let wrecknaCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cast: WrecknaCast; target: THREE.Vector3; empowered: boolean } | null = null;
 let wrecknaCombatImpactPending = false;
 let wrecknaWard: { playerId: PlayerId; target: Cell; cast: WrecknaCast } | null = null;
@@ -1121,6 +1126,8 @@ function resetCombatSummary() {
   kazkaCombatAttacker = null;
   kazkaCombatImpactPending = false;
   kazkaWard = null;
+  tsuruCombatAttacker = null;
+  tsuruWard = null;
   for (const playerId of loganCastingPlayers.keys()) applyWizardPowerVisualIntent({ kind: 'cancel', playerId });
   loganCastingPlayers.clear();
   loganPowerWaits.clear();
@@ -1251,7 +1258,7 @@ function showFormatSelect(flow: 'hotseat' | 'online') {
 }
 
 type OnlineCharacter = 'shinobi' | 'orkk' | 'magician' | 'john-christ' | 'spectre' | 'wreckna' | 'merylin' | 'fyrebanks';
-type SelectableCharacter = OnlineCharacter | 'kazka';
+type SelectableCharacter = OnlineCharacter | 'kazka' | 'vesper' | 'tsuru';
 type HotseatCharacter = SelectableCharacter;
 type HotseatOpponent = HotseatCharacter | 'dummy';
 type HotseatArena = DuelArenaId;
@@ -1264,6 +1271,8 @@ const CHARACTER_SELECT_INFO: Record<HotseatCharacter, { name: string; title?: st
   spectre: { name: 'Spectre', hp: 16, movement: 3, attackRange: 1, trait: 'Replica', traitIcon: 'replica', traitDescription: 'Create immobile replicas. Spectre and her replicas share Hand, Actions, HP, modifiers, and combat; any body may originate melee Attacks, while positional effects use the body involved.' },
   wreckna: { name: 'Wreckna', hp: 15, movement: 2, attackRange: 2, trait: 'Phylactery · Entombed', traitIcon: 'skull', traitDescription: 'Infuse Objects with Wreckna’s undead Soul to empower Attack, Defend, or Perk Cards. While any Phylactery exists, Damage cannot reduce Wreckna below 1 HP, but the attacker still receives full post-match Damage credit. Spend 2 MOV to enter a Tomb; restore 1 HP when beginning a turn inside it.' },
   merylin: { name: 'Merylin Pendragon', hp: 20, movement: 2, attackRange: 1, trait: 'Swordcraft', traitIcon: 'attack', traitDescription: 'Summon swords from other realms through Card and Perk effects. Summon enables one Attack Card and is consumed when that Attack is used.' },
+  vesper: { name: 'Vesper', title: 'The Clockwork Owl', hp: 20, movement: 2, attackRange: 2, trait: 'Crosswind', traitIcon: 'magic', traitDescription: 'Gain +1 ATT when attacking an enemy Character on an exact diagonal. Use Zenith to step into line before striking.' },
+  tsuru: { name: 'Tsuru', title: 'The Crane Blade', hp: 18, movement: 3, attackRange: 2, trait: 'Wing\u2019s Edge', traitIcon: 'magic', traitDescription: TSURU_TRAIT_DESCRIPTION },
   kazka: { name: 'Kazka', title: 'The Narrator', hp: 18, movement: 2, attackRange: 3, trait: 'Weaver of Stories', traitIcon: 'weaver', traitDescription: KAZKA_TRAIT_DESCRIPTION },
   fyrebanks: { name: 'Fyrebanks', hp: 16, movement: 2, attackRange: 2, trait: 'Fire Points · Pyro Charges · Fire Soul', traitIcon: 'fire-points', traitDescription: `${FOCUS_LENS_DESCRIPTION} ${PYRO_CHARGES_DESCRIPTION} ${FIRE_SOUL_DESCRIPTION}` },
 };
@@ -2450,7 +2459,7 @@ function renderUI(combatAlreadyRendered = false) {
   if (choosingBot) byId('phaseLabel').textContent = `${gameState.players[choosingBot].name.toUpperCase()} · CHOOSING`;
   else if (gameState.phase !== 'finished' && !canLocalAct(interactionPlayer(gameState))) byId('phaseLabel').textContent = 'WAITING FOR OPPONENT';
   showTurnAnnouncement(actor);
-  byId('activeTitle').textContent = actor.character === 'magician' ? 'THE MAGICIAN' : actor.character === 'orkk' ? 'WIZARD OF STRENGTH' : actor.character === 'shinobi' ? 'LIGHTSABER WIZARD' : actor.character === 'john-christ' ? 'UNDUYING WIZARD' : actor.character === 'spectre' ? 'THE LIVING SHADOW' : actor.character === 'wreckna' ? 'THE LICH' : actor.character === 'merylin' ? 'KNIGHTRESS WIZARD' : actor.character === 'kazka' ? 'THE NARRATOR' : actor.character === 'fyrebanks' ? 'FIRE MAGE' : 'TRAINING DUMMY';
+  byId('activeTitle').textContent = actor.character === 'magician' ? 'THE MAGICIAN' : actor.character === 'orkk' ? 'WIZARD OF STRENGTH' : actor.character === 'shinobi' ? 'LIGHTSABER WIZARD' : actor.character === 'john-christ' ? 'UNDUYING WIZARD' : actor.character === 'spectre' ? 'THE LIVING SHADOW' : actor.character === 'wreckna' ? 'THE LICH' : actor.character === 'merylin' ? 'KNIGHTRESS WIZARD' : actor.character === 'tsuru' ? 'THE CRANE BLADE' : actor.character === 'vesper' ? 'THE CLOCKWORK OWL' : actor.character === 'kazka' ? 'THE NARRATOR' : actor.character === 'fyrebanks' ? 'FIRE MAGE' : 'TRAINING DUMMY';
   byId('activeName').textContent = actor.name;
   byId('activeStats').innerHTML = `<span>MOV <b>${actor.movementRemaining}/${effectiveMoveRange(actor)}</b></span><span>ACTIONS <b>${actor.actionsRemaining}/2</b></span><span>ATT. RANGE <b>${effectiveAttackRange(gameState, actor)}</b></span>`;
   const privatelyKnownTopIds = (actor.knownTopCardIds ?? []).filter((cardId, index) => actor.deck.at(-1 - index)?.cardId === cardId);
@@ -2903,9 +2912,11 @@ function characterTraitHtml(ru: boolean) {
   const info = CHARACTER_SELECT_INFO[character];
   if (character === 'fyrebanks') return `<h2 id="hintsTitle">Fyrebanks · Fire Mage</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon('fire-points')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Points</h3></div></header><p>${escapeHtml(FOCUS_LENS_DESCRIPTION)}</p><p>Arch Beam has base Value 0. Its before-combat effect adds this Attack's FP; its after-combat effect gives the target Burning. Cancelling the Attack Card effects prevents the corresponding effects. Dragon Claws has base Value 2 and can Attack in melee or through a Lens you own within your Attack Range. It deals 1 before-combat Damage to a Burning target, then Absorbs flames within this Attack's FP Range after combat. FP is never stored between Attacks.</p><header><span>${gameIcon('pyro-charges')}</span><div><small>CHARACTER TRAIT</small><h3>Pyro Charges</h3></div></header><p>${escapeHtml(PYRO_CHARGES_DESCRIPTION)}</p><header><span>${gameIcon('fire-soul')}</span><div><small>CHARACTER TRAIT</small><h3>Fire Soul</h3></div></header><p>${escapeHtml(FIRE_SOUL_DESCRIPTION)}</p><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${effectiveAttackRange(gameState, player)}</b></span></footer></article>`;
   if (!info.trait) return `<h2 id="hintsTitle">${escapeHtml(player.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><p class="empty-advice">${ru ? 'Черты и карты этого персонажа будут добавлены позже.' : 'Traits and Cards for this character will be added later.'}</p>`;
+  if (character === 'tsuru') return `<h2 id="hintsTitle">Tsuru · The Crane Blade</h2><article class="character-hint-card"><h3>Wing’s Edge</h3><p>${info.traitDescription}</p><p>Falling Heron and Reed Parry push the enemy to the Edge. Wheeling Wing and Feather Veil step back to it. Piercing Bill follows up.</p></article>`;
+  if (character === 'vesper') return `<h2 id="hintsTitle">Vesper · The Clockwork Owl</h2><article class="character-hint-card"><h3>Crosswind</h3><p>${info.traitDescription}</p><p>Attack Card 1 · Rake<br>Attack Card 2 · Dive<br>Defend Card · Parry<br>Mantle · Wing guard</p></article>`;
   if (character === 'kazka') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>CHARACTER TRAIT</small><h3>${escapeHtml(info.trait)}</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><strong>Turn records, Removed Deck choices, and Narrative effect rules are active. No Narrative Cards have been added yet.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>${player.attackRange}</b></span></footer></article>`;
   if (character === 'merylin') return `<h2 id="hintsTitle">${escapeHtml(info.name)} · ${ru ? 'Персонаж' : 'Character'}</h2><article class="character-hint-card" style="--character-color:${playerUiColor(player.id)}"><header><span>${gameIcon(info.traitIcon)}</span><div><small>${ru ? 'ОСОБЕННОСТЬ ПЕРСОНАЖА' : 'CHARACTER TRAIT'}</small><h3>Swordcraft</h3></div></header><p>${escapeHtml(info.traitDescription)}</p><p class="character-hint-detail">Attack Cards require an active Summon. Using an Attack consumes the current Summon. If that Attack grants Summon, the new Summon is applied after the spent one and can enable another Attack during the same turn.</p><strong>Current state: ${player.merylinSummonActive ? 'Summon active · Attack enabled' : 'no Summon · Attacks disabled'}.</strong><footer><span>HP <b>${player.maxHp}</b></span><span>MOV <b>${player.moveRange}</b></span><span>ATTACK RANGE <b>MELEE</b></span></footer></article>`;
-  const traitCharacter = character as Exclude<SelectableCharacter, 'merylin' | 'kazka' | 'fyrebanks'>;
+  const traitCharacter = character as Exclude<SelectableCharacter, 'merylin' | 'kazka' | 'vesper' | 'tsuru' | 'fyrebanks'>;
   const copy = {
     shinobi: {
       trait: 'Lightsaber',
@@ -4202,7 +4213,7 @@ function renderCombatReveal() {
       const obiWanAttack = obiWanCombatAttacker;
       const orkkAttack = orkkCombatAttacker;
       const johnAttack = johnCombatAttacker;
-      if (swing || obiWanAttack || orkkAttack || johnAttack || fyrebanksCombatAttacker || kazkaCombatAttacker || wrecknaCombatAttacker || loganCombatAttacker) {
+      if (swing || obiWanAttack || orkkAttack || johnAttack || fyrebanksCombatAttacker || kazkaCombatAttacker || tsuruCombatAttacker || wrecknaCombatAttacker || loganCombatAttacker) {
         // Character attack animations begin after the reveal closes. Keep
         // damage/destruction presentation queued until the authored hit frame.
         if (swing) merylinCombatImpactPending = true;
@@ -4210,7 +4221,7 @@ function renderCombatReveal() {
         if (orkkAttack) orkkCombatImpactPending = true;
         if (johnAttack) johnCombatImpactPending = true;
         if (fyrebanksCombatAttacker) fyrebanksCombatImpactPending = true;
-        if (kazkaCombatAttacker) kazkaCombatImpactPending = true;
+        if (kazkaCombatAttacker || tsuruCombatAttacker) kazkaCombatImpactPending = true;
         if (wrecknaCombatAttacker) wrecknaCombatImpactPending = true;
         if (loganCombatAttacker) loganCombatImpactPending = true;
         postCombatVisualNotBefore = Number.POSITIVE_INFINITY;
@@ -4258,14 +4269,39 @@ function renderCombatReveal() {
       }, wrecknaAttacker.empowered);
     }
     if (kazkaWard) {
-      const { playerId, target } = kazkaWard;
+      const { playerId, target, clip } = kazkaWard;
       kazkaWard = null;
+  tsuruCombatAttacker = null;
+  tsuruWard = null;
       const group = dummyGroups.get(playerId);
       if (group) {
         const from = worldPosition(target);
         group.rotation.y = characterFacingRotation(group, from.x - group.position.x, from.z - group.position.z);
-        kazkaFigure(group)?.perform('Ward');
+        kazkaFigure(group)?.perform(clip);
       }
+    }
+    if (tsuruWard) {
+      const { playerId, target, clip } = tsuruWard;
+      tsuruWard = null;
+      const group = dummyGroups.get(playerId);
+      if (group) {
+        const from = worldPosition(target);
+        group.rotation.y = characterFacingRotation(group, from.x - group.position.x, from.z - group.position.z);
+        tsuruFigure(group)?.perform(clip);
+      }
+    }
+    const tsuruAttack = tsuruCombatAttacker;
+    if (tsuruAttack) {
+      tsuruCombatAttacker = null;
+      playTsuruStrike(tsuruAttack.attackerId, tsuruAttack.cardId, blink ? worldPosition(blink.from) : tsuruAttack.target, () => {
+        showMissedCombatCallout();
+        kazkaCombatImpactPending = false;
+        genericCombatImpactAt = 0;
+        postCombatVisualNotBefore = performance.now();
+        syncBoard();
+        releaseCombatDamageVisuals();
+        refreshCombatImpactUi();
+      });
     }
     const kazkaAttack = kazkaCombatAttacker;
     if (kazkaAttack) {
@@ -4498,11 +4534,15 @@ function renderCombatReveal() {
       attackerWasInSpiritForm: Boolean(pendingSwing.attackerWasInSpiritForm),
     }
     : null;
-  kazkaCombatAttacker = pendingSwing && portraitAttacker?.character === 'kazka'
-    ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, cast: kazkaCast(pendingSwing.cardId),
+  kazkaCombatAttacker = pendingSwing && (portraitAttacker?.character === 'kazka' || portraitAttacker?.character === 'vesper')
+    ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, cast: portraitAttacker.character === 'vesper' ? vesperStrike(pendingSwing.cardId) : kazkaCast(pendingSwing.cardId),
       target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) } : null;
-  kazkaWard = pendingSwing && reveal.defendCardId && portraitDefender?.character === 'kazka'
-    ? { playerId: pendingSwing.defenderId, target: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
+  kazkaWard = pendingSwing && reveal.defendCardId && (portraitDefender?.character === 'kazka' || portraitDefender?.character === 'vesper')
+    ? { clip: portraitDefender.character === 'kazka' ? 'Ward' : reveal.defendCardId === 'mantle' ? 'Mantle' : 'Parry', playerId: pendingSwing.defenderId, target: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
+  tsuruCombatAttacker = pendingSwing && portraitAttacker?.character === 'tsuru'
+    ? { attackerId: pendingSwing.attackerId, cardId: pendingSwing.cardId, target: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position) } : null;
+  tsuruWard = pendingSwing && reveal.defendCardId && portraitDefender?.character === 'tsuru'
+    ? { clip: tsuruGuard(reveal.defendCardId), playerId: pendingSwing.defenderId, target: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
   const fyrebanksClip = pendingSwing && fyrebanksAttackClip(pendingSwing.cardId);
   fyrebanksCombatAttacker = pendingSwing && fyrebanksClip && gameState.players[pendingSwing.attackerId].character === 'fyrebanks'
     ? { targetObjectId: pendingSwing.defenderReplicaId ?? pendingSwing.defenderTombId, clip: fyrebanksClip, attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, defenderPosition: pendingSwing.defenderPosition,
@@ -6118,14 +6158,14 @@ function collectVisualTrace(trace: VisualTraceWriter, now: number) {
     }
     const fyre = data.fyrebanksAnimation as FyrebanksAnimation | undefined;
     const lich = wrecknaFigure(group);
-    const kazka = kazkaFigure(group);
+    const kazka = kazkaFigure(group) ?? tsuruFigure(group);
     const mixer = fyre?.mixer ?? lich?.animationMixer ?? kazka?.animationMixer;
     const action = fyre?.activeAction ?? lich?.activeAction ?? kazka?.activeAction;
     if (mixer && action) {
       const cue = fyrebanksCastCues.get(id)?.[0];
       const stage = cue ? cue.startedAt === undefined ? 'queued' : 'windup' : moving ? 'movement' : lich?.inCombat || kazka?.inCombat ? 'combat' : undefined;
       const name = action.getClip().name;
-      trace.clip(id, fyre ? 'fyrebanks' : kazka ? 'kazka' : 'wreckna', name, mixer, action, stage, !group.visible || action.paused && (moving || data.holdIdle
+      trace.clip(id, fyre ? 'fyrebanks' : kazka ? group.userData.character : 'wreckna', name, mixer, action, stage, !group.visible || action.paused && (moving || data.holdIdle
         || name === FYREBANKS_SHOVED_CLIP || name === FYREBANKS_PILOT_CLIP || name === 'Fyrebanks Idle Still'));
     }
     if (data.characterModelLoadSettled === false) trace.wait(id, 'model', undefined, data.character);
@@ -6513,6 +6553,7 @@ renderer.setAnimationLoop((time) => {
       if (group.userData.character === 'merylin') updateMerylinAnimation(group, id, deltaSeconds, true);
       wrecknaFigure(group)?.update(deltaSeconds, time, false, true, true);
       kazkaFigure(group)?.update(deltaSeconds, time, false, false, true, true);
+      tsuruFigure(group)?.update(deltaSeconds, time, false, false, true, true);
       // A later state can report lethal damage while the landing is still
       // playing locally. Finish Shoved on its original clock before death.
       if (group.userData.character === 'fyrebanks' && !updateFyrebanksDash(id, group, time, deltaSeconds)) {
@@ -6578,10 +6619,13 @@ renderer.setAnimationLoop((time) => {
       kazka.update(deltaSeconds, time, locomoting && !movement?.forced && !movement?.verticalOnly,
         Boolean(movement?.fastRun) || (movement?.travelSquares ?? 0) > 2, holdIdle);
     }
+    const crane = tsuruFigure(group);
+    crane?.update(deltaSeconds, time, locomoting && !movement?.forced && !movement?.verticalOnly,
+      Boolean(movement?.fastRun) || (movement?.travelSquares ?? 0) > 2, holdIdle);
     animateFearSigil(group, time);
     const lich = wrecknaFigure(group);
     lich?.update(deltaSeconds, time, locomoting && !forcedMovement && !movement?.verticalOnly, holdIdle);
-    const usesImportedAnimation = Boolean(lich) || Boolean(kazka) || group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
+    const usesImportedAnimation = Boolean(lich) || Boolean(kazka) || Boolean(crane) || group.userData.character === 'magician' || group.userData.character === 'shinobi' || Boolean(group.userData.orkkAnimation) || Boolean(group.userData.spectreAnimation) || Boolean(group.userData.johnAnimation) || Boolean(group.userData.merylinAnimation) || Boolean(group.userData.fyrebanksAnimation);
     body.position.y = usesImportedAnimation || (holdIdle && !locomoting) ? 0 : locomoting ? Math.abs(Math.sin(time * 0.012)) * 0.08 : Math.sin(time * 0.002 + (id === 'P1' ? 0 : 2)) * 0.035;
     const shellAura = group.userData.character === 'john-christ' ? rootAttachment(group, 'StoicShellAura') : undefined;
     if (shellAura?.visible) {
@@ -8231,7 +8275,7 @@ function updateCharacterFacing(deltaSeconds: number) {
     if (!group.userData.facingSide) return;
     if (gameState.players[playerId]?.hp <= 0) return;
     if (movementAnimations.has(playerId)) return;
-    if (fyrebanksDashPoseActive(playerId) || wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat) return;
+    if (fyrebanksDashPoseActive(playerId) || wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat || tsuruFigure(group)?.inCombat) return;
     if (fyrebanksCastCues.has(playerId) || (group.userData.fyrebanksAnimation as FyrebanksAnimation | undefined)?.casting) return;
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
     if (group.userData.character === 'magician' &&
@@ -9829,8 +9873,12 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
     return Number.POSITIVE_INFINITY;
   }
   const player = gameState.players[playerId];
-  if (player?.character === 'kazka' && target) {
-    playKazkaSpell(playerId, kazkaCast(cardId ?? ''), target.clone().add(new THREE.Vector3(0, -.45, 0)), impact);
+  if (player?.character === 'tsuru' && target) {
+    playTsuruStrike(playerId, cardId ?? '', target.clone().add(new THREE.Vector3(0, -.45, 0)), impact);
+    return Number.POSITIVE_INFINITY;
+  }
+  if ((player?.character === 'kazka' || player?.character === 'vesper') && target) {
+    playKazkaSpell(playerId, player.character === 'vesper' ? vesperStrike(cardId ?? '') : kazkaCast(cardId ?? ''), target.clone().add(new THREE.Vector3(0, -.45, 0)), impact);
     return Number.POSITIVE_INFINITY;
   }
   if (player?.character === 'wreckna' && target) {
@@ -10141,6 +10189,8 @@ function playAvailableDeathAnimation(playerId: PlayerId, startedAt: number) {
   const lich = wrecknaFigure(group);
   const lichDeathEnd = lich?.die(startedAt);
   if (lichDeathEnd !== null && lichDeathEnd !== undefined) return lichDeathEnd;
+  const tsuruDeathEnd = tsuruFigure(group)?.die(startedAt);
+  if (tsuruDeathEnd !== null && tsuruDeathEnd !== undefined) return tsuruDeathEnd;
   const kazkaDeathEnd = kazkaFigure(group)?.die(startedAt);
   if (kazkaDeathEnd !== null && kazkaDeathEnd !== undefined) return kazkaDeathEnd;
   const riggedEnd = group.userData.character === 'magician' ? playWizardDeathAnimation(playerId, startedAt)
@@ -10189,7 +10239,7 @@ function botActionPresentationActive(time: number) {
   for (const group of dummyGroups.values()) {
     const orkk = group.userData.orkkAnimation as OrkkAnimationState | undefined;
     if (orkk?.oneShotUntil !== undefined) return true;
-    if (wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat || (group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
+    if (wrecknaFigure(group)?.inCombat || kazkaFigure(group)?.inCombat || tsuruFigure(group)?.inCombat || (group.userData.merylinAnimation as MerylinAnimation | undefined)?.isAttacking) return true;
     const obiWan = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
     if (obiWan?.attack && !obiWan.attack.finished) return true;
     if (obiWan?.power && obiWan.power.phase !== 'holding') return true;
@@ -10758,6 +10808,14 @@ function spectreMovementDuration(travelSquares: number, fastRun = false) {
 
 const perkLabelScreenPosition = new THREE.Vector3();
 function spawnPerkUseLabel(event: PerkUseEvent) {
+  if (event.cardId === 'crane-wheel') {
+    const group = dummyGroups.get(event.playerId);
+    if (group) tsuruFigure(group)?.perform('Wheel');
+  }
+  if (event.cardId === 'zenith') {
+    const group = dummyGroups.get(event.playerId);
+    if (group) kazkaFigure(group)?.perform('Zenith');
+  }
   debugRecorder.cardVisual(event.playerId, gameState.players[event.playerId]?.character ?? 'unknown', event.cardId);
   if (event.cardId === 'carian-stance') {
     spawnCarian(scene, worldPosition(gameState.players[event.playerId].position), event.level ?? 1);
@@ -11352,26 +11410,53 @@ function syncMerylinSummonVisual(group: THREE.Group, active: boolean, time: numb
   windHair?.children.forEach((strand) => { strand.rotation.y = Math.sin(time * 0.004 + strand.userData.windOffset) * 0.22; strand.rotation.z = -0.72 + Math.sin(time * 0.0032 + strand.userData.windOffset) * 0.16; });
 }
 
+function createTsuru() {
+  return createTsuruFigure(loadGameModel(`${import.meta.env.BASE_URL}models/tsuru.glb`),
+    pending => { void trackGameAssetPreparation(pending).catch(error => reportDiagnosticError('Could not prepare Tsuru.', error)); });
+}
+
+function playTsuruStrike(playerId: PlayerId, cardId: string, target: THREE.Vector3, impact: () => void) {
+  const group = dummyGroups.get(playerId);
+  const figure = group && tsuruFigure(group);
+  if (!group || !figure) { impact(); return; }
+  const clip = tsuruStrike(cardId);
+  debugRecorder.event('animation.attack-requested', { playerId, character: 'tsuru', clip });
+  const dx = target.x - group.position.x, dz = target.z - group.position.z;
+  if (Math.hypot(dx, dz) > .001) group.rotation.y = characterFacingRotation(group, dx, dz);
+  figure.perform(clip, () => {
+    debugRecorder.event('animation.impact', { playerId, character: 'tsuru', afterSeconds: TSURU_HIT_SECONDS[clip] });
+    impact();
+  });
+}
+
+function createVesper() {
+  return createKazkaFigure(loadGameModel(`${import.meta.env.BASE_URL}models/vesper.glb`),
+    pending => { void trackGameAssetPreparation(pending).catch(error => reportDiagnosticError('Could not prepare Vesper.', error)); }, true);
+}
+
 function createKazka() {
   return createKazkaFigure(loadGameModel(`${import.meta.env.BASE_URL}models/kazka.glb`),
     pending => { void trackGameAssetPreparation(pending).catch(error => reportDiagnosticError('Could not prepare Kazka.', error)); });
 }
 
-function playKazkaSpell(playerId: PlayerId, cast: KazkaCast, target: THREE.Vector3, impact: () => void) {
+function playKazkaSpell(playerId: PlayerId, cast: KazkaCast | VesperStrike, target: THREE.Vector3, impact: () => void) {
   const group = dummyGroups.get(playerId);
   if (!group) { impact(); return; }
-  debugRecorder.event('animation.attack-requested', { playerId, character: 'kazka', clip: cast });
+  const vesper = cast === 'Dive' || cast === 'Rake';
+  const character = vesper ? 'vesper' : 'kazka';
+  debugRecorder.event('animation.attack-requested', { playerId, character, clip: cast });
   const dx = target.x - group.position.x, dz = target.z - group.position.z;
   if (Math.hypot(dx, dz) > .001) group.rotation.y = characterFacingRotation(group, dx, dz);
   const figure = kazkaFigure(group);
   figure?.perform(cast);
   const startedAt = performance.now();
-  loganAttackVisuals.push(new KazkaSpellVisual(scene, cast, group, target.clone().add(new THREE.Vector3(0, 1.25, 0)), startedAt, {
+  loganAttackVisuals.push(new KazkaSpellVisual(scene, vesper ? 'Attack' : cast, group, target.clone().add(new THREE.Vector3(0, 1.25, 0)), startedAt, {
     // While the model is still loading, the cast keeps its authored timing on the wall clock.
+    strike: vesper ? cast : undefined,
     seconds: time => figure?.animationMixer ? figure.castTime(cast) : (time - startedAt) / 1000,
-    palm: (out, right) => figure ? figure.palm(out, right) : out.copy(group.position).setY(group.position.y + 1.6),
+    palm: (out, right) => figure ? figure.palm(out, right && cast !== 'Dive') : out.copy(group.position).setY(group.position.y + 1.6),
   }, () => {
-    debugRecorder.event('animation.impact', { playerId, character: 'kazka' });
+    debugRecorder.event('animation.impact', { playerId, character });
     impact();
   }));
 }
@@ -13315,6 +13400,11 @@ function removeCharacterVisual(group: THREE.Group) {
     for (const child of group.children) {
       if (child.name !== 'WrecknaBody' && child.name !== 'WrecknaBase' && child.name !== 'TargetRing') disposeModelResources(child);
     }
+  } else if (tsuruFigure(group)) {
+    disposeTsuruFigure(group);
+    for (const child of group.children) {
+      if (child.name !== 'TsuruBody' && child.name !== 'TsuruEffects' && child.name !== 'TargetRing') disposeModelResources(child);
+    }
   } else if (kazkaFigure(group)) {
     disposeKazkaFigure(group);
     for (const child of group.children) {
@@ -13476,7 +13566,7 @@ function syncBoard() {
       fyrebanksDashVisuals.get(id)?.fire.dispose();
       fyrebanksDashVisuals.delete(id);
       const color = id === 'P1' ? 0x169bd3 : id === 'P2' ? 0xff5d68 : 0xa06cff;
-      group = character === 'orkk' ? createDaOrkk(color) : character === 'shinobi' ? createObiWanShinobi(color) : character === 'magician' ? createLongHatLogan(color) : character === 'john-christ' ? createJohnChrist(color) : character === 'spectre' ? createSpectre(color) : character === 'wreckna' ? createWreckna(color) : character === 'merylin' ? createMerylin(color) : character === 'kazka' ? createKazka() : character === 'fyrebanks' ? createFyrebanks() : createDummy(color);
+      group = character === 'orkk' ? createDaOrkk(color) : character === 'shinobi' ? createObiWanShinobi(color) : character === 'magician' ? createLongHatLogan(color) : character === 'john-christ' ? createJohnChrist(color) : character === 'spectre' ? createSpectre(color) : character === 'wreckna' ? createWreckna(color) : character === 'merylin' ? createMerylin(color) : character === 'tsuru' ? createTsuru() : character === 'vesper' ? createVesper() : character === 'kazka' ? createKazka() : character === 'fyrebanks' ? createFyrebanks() : createDummy(color);
       group.userData.character = character;
       dummyGroups.set(id, group); scene.add(group); lastVisualCells.delete(id); setCharacterMotion(id);
     }
@@ -13496,7 +13586,7 @@ function syncBoard() {
     const cell = showPrecedingDash && waitingBarrier ? waitingBarrier.from : gameState.players[id].position;
     const target = worldPosition(cell);
     const defeated = gameState.players[id].hp <= 0;
-    const hasRiggedDeathPose = ((character === 'wreckna' || character === 'kazka') && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
+    const hasRiggedDeathPose = ((character === 'wreckna' || character === 'kazka' || character === 'vesper' || character === 'tsuru') && (group.userData.deathAnimationAvailable || !group.userData.characterModelLoadSettled)) || character === 'magician' || character === 'orkk' || character === 'shinobi'
       || (character === 'fyrebanks' && group.userData.characterModelLoadSettled !== true)
       || Boolean(group.userData.fyrebanksAnimation) || (character === 'john-christ' && Boolean(group.userData.johnSpiritAnimation)) || (character === 'merylin' && Boolean(group.userData.merylinAnimation));
     if (defeated && group.userData.defeated !== true) {
@@ -13599,7 +13689,7 @@ function syncBoard() {
             ? obiWanMovementDuration(travelSquares, fastRun)
           : !forced && character === 'merylin'
             ? merylinMovementDuration(travelSquares, fastRun)
-          : !forced && character === 'kazka'
+          : !forced && (character === 'kazka' || character === 'vesper' || character === 'tsuru')
             ? kazkaMovementDuration(travelSquares, fastRun)
           : !forced && character === 'magician'
             ? archmageMovementDuration(travelSquares, fastRun)
@@ -13626,7 +13716,7 @@ function syncBoard() {
           impactTriggeredCharacterMovements.set(trigger, queued);
         }
         else {
-          const pullDelay = replicatePull ? recordedMovement.delayMs ?? 0 : 0;
+          const pullDelay = replicatePull ? recordedMovement.delayMs ?? 0 : recordedMovement?.sourceCardId === 'crane-wheel' ? CRANE_WHEEL_SLAM_MS : 0;
           const movementQueuedAt = performance.now() + pullDelay;
           const turnDuration = flip ? OBI_WAN_FLIP_TURN_MS : danceThrough ? OBI_WAN_DANCE_THROUGH_TURN_MS : 0;
           const movementStartedAt = movementQueuedAt + turnDuration;
@@ -14408,7 +14498,7 @@ function syncFearSigilVisual(group: THREE.Group, active: boolean) {
     group.add(sigil);
   }
   const character = group.userData.character as string | undefined;
-  sigil.position.y = character === 'orkk' ? 3.35 : character === 'magician' ? 3.15 : character === 'wreckna' || character === 'kazka' ? 2.9 : 2.7;
+  sigil.position.y = character === 'orkk' ? 3.35 : character === 'magician' ? 3.15 : character === 'wreckna' || character === 'kazka' || character === 'vesper' || character === 'tsuru' ? 2.9 : 2.7;
   sigil.visible = active;
 }
 
@@ -15828,6 +15918,8 @@ function renderCharacterBrowserProfile() {
 function characterBrowserCards(character: SelectableCharacter, kind: typeof browserCardKind) {
   if (kind === 'status') return characterStatusCards(character);
   if (kind === 'blessings') return character === 'john-christ' ? CARDS.filter((card) => card.id.startsWith('blessing-')) : [];
+  if (character === 'tsuru') return CARDS.filter(card => [...TSURU_CARD_IDS, 'attack-2', 'attack-3', 'defend-1'].includes(card.id) && card.kind === kind);
+  if (character === 'vesper') return CARDS.filter(card => VESPER_CARD_IDS.includes(card.id) && card.kind === kind);
   if (character === 'kazka') return CARDS.filter((card) => ['once-upon-a-time', 'qombucha', 'heated-debate', 'escalation', 'mockingjay', 'attack-2', 'attack-3', 'defend-1'].includes(card.id) && card.kind === kind);
   if (character === 'fyrebanks') return CARDS.filter((card) => ['arch-beam', 'dragon-claws', 'pyrodash', 'pocket-lens', 'evocation', 'flame-ward', 'lens', 'block-with-flames', 'fire-shield', 'counterflame', 'wall-of-fire', 'breezy', 'immolate-improved', 'fyrestarter', 'ray-of-fire'].includes(card.id) && card.kind === kind);
   if (character === 'merylin' && kind === 'combat') return CARDS.filter((card) => card.id === 'overpower');
@@ -15843,7 +15935,7 @@ function renderCharacterBrowserCards() {
   const cards = characterBrowserCards(browserCharacter, browserCardKind);
   byId('characterCardCategories').querySelectorAll<HTMLButtonElement>('[data-browser-card-kind]').forEach((button) => {
     button.classList.toggle('hidden', button.dataset.browserCardKind === 'blessings' && browserCharacter !== 'john-christ');
-    if (button.dataset.browserCardKind === 'combat') button.classList.toggle('hidden', browserCharacter !== 'kazka' && browserCharacter !== 'merylin');
+    if (button.dataset.browserCardKind === 'combat') button.classList.toggle('hidden', browserCharacter !== 'kazka' && browserCharacter !== 'merylin' && browserCharacter !== 'tsuru');
     button.classList.toggle('active', button.dataset.browserCardKind === browserCardKind);
     button.setAttribute('aria-pressed', String(button.dataset.browserCardKind === browserCardKind));
   });
@@ -15954,6 +16046,24 @@ function setupCharacterPreview() {
     if (characterPreviewModel?.userData.character === 'orkk') updateOrkkRageCoreAnimation(characterPreviewModel, time);
     if (characterPreviewModel?.userData.character === 'fyrebanks') {
       updateFyrebanksAnimation(characterPreviewModel, time, 'playing', delta);
+    }
+    if (characterPreviewModel?.userData.character === 'vesper') {
+      const actor = kazkaFigure(characterPreviewModel);
+      const step = Math.floor(time / 2600);
+      if (actor?.animationMixer && characterPreviewModel.userData.step !== step) {
+        characterPreviewModel.userData.step = step;
+        actor.perform(vesperMoves[step % vesperMoves.length]);
+      }
+      actor?.update(delta, time);
+    }
+    if (characterPreviewModel?.userData.character === 'tsuru') {
+      const actor = tsuruFigure(characterPreviewModel);
+      const step = Math.floor(time / 2900);
+      if (actor?.animationMixer && characterPreviewModel.userData.step !== step) {
+        characterPreviewModel.userData.step = step;
+        actor.perform(tsuruMoves[step % tsuruMoves.length]);
+      }
+      actor?.update(delta, time);
     }
     if (characterPreviewModel?.userData.character === 'kazka') {
       updateKazkaPreview(characterPreviewModel, delta, time);
@@ -16219,7 +16329,7 @@ function getCharacterPreviewModel(character: SelectableCharacter) {
           : character === 'john-christ' ? createJohnChrist(0xffd166)
             : character === 'spectre' ? createSpectre(0xa06cff)
               : character === 'wreckna' ? createWreckna(0x72d8ff)
-                : character === 'merylin' ? createMerylin(0xb069ff) : character === 'fyrebanks' ? createFyrebanks() : createKazka();
+                : character === 'merylin' ? createMerylin(0xb069ff) : character === 'fyrebanks' ? createFyrebanks() : character === 'vesper' ? createVesper() : character === 'tsuru' ? createTsuru() : createKazka();
     model.userData.character = character;
     model.traverse((child) => { if (child.name === 'TargetRing') child.visible = false; });
     characterPreviewModels.set(character, model);
@@ -16290,7 +16400,7 @@ function renderLobbyModelPreviews() {
       void (async () => {
         for (const character of STARTUP_CHARACTERS) {
           if (entry.disposed) return;
-          if (character === 'kazka') continue;
+          if (character === 'kazka' || character === 'vesper' || character === 'tsuru') continue;
           const model = getLobbyCharacterModel(character, slot);
           warmScene.add(model);
           initializeSceneTextures(renderer, warmScene);
@@ -16400,7 +16510,7 @@ export async function prepareStartupGameGraphics() {
   }
   for (const character of STARTUP_CHARACTERS) {
     getCharacterPreviewModel(character);
-    if (character !== 'kazka') {
+    if (character !== 'kazka' && character !== 'vesper' && character !== 'tsuru') {
       for (let slot = 0; slot < 3; slot++) getLobbyCharacterModel(character, slot);
     }
     await settleGameAssetPreparations();
@@ -16672,7 +16782,7 @@ function prepareArenaGraphics() {
         createJohnCastProjectile(new THREE.Vector3(0, 0, 1)),
         new JohnRepentFire(0, effectWarmupOrigin, [effectWarmupOrigin]).group,
       ]), ...johnBlessedBeamPools.light.reserve(1), ...johnBlessedBeamPools.might.reserve(1)] : []),
-      ...(Object.values(gameState.players).some(player => player.character === 'kazka') ? kazkaSpellWarmup ??= kazkaSpellWarmupRoots() : []),
+      ...(Object.values(gameState.players).some(player => player.character === 'kazka' || player.character === 'vesper') ? kazkaSpellWarmup ??= kazkaSpellWarmupRoots() : []),
       ...(Object.values(gameState.players).some(player => player.character === 'wreckna') ? wrecknaSpellWarmup ??= createWrecknaWarmup() : []),
       ...(logans ? [
         ...loganBoltPool.reserve(2), // Mana Barrage can launch a bonus shot before the first impact.

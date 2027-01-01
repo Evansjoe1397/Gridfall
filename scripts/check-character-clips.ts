@@ -12,7 +12,8 @@ import { ArchmageAnimation } from '../src/archmageAnimation.ts';
 import { MerylinAnimation } from '../src/merylinAnimation.ts';
 import { FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, type FyrebanksCast } from '../src/fyrebanksAnimation.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
-import { createKazkaFigure, disposeKazkaFigure, kazkaFigure, KAZKA_RELEASE_SECONDS, type KazkaCast } from '../src/kazkaModel.ts';
+import { vesperMoves, createKazkaFigure, disposeKazkaFigure, kazkaFigure, KAZKA_RELEASE_SECONDS, type KazkaCast } from '../src/kazkaModel.ts';
+import { tsuruFigure } from '../src/tsuruModel.ts';
 import { FYREBANKS_SHOVED_MS } from '../shared/fyrebanks-dash.ts';
 import { isFyrebanksPiloting } from '../shared/game.ts';
 import * as johnClips from '../src/johnChristLocomotion.ts';
@@ -80,7 +81,7 @@ function board(character: string) {
   const pending = new Set<string>();
   const recorded: string[] = [];
   const env = {
-    THREE, ...johnClips, ...spirit, ...attacks, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, canAdvanceClip,
+    THREE, ...johnClips, ...spirit, ...attacks, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, tsuruFigure, canAdvanceClip,
     dummyGroups: new Map([['P1', group]]), gameState: state, performance: { now: () => clock.now },
     debugRecorder: { event(kind: string) { recorded.push(kind); } }, movementAnimations: moves, johnCastWaits: waits, johnBlessedBeams: beams, characterIdleHolds: new WeakMap(),
     matchEndPresentation: death, ensureMatchEndPresentation() {}, renderMatchResults() { death.reveals++; }, pendingDeathAnimationIds: pending,
@@ -560,5 +561,52 @@ test('Kazka casts reach release, yield to death, return to idle and dispose', as
     assert.equal(actor.activeAction!.getClip().name, 'Idle', 'Undo revives her');
     disposeKazkaFigure(root);
     assert.equal(kazkaFigure(root), undefined);
+  }
+});
+
+test('Vesper plays every move on the wing rig and recovers to idle', async () => {
+  const asset = await model('vesper');
+  const loading: Promise<void>[] = [];
+  const root = createKazkaFigure(Promise.resolve(asset), pending => loading.push(pending), true);
+  await Promise.all(loading);
+  const actor = kazkaFigure(root)!;
+  const wing = root.getObjectByName('LeftVane8')!;
+  for (const move of vesperMoves) {
+    const rest = wing.quaternion.clone();
+    actor.perform(move);
+    assert.equal(actor.activeAction!.getClip().name, move);
+    for (let i = 0; i < 10; i++) actor.update(.033, i * 33);
+    assert.ok(rest.angleTo(wing.quaternion) > .05, move);
+    for (let i = 10; i < 65; i++) actor.update(.033, i * 33);
+    assert.equal(actor.activeAction!.getClip().name, 'Idle');
+  }
+  disposeKazkaFigure(root);
+});
+
+test('Vesper plants his talons without driving them through the board', async () => {
+  const { scene, animations } = await model('vesper');
+  const mixer = new THREE.AnimationMixer(scene);
+  const feet: [THREE.SkinnedMesh, number][] = [];
+  scene.traverse(mesh => {
+    if (!(mesh instanceof THREE.SkinnedMesh)) return;
+    const joints = mesh.geometry.attributes.skinIndex;
+    for (let i = 0; i < joints.count; i++) {
+      if (mesh.skeleton.bones[joints.getX(i)].name.endsWith('Foot')) feet.push([mesh, i]);
+    }
+  });
+  assert.ok(feet.length);
+  const vertex = new THREE.Vector3();
+  for (const clip of animations) {
+    const action = mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1).play();
+    action.clampWhenFinished = true;
+    for (let frame = 0; frame <= 30; frame++) {
+      action.time = clip.duration * frame / 30;
+      mixer.update(0);
+      scene.updateMatrixWorld(true);
+      let floor = Infinity;
+      for (const [mesh, i] of feet) floor = Math.min(floor, mesh.localToWorld(mesh.getVertexPosition(i, vertex)).y);
+      assert.ok(floor > -.005 && (clip.name === 'Dive' || floor < .01), clip.name + ' floor ' + floor);
+    }
+    mixer.stopAllAction();
   }
 });

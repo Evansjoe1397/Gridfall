@@ -7,12 +7,12 @@ export const PlayerIdSchema = z.enum(['P1', 'P2', 'P3']);
 export type PlayerId = z.infer<typeof PlayerIdSchema>;
 export const CharacterIdSchema = z.enum(['shinobi', 'orkk', 'magician', 'john-christ', 'spectre', 'wreckna', 'merylin', 'fyrebanks']);
 export type CharacterId = z.infer<typeof CharacterIdSchema>;
-export type HotseatCharacterId = CharacterId | 'kazka';
+export type HotseatCharacterId = CharacterId | 'kazka' | 'vesper' | 'tsuru';
 export type SlideSection = { entryIndex: number; exitIndex: number; collided: boolean };
 export const BOARD_SIZE = 8;
 export const CellSchema = z.object({ x: z.number().int().min(1).max(11), y: z.number().int().min(0).max(10) });
 export type Cell = z.infer<typeof CellSchema>;
-export const CardTypeIdSchema = z.enum(['attack-2', 'attack-3', 'defend-1', 'judgement', 'carian-stance', 'excalibur', 'sting', 'moonlight', 'lightbringer', 'frostmourne', 'decisive-block', 'redirect', 'tactician', 'yamato', 'oracle', 'windwalker-stance', 'barbarian-stance', 'kamelot-stance', 'spellsinger-stance', 'hot-potato', 'sweet-potato', 'hex', 'tomb-block', 'test-phylactery', 'shadow-barter', 'enfeeble', 'finger-of-death', 'drain-strength', 'bone-chill', 'brain-freeze', 'sacrifice', 'immortality', 'graveyard', 'lichdom', 'dakkoth', 'sap', 'necronomicon', 'decay', 'blessed-light', 'cleanse', 'repent', 'enforce', 'blessed-might', 'blessed-prayer', 'blessing-light', 'blessing-prayer', 'blessing-might', 'echo-pulse', 'fireball', 'firebolt', 'portal', 'portal-perk', 'vicious-mockery', 'vicious-mockery-1', 'banner', 'mythril-helmet', 'boomerang', 'monarch-flush', 'monarch-flush-perk', 'banner-draw', 'preparation', 'arcane-missle', 'chain-lightning', 'magic-hand', 'shizzle', 'arcane-bolt', 'snowball-effect', 'mana-blast', 'mana-barrage', 'grimoire-cleanse', 'spellblock', 'mana-shield', 'arcane-barrier', 'counterspell', 'blink', 'light-the-saber', 'dance-through', 'force-disarm', 'cut-them-legs', 'hello-there', 'block', 'flurry-defensive-strikes', 'calmness', 'not-a-shinobi', 'double-jump', 'higround-advantage', 'force-throw', 'force-pull', 'swiftform', 'mind-tricks', 'arkane-arow', 'arm-da-wiz', 'encourage', 'kyk', 'consume-rage', 'charge', 'fistbolt', 'chain-punchin', 'teef-strike', 'chip-cast', 'shield-bash', 'knee-blast', 'da-blokk', 'double', 'arcane-shield', 'countaspell', 'bak-door', 'mana-baryer', 'replicate', 'relocate', 'shadow-dagger', 'consume-replica', 'haunt', 'solitude', 'deja-vu', 'echo-strike', 'soul-strike', 'displace', 'devour', 'split', 'anguish', 'dispersion', 'accumulate', 'grave-chill', 'pinned', 'headache', 'exhaust', 'burning', 'byrning', 'panic', 'blessed-block', 'blessing-shield', 'feed-the-spirit', 'thorns', 'blessed-swiftness', 'blessing-swiftness', 'resurrection', 'fear-the-justice', 'inner-peace', 'blessing-faith', 'mind-blast', 'spirit-guardian', 'once-upon-a-time', 'qombucha', 'heated-debate', 'escalation', 'mockingjay', 'overpower', 'perk-draw', 'arch-beam', 'dragon-claws', 'evocation', 'flame-ward', 'pyrodash', 'block-with-flames', 'fire-shield', 'lens', 'counterflame', 'pocket-lens', 'wall-of-fire', 'breezy', 'immolate-improved', 'fyrestarter', 'ray-of-fire']);
+export const CardTypeIdSchema = z.enum(['falling-heron', 'wheeling-wing', 'piercing-bill', 'still-water', 'feather-veil', 'reed-parry', 'crane-wheel', 'attack-2', 'attack-3', 'defend-1', 'judgement', 'carian-stance', 'excalibur', 'sting', 'moonlight', 'lightbringer', 'frostmourne', 'decisive-block', 'redirect', 'tactician', 'yamato', 'oracle', 'windwalker-stance', 'barbarian-stance', 'kamelot-stance', 'spellsinger-stance', 'hot-potato', 'sweet-potato', 'hex', 'tomb-block', 'test-phylactery', 'shadow-barter', 'enfeeble', 'finger-of-death', 'drain-strength', 'bone-chill', 'brain-freeze', 'sacrifice', 'immortality', 'graveyard', 'lichdom', 'dakkoth', 'sap', 'necronomicon', 'decay', 'blessed-light', 'cleanse', 'repent', 'enforce', 'blessed-might', 'blessed-prayer', 'blessing-light', 'blessing-prayer', 'blessing-might', 'echo-pulse', 'fireball', 'firebolt', 'portal', 'portal-perk', 'vicious-mockery', 'vicious-mockery-1', 'banner', 'mythril-helmet', 'boomerang', 'monarch-flush', 'monarch-flush-perk', 'banner-draw', 'preparation', 'arcane-missle', 'chain-lightning', 'magic-hand', 'shizzle', 'arcane-bolt', 'snowball-effect', 'mana-blast', 'mana-barrage', 'grimoire-cleanse', 'spellblock', 'mana-shield', 'arcane-barrier', 'counterspell', 'blink', 'light-the-saber', 'dance-through', 'force-disarm', 'cut-them-legs', 'hello-there', 'block', 'flurry-defensive-strikes', 'calmness', 'not-a-shinobi', 'double-jump', 'higround-advantage', 'force-throw', 'force-pull', 'swiftform', 'mind-tricks', 'arkane-arow', 'arm-da-wiz', 'encourage', 'kyk', 'consume-rage', 'charge', 'fistbolt', 'chain-punchin', 'teef-strike', 'chip-cast', 'shield-bash', 'knee-blast', 'da-blokk', 'double', 'arcane-shield', 'countaspell', 'bak-door', 'mana-baryer', 'replicate', 'relocate', 'shadow-dagger', 'consume-replica', 'haunt', 'solitude', 'deja-vu', 'echo-strike', 'soul-strike', 'displace', 'devour', 'split', 'anguish', 'dispersion', 'accumulate', 'grave-chill', 'pinned', 'headache', 'exhaust', 'burning', 'byrning', 'panic', 'blessed-block', 'blessing-shield', 'feed-the-spirit', 'thorns', 'blessed-swiftness', 'blessing-swiftness', 'resurrection', 'fear-the-justice', 'inner-peace', 'blessing-faith', 'mind-blast', 'spirit-guardian', 'zenith', 'mantle', 'once-upon-a-time', 'qombucha', 'heated-debate', 'escalation', 'mockingjay', 'overpower', 'perk-draw', 'arch-beam', 'dragon-claws', 'evocation', 'flame-ward', 'pyrodash', 'block-with-flames', 'fire-shield', 'lens', 'counterflame', 'pocket-lens', 'wall-of-fire', 'breezy', 'immolate-improved', 'fyrestarter', 'ray-of-fire']);
 export type CardTypeId = z.infer<typeof CardTypeIdSchema> | 'helmet' | 'boomerang-draw' | 'feint' | 'weak-feint';
 
 export const GameCommandSchema = z.discriminatedUnion('type', [
@@ -176,6 +176,15 @@ export const CARDS: readonly Card[] = [
   { id: 'attack-3', name: 'Attack Card 2', kind: 'attack', value: 3 },
   { id: 'feint', name: 'Feint', kind: 'attack', value: 2, effectText: 'Before combat: cancel the Defend Card effects, unless this effect is blocked. Removed on use or Discard.' },
   { id: 'weak-feint', name: 'Weak Feint', kind: 'attack', value: 2, effectText: 'Removed on use or Discard.' },
+  { id: 'zenith', name: 'Zenith', kind: 'perk', value: 1, levelEffects: ['Gain 1 Movement. Draw 1 Card.', 'Gain 1 more Movement.', 'Draw 1 more Card.'] },
+  { id: 'mantle', name: 'Mantle', kind: 'defend', value: 2 },
+  { id: 'falling-heron', name: 'Falling Heron', kind: 'attack', value: 3, effectText: 'After combat: push the target 1 Square away.' },
+  { id: 'wheeling-wing', name: 'Wheeling Wing', kind: 'attack', value: 2, effectText: 'After combat: step 1 Square straight back from the target, if that Square is free.' },
+  { id: 'piercing-bill', name: 'Piercing Bill', kind: 'attack', value: 3, effectText: '+1 ATT if Tsuru already played one of her named Attack Cards this turn.' },
+  { id: 'still-water', name: 'Still Water', kind: 'defend', value: 3 },
+  { id: 'feather-veil', name: 'Feather Veil', kind: 'defend', value: 2, effectText: 'After combat: step 1 Square straight back from the attacker, if that Square is free.' },
+  { id: 'reed-parry', name: 'Reed Parry', kind: 'defend', value: 2, effectText: 'After combat: push the attacker 1 Square away.' },
+  { id: 'crane-wheel', name: 'Crane Wheel', kind: 'perk', value: 1, levelEffects: ['Push each adjacent enemy 1 Square away.', 'Push each adjacent enemy 2 Squares, instead.', 'Also deal 1 Damage to each of them.'] },
   { id: 'defend-1', name: 'Defend Card', kind: 'defend', value: 1 },
   { id: 'carian-stance', name: 'Carian Stance', kind: 'perk', value: 1, levelEffects: ['Draw 1 Card. Summon', '+1 DEF while Summoned', 'Next Defend Card played is returned to your Hand'] },
   { id: 'once-upon-a-time', name: '(Once upon a time)', kind: 'perk', value: 1, narrative: true, levelEffects: ['Draw 2 Cards, then return one of those Cards to the top of your Deck.', 'Trigger a Narrative effect after returning a Card.', 'Keep both drawn Cards instead of returning one. Gain +1 Attack Range until the end of this turn.'] },
@@ -343,6 +352,9 @@ const JOHN_CHRIST_CARD_IDS: readonly CardTypeId[] = ['blessed-light', 'cleanse',
 const SPECTRE_CARD_IDS: readonly CardTypeId[] = ['replicate', 'relocate', 'shadow-dagger', 'consume-replica', 'haunt', 'solitude', 'deja-vu', 'echo-strike', 'soul-strike', 'displace', 'devour', 'split', 'anguish', 'dispersion', 'accumulate'];
 const WRECKNA_CARD_IDS: readonly CardTypeId[] = ['hex', 'shadow-barter', 'enfeeble', 'finger-of-death', 'bone-chill', 'tomb-block', 'brain-freeze', 'sacrifice', 'immortality', 'graveyard', 'sap', 'dakkoth', 'lichdom', 'necronomicon', 'decay'];
 const MERYLIN_CARD_IDS: readonly CardTypeId[] = ['carian-stance', 'excalibur', 'moonlight', 'sting', 'lightbringer', 'frostmourne', 'decisive-block', 'redirect', 'tactician', 'yamato', 'oracle', 'windwalker-stance', 'barbarian-stance', 'kamelot-stance', 'spellsinger-stance'];
+export const VESPER_CARD_IDS: readonly CardTypeId[] = ['zenith', 'attack-2', 'attack-3', 'defend-1', 'mantle'];
+export const TSURU_CARD_IDS: readonly CardTypeId[] = ['falling-heron', 'wheeling-wing', 'piercing-bill', 'still-water', 'feather-veil', 'reed-parry', 'crane-wheel'];
+export const TSURU_TRAIT_DESCRIPTION = "Wing's Edge: +2 ATT when attacking a Character exactly 2 Squares away in a straight line, including diagonals.";
 const KAZKA_CARD_IDS: readonly CardTypeId[] = ['once-upon-a-time', 'qombucha', 'escalation', 'mockingjay'];
 const FYREBANKS_CARD_IDS: readonly CardTypeId[] = ['arch-beam', 'dragon-claws', 'evocation', 'flame-ward', 'pyrodash', 'block-with-flames', 'fire-shield', 'lens', 'counterflame', 'pocket-lens', 'wall-of-fire', 'breezy', 'immolate-improved', 'fyrestarter', 'ray-of-fire'];
 export const FOCUS_LENS_DESCRIPTION = 'Gain FP during combat, capped at 3. Fire Points improve your Attack card effects. Gain 1 Fire Point at maximum Attack Range, gain Fire Points equal to the maximum Attack Range at Melee Range.';
@@ -668,6 +680,8 @@ function characterDisplayName(character: PlayerState['character']): string {
   if (character === 'spectre') return 'Spectre';
   if (character === 'wreckna') return 'Wreckna';
   if (character === 'merylin') return 'Merylin Pendragon';
+  if (character === 'tsuru') return 'Tsuru';
+  if (character === 'vesper') return 'Vesper';
   if (character === 'kazka') return 'Kazka';
   if (character === 'fyrebanks') return 'Fyrebanks';
   return 'Test Dummy';
@@ -701,7 +715,7 @@ export function createHotseatTestState(includeAllCharacterCards = false, playerC
     state.log = [`${characterName} faces ${opponentName} in a 1 versus 1 hotseat match.`, 'Nagrand Arena hotseat duel initialized.'];
     if (!includeAllCharacterCards) {
       const setupPlayers = (opponentCharacter === 'dummy' ? ['P1'] : ['P1', 'P2']) as PlayerId[];
-      const eligible = setupPlayers.filter((id) => state.players[id].character !== 'kazka');
+      const eligible = setupPlayers.filter((id) => state.players[id].character !== 'kazka' && state.players[id].character !== 'vesper' && state.players[id].character !== 'tsuru');
       if (eligible.length > 0) beginOpeningSetup(state, eligible, 'active');
       else announceActionQuest(state, 1);
     }
@@ -722,7 +736,7 @@ export function createHotseatTestState(includeAllCharacterCards = false, playerC
   state.activePlayerId = 'P1';
   state.log = [`${characterName} faces ${opponentCharacter === 'dummy' ? 'two Test Dummies' : `two ${opponentName} opponents`} in a three-player hotseat match.`, 'Lordaeron Arena hotseat test initialized.'];
   if (!includeAllCharacterCards) {
-    const eligible = (Object.values(state.players)).filter(player => player.character !== 'dummy' && player.character !== 'kazka');
+    const eligible = (Object.values(state.players)).filter(player => player.character !== 'dummy' && player.character !== 'kazka' && player.character !== 'vesper' && player.character !== 'tsuru');
     if (eligible.length) beginOpeningSetup(state, eligible.map(player => player.id), 'active');
     else announceActionQuest(state, 1);
   }
@@ -952,7 +966,7 @@ function prepareDecidingMatch(state: GameState): void {
     state.log.unshift(`${player.name} returned with ${player.deck.length + player.hand.length} Cards from their winning match and drew ${openingDraws} opening Cards.`);
   }
   series.catchupQueue = (['P1', 'P2'] as const).flatMap((playerId) => {
-    if (state.players[playerId].character === 'kazka') return [];
+    if (state.players[playerId].character === 'kazka' || state.players[playerId].character === 'vesper' || state.players[playerId].character === 'tsuru') return [];
     const previousPhase = snapshots[playerId]!.phase;
     return Array.from({ length: latestPhase - previousPhase }, (_, index) => ({ playerId, phase: (previousPhase + index + 1) as 1 | 2 | 3 }));
   });
@@ -1900,7 +1914,7 @@ export function enablePerkMode(state: GameState): void {
   state.perkMode = true;
   if (state.series) state.series.perkMode = true;
   for (const player of Object.values(state.players)) {
-    if (player.character === 'dummy' || player.character === 'kazka') continue;
+    if (player.character === 'dummy' || player.character === 'kazka' || player.character === 'vesper' || player.character === 'tsuru') continue;
     const definition = STARTING_DECKS[player.character];
     const sidelinedPerks = definition.defaults.filter((id) => id !== definition.reserve && cardDefinition({ instanceId: '', cardId: id }).kind === 'perk');
     player.perkMode = { remaining: [...sidelinedPerks, ...definition.attackFocus, ...definition.defendFocus, ...definition.perkPhase, ...(definition.perkModeOnly ?? [])], pendingChoices: 0 };
@@ -1927,7 +1941,7 @@ function resolveDrawnPerk(state: GameState, playerId: PlayerId, cardId: CardType
 }
 
 function focusCandidates(player: PlayerState, focus: 'attack' | 'defend'): CardTypeId[] {
-  if (player.character === 'dummy' || player.character === 'kazka') return [];
+  if (player.character === 'dummy' || player.character === 'kazka' || player.character === 'vesper' || player.character === 'tsuru') return [];
   const definition = STARTING_DECKS[player.character];
   return focus === 'attack' ? definition.attackFocus : definition.defendFocus;
 }
@@ -2012,7 +2026,7 @@ function resolveFocusCardChoice(state: GameState, playerId: PlayerId, cardId: Ca
 }
 
 function startPhaseReward(state: GameState, phase: 1 | 2 | 3, playerIds?: PlayerId[]) {
-  const alive = (playerIds ?? (Object.keys(state.players) as PlayerId[])).filter((id) => state.players[id].hp > 0 && state.players[id].character !== 'dummy' && state.players[id].character !== 'kazka');
+  const alive = (playerIds ?? (Object.keys(state.players) as PlayerId[])).filter((id) => state.players[id].hp > 0 && state.players[id].character !== 'dummy' && state.players[id].character !== 'kazka' && state.players[id].character !== 'vesper' && state.players[id].character !== 'tsuru');
   if (alive.length === 0) return;
   const reward = questPhases(state);
   reward.phaseReward = { phase, pendingPlayerIds: alive, completedPlayerIds: [], playerProgress: {} };
@@ -2024,7 +2038,7 @@ function startPhaseReward(state: GameState, phase: 1 | 2 | 3, playerIds?: Player
 export function phaseCardCandidates(state: GameState, playerId: PlayerId): CardTypeId[] {
   const reward = questPhases(state).phaseReward!;
   const player = state.players[playerId];
-  if (player.character === 'kazka' || player.character === 'dummy') return [];
+  if (player.character === 'kazka' || player.character === 'vesper' || player.character === 'tsuru' || player.character === 'dummy') return [];
   const definition = STARTING_DECKS[player.character as keyof typeof STARTING_DECKS];
   if (reward.phase === 2) return player.perkMode ? [...player.perkMode.remaining] : definition.perkPhase;
   const progression = questPhases(state).progression[playerId];
@@ -2173,18 +2187,18 @@ function recordTurnStart(player: PlayerState, round: number): void {
 }
 
 function createPlayer(id: PlayerId, name: string, character: PlayerState['character'], position: Cell): PlayerState {
-  const uniqueIds = character === 'shinobi' ? OBI_WAN_CARD_IDS : character === 'orkk' ? DA_ORKK_CARD_IDS : character === 'magician' ? LOGAN_CARD_IDS : character === 'john-christ' ? JOHN_CHRIST_CARD_IDS : character === 'spectre' ? SPECTRE_CARD_IDS : character === 'wreckna' ? WRECKNA_CARD_IDS : character === 'merylin' ? MERYLIN_CARD_IDS : character === 'kazka' ? KAZKA_CARD_IDS : character === 'fyrebanks' ? FYREBANKS_CARD_IDS : [];
+  const uniqueIds = character === 'tsuru' ? TSURU_CARD_IDS : character === 'vesper' ? VESPER_CARD_IDS : character === 'shinobi' ? OBI_WAN_CARD_IDS : character === 'orkk' ? DA_ORKK_CARD_IDS : character === 'magician' ? LOGAN_CARD_IDS : character === 'john-christ' ? JOHN_CHRIST_CARD_IDS : character === 'spectre' ? SPECTRE_CARD_IDS : character === 'wreckna' ? WRECKNA_CARD_IDS : character === 'merylin' ? MERYLIN_CARD_IDS : character === 'kazka' ? KAZKA_CARD_IDS : character === 'fyrebanks' ? FYREBANKS_CARD_IDS : [];
   const uniqueCards = uniqueIds.map((cardId) => ({ instanceId: `${id}-${++instanceSequence}`, cardId }));
   const hand: CardInstance[] = [];
-  const dummyPool = CARDS.filter((card) => card.kind === 'attack' && card.id !== 'chip-cast' && card.id !== 'drain-strength' && !JOHN_CHRIST_CARD_IDS.includes(card.id) && !DA_ORKK_CARD_IDS.includes(card.id) && !SPECTRE_CARD_IDS.includes(card.id) && !WRECKNA_CARD_IDS.includes(card.id) && !MERYLIN_CARD_IDS.includes(card.id) && !KAZKA_CARD_IDS.includes(card.id) && !FYREBANKS_CARD_IDS.includes(card.id));
+  const dummyPool = CARDS.filter((card) => card.kind === 'attack' && card.id !== 'chip-cast' && card.id !== 'drain-strength' && !JOHN_CHRIST_CARD_IDS.includes(card.id) && !DA_ORKK_CARD_IDS.includes(card.id) && !SPECTRE_CARD_IDS.includes(card.id) && !WRECKNA_CARD_IDS.includes(card.id) && !MERYLIN_CARD_IDS.includes(card.id) && !KAZKA_CARD_IDS.includes(card.id) && !TSURU_CARD_IDS.includes(card.id) && !FYREBANKS_CARD_IDS.includes(card.id));
   const dummyDeck = shuffle(Array.from({ length: 10 }, () => ({ instanceId: `${id}-${++instanceSequence}`, cardId: dummyPool[Math.floor(rulesRandom() * dummyPool.length)].id })));
-  const kazkaBasicCards: CardInstance[] = character === 'kazka' ? (['attack-2', 'attack-3', 'defend-1', 'defend-1'] as CardTypeId[]).map((cardId) => ({ instanceId: `${id}-${++instanceSequence}`, cardId })) : [];
-  let deck = character === 'shinobi' ? shuffle(uniqueCards) : character === 'john-christ' ? uniqueCards.slice(0, -5) : character === 'dummy' ? dummyDeck : character === 'kazka' ? shuffle(kazkaBasicCards) : [];
+  const prototypeDeck: CardInstance[] = character === 'kazka' || character === 'vesper' || character === 'tsuru' ? (['attack-2', 'attack-3', 'defend-1', 'defend-1'] as CardTypeId[]).map((cardId) => ({ instanceId: `${id}-${++instanceSequence}`, cardId })) : [];
+  let deck = character === 'shinobi' ? shuffle(uniqueCards) : character === 'john-christ' ? uniqueCards.slice(0, -5) : character === 'dummy' ? dummyDeck : character === 'kazka' || character === 'vesper' || character === 'tsuru' ? shuffle(prototypeDeck) : [];
   if (character === 'orkk') hand.push(...uniqueCards);
   if (character === 'magician') hand.push(...uniqueCards);
   if (character === 'john-christ') hand.push(...uniqueCards.slice(-5));
   if (character === 'spectre') hand.push(...uniqueCards);
-  if (character === 'kazka') hand.push(...uniqueCards);
+  if (character === 'kazka' || character === 'vesper' || character === 'tsuru') hand.push(...uniqueCards);
   if (character === 'fyrebanks') {
     const startingCards = shuffle(uniqueCards.filter((card) => FYREBANKS_BASE_DECK.includes(card.cardId) && card.cardId !== FYREBANKS_BASE_PERK));
     hand.push(uniqueCards.find((card) => card.cardId === FYREBANKS_BASE_PERK)!, ...startingCards.splice(0, 2));
@@ -2202,10 +2216,75 @@ function createPlayer(id: PlayerId, name: string, character: PlayerState['charac
   const isWreckna = character === 'wreckna';
   const isSpectre = character === 'spectre';
   const isMerylin = character === 'merylin';
-  const maximumHp = character === 'fyrebanks' ? 16 : character === 'kazka' ? 18 : isMerylin ? 20 : isOrkk ? 24 : isMagician ? 17 : isSpectre ? 16 : isJohn ? 14 : isWreckna ? 15 : 20;
-  return { ...(character === 'fyrebanks' ? { pyroCharges: 0 } : {}), id, name, character, hp: maximumHp, maxHp: maximumHp, moveRange: character === 'dummy' ? 8 : isOrkk || isMagician || isJohn || isSpectre ? 3 : 2, attackRange: isJohn || character === 'kazka' ? 3 : isMagician || isWreckna || character === 'fyrebanks' ? 2 : 1, position, turnStartRecord: { position: { ...position }, hp: maximumHp, round: 1 }, weaverHologramExpired: false, removedDeck: [], weaverRemovedAtLastChoice: 0, deck, hand, discard: [], knownTopCardId: null, spellEcho: [null, null, null], actionsRemaining: 2, perkUsed: false, freeMoveUsed: false, movementRemaining: 0, movedThisTurn: false, lightsaberBuff: false, lightsaberStacks: 0, highgroundAdvantageBuff: false, pinnedStacks: 0, pinnedGainedThisTurn: 0, turnEndPinnedRemoved: false, swiftformMoveBonus: 0, grimoireMoveBonus: 0, swiftformCanPassEnemies: false, swiftformPinsPassedEnemies: false, swiftformLightsaberAtTurnEnd: false, swiftformEnemyUnderfoot: null, swiftformPinnedEnemyIds: [], movementAnnulledByBlessedSwiftness: false, rageStacks: 0, shieldEquipped: isOrkk, rageGainLocked: false, doubleRageUntilEnemyTurnEnd: false, manaPoints: 0, manaMode: 'generate', manaConsumeEventId: null, arcaneBoltAttackBonus: 0, damagedDuringEnemyTurn: false, spiritForm: false, spiritEnemyUnderfoot: null, spiritObjectUnderfoot: null, spiritSiphonedEnemyIds: [], spiritSiphonedMovement: 0, johnCumulativeMovementRemaining: 0, spiritMovementDepleted: false, spiritMovementSpentThisTurn: false, stoicShell: false, stoicShellStacks: 0, queuedBlessingCardIds: [], stoicShellHealedTurn: null, stoicShellHealEventId: null, stoicShellHealAmount: 0, spectreAttackBonus: 0, spectreAphoticShieldRemaining: 0, spectreAphoticAttackBonus: 0, spectreAccumulateStored: 0, spectreAccumulateActive: 0, spectreShadowMoveBonus: 0, spectreShadowDefensePenalty: 0, spectreOnBoxId: null, merylinSummonActive: false, matchStats: { squaresMoved: 0, attackDamage: 0, perkDamage: 0, defensiveRetaliationDamage: 0, totalDamage: 0, hitPointsHealed: 0, combatDamageBlocked: 0, objectsDestroyed: 0 } };
+  const maximumHp = character === 'tsuru' ? 18 : character === 'fyrebanks' ? 16 : character === 'kazka' ? 18 : isMerylin ? 20 : isOrkk ? 24 : isMagician ? 17 : isSpectre ? 16 : isJohn ? 14 : isWreckna ? 15 : 20;
+  return { ...(character === 'fyrebanks' ? { pyroCharges: 0 } : {}), id, name, character, hp: maximumHp, maxHp: maximumHp, moveRange: character === 'dummy' ? 8 : isOrkk || isMagician || isJohn || isSpectre || character === 'tsuru' ? 3 : 2, attackRange: isJohn || character === 'kazka' ? 3 : isMagician || isWreckna || character === 'vesper' || character === 'tsuru' || character === 'fyrebanks' ? 2 : 1, position, turnStartRecord: { position: { ...position }, hp: maximumHp, round: 1 }, weaverHologramExpired: false, removedDeck: [], weaverRemovedAtLastChoice: 0, deck, hand, discard: [], knownTopCardId: null, spellEcho: [null, null, null], actionsRemaining: 2, perkUsed: false, freeMoveUsed: false, movementRemaining: 0, movedThisTurn: false, lightsaberBuff: false, lightsaberStacks: 0, highgroundAdvantageBuff: false, pinnedStacks: 0, pinnedGainedThisTurn: 0, turnEndPinnedRemoved: false, swiftformMoveBonus: 0, grimoireMoveBonus: 0, swiftformCanPassEnemies: false, swiftformPinsPassedEnemies: false, swiftformLightsaberAtTurnEnd: false, swiftformEnemyUnderfoot: null, swiftformPinnedEnemyIds: [], movementAnnulledByBlessedSwiftness: false, rageStacks: 0, shieldEquipped: isOrkk, rageGainLocked: false, doubleRageUntilEnemyTurnEnd: false, manaPoints: 0, manaMode: 'generate', manaConsumeEventId: null, arcaneBoltAttackBonus: 0, damagedDuringEnemyTurn: false, spiritForm: false, spiritEnemyUnderfoot: null, spiritObjectUnderfoot: null, spiritSiphonedEnemyIds: [], spiritSiphonedMovement: 0, johnCumulativeMovementRemaining: 0, spiritMovementDepleted: false, spiritMovementSpentThisTurn: false, stoicShell: false, stoicShellStacks: 0, queuedBlessingCardIds: [], stoicShellHealedTurn: null, stoicShellHealEventId: null, stoicShellHealAmount: 0, spectreAttackBonus: 0, spectreAphoticShieldRemaining: 0, spectreAphoticAttackBonus: 0, spectreAccumulateStored: 0, spectreAccumulateActive: 0, spectreShadowMoveBonus: 0, spectreShadowDefensePenalty: 0, spectreOnBoxId: null, merylinSummonActive: false, matchStats: { squaresMoved: 0, attackDamage: 0, perkDamage: 0, defensiveRetaliationDamage: 0, totalDamage: 0, hitPointsHealed: 0, combatDamageBlocked: 0, objectsDestroyed: 0 } };
 }
 
+const TSURU_FORMS: readonly CardTypeId[] = ['falling-heron', 'wheeling-wing', 'piercing-bill'];
+type TsuruState = PlayerState & { tsuruFormTurn?: number };
+
+const modifierTotal = (modifiers: CombatModifier[]) => modifiers.reduce((sum, modifier) => sum + modifier.value, 0);
+
+/** Wing's Edge and Piercing Bill's follow-up. Also remembers that a named form was used this turn. */
+function tsuruAttackModifiers(state: GameState, attacker: PlayerState, cardId: CardTypeId, from: Cell, to: Cell): CombatModifier[] {
+  if (attacker.character !== 'tsuru') return [];
+  const modifiers: CombatModifier[] = [];
+  if (!attacker.traitBlocked && isTsuruEdge(from, to)) modifiers.push({ value: 2, source: "Wing's Edge · exactly 2 Squares in a line" });
+  if (cardId === 'piercing-bill' && (attacker as TsuruState).tsuruFormTurn === state.turn) modifiers.push({ value: 1, source: 'Piercing Bill · follow-up' });
+  if (TSURU_FORMS.includes(cardId)) (attacker as TsuruState).tsuruFormTurn = state.turn;
+  return modifiers;
+}
+
+export function isTsuruEdge(from: Cell, to: Cell): boolean {
+  const dx = Math.abs(from.x - to.x), dy = Math.abs(from.y - to.y);
+  return Math.max(dx, dy) === 2 && (dx === 0 || dy === 0 || dx === dy);
+}
+
+/** One Square directly away from `threat`, only onto a free Square of the same height. */
+function tsuruStepBack(state: GameState, player: PlayerState, threat: Cell, cardName: string) {
+  const dx = Math.sign(player.position.x - threat.x), dy = Math.sign(player.position.y - threat.y);
+  const to = { x: player.position.x + dx, y: player.position.y + dy };
+  const blocked = player.hp <= 0 || (!dx && !dy) || to.x < 1 || to.x > boardWidth(state) || to.y < 0 || to.y >= boardHeight(state)
+    || Object.values(state.players).some(other => other.hp > 0 && other.position.x === to.x && other.position.y === to.y)
+    || state.objects.some(object => object.position.x === to.x && object.position.y === to.y)
+    || (state.elevations[cellLabel(to)] ?? 0) !== (state.elevations[cellLabel(player.position)] ?? 0);
+  if (blocked) { state.log.unshift(`${cardName}: ${player.name} had no free Square to step back to.`); return; }
+  pushEntity(state, { kind: 'player', id: player.id, position: player.position }, dx, dy, 1, 1, player.id, false, 'other', false);
+  state.log.unshift(`${cardName}: ${player.name} stepped back to ${cellLabel(player.position)}.`);
+}
+
+function resolveTsuruAfterCombat(state: GameState, pending: PendingAttack, defenseCardId: CardTypeId | null, active: { attack: boolean; defense: boolean }) {
+  const attacker = state.players[pending.attackerId], defender = state.players[pending.defenderId];
+  const push = (from: PlayerState, target: PlayerState, cardName: string) => {
+    const dx = Math.sign(target.position.x - from.position.x), dy = Math.sign(target.position.y - from.position.y);
+    if (target.hp <= 0 || from.hp <= 0 || (!dx && !dy)) return;
+    pushEntity(state, { kind: 'player', id: target.id, position: target.position }, dx, dy, 1, 1, from.id, false, 'other');
+    state.log.unshift(`${cardName} pushed ${target.name} away.`);
+  };
+  if (active.attack && pending.cardId === 'falling-heron') push(attacker, defender, 'Falling Heron');
+  if (active.attack && pending.cardId === 'wheeling-wing') tsuruStepBack(state, attacker, defender.position, 'Wheeling Wing');
+  if (active.defense && defenseCardId === 'feather-veil' && defender.hp > 0) tsuruStepBack(state, defender, attacker.position, 'Feather Veil');
+  if (active.defense && defenseCardId === 'reed-parry') push(defender, attacker, 'Reed Parry');
+}
+
+/** The pushes wait for the butt of the glaive to strike the ground. */
+export const CRANE_WHEEL_SLAM_MS = 1300;
+
+function resolveCraneWheel(state: GameState, player: PlayerState, level: number) {
+  const origin = { ...player.position };
+  const targets = Object.values(state.players).filter(other => other.id !== player.id && other.hp > 0 && distance(other.position, origin) === 1);
+  for (const target of targets) {
+    const dx = Math.sign(target.position.x - origin.x), dy = Math.sign(target.position.y - origin.y);
+    const previous = target.visualMovement;
+    pushEntity(state, { kind: 'player', id: target.id, position: target.position }, dx, dy, level >= 2 ? 2 : 1, level, player.id, false, 'perk');
+    if (target.visualMovement && target.visualMovement !== previous) {
+      target.visualMovement.sourceCardId = 'crane-wheel';
+      target.visualMovement.delayMs = CRANE_WHEEL_SLAM_MS;
+    }
+    if (level >= 3) dealDamage(state, target, 1, false, player.id, 'perk');
+  }
+  state.log.unshift(`Crane Wheel level ${level}: ${targets.length ? `${player.name} swept ${targets.map(target => target.name).join(' and ')} away` : 'no enemy stood adjacent'}.`);
+}
 export function distance(a: Cell, b: Cell): number { return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)); }
 export function diagonalMovementBlockedByObject(state: GameState, from: Cell, to: Cell, passThroughOccupants = false): boolean {
   if (Math.abs(to.x - from.x) !== 1 || Math.abs(to.y - from.y) !== 1) return false;
@@ -4660,12 +4739,14 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
   const boneChillMeleeBonus = card.id === 'bone-chill' && distance(origin, combatTarget) === 1 ? 1 : 0;
   const qombuchaHasNegativeStatuses = card.id === 'qombucha' && [...defender.hand, ...defender.deck, ...defender.discard].some(isNegativeStatusCard);
   const qombuchaBonus = card.id === 'qombucha' && !qombuchaHasNegativeStatuses ? 1 : 0;
+  const tsuruModifiers = tsuruAttackModifiers(state, attacker, card.id, origin, combatTarget);
   const lensBanner = lensAttack && card.id !== 'mockingjay' && !(state as GameState & { simultaneousCombatStack?: boolean }).simultaneousCombatStack ? attacker.hand.find((entry) => entry.cardId === 'banner') : undefined;
   const championBonus = finalChampionCombatBonus(attacker);
   const attackModifiers: CombatModifier[] = [
     championBonus && { value: championBonus, source: FINAL_CHAMPION_STATUS },
     solitudeEligible && { value: 2, source: 'Solitude · isolated target' },
     qombuchaBonus && { value: 1, source: 'Qombucha · target has no negative Status Cards' },
+    ...tsuruModifiers,
     highGroundBonus && { value: highGroundBonus, source: card.id === 'lightbringer' ? 'Lightbringer · High Ground ×2' : 'High Ground advantage' },
     temporaryBonus && { value: temporaryBonus, source: 'Spectre temporary ATT' },
     accumulateBonus && { value: accumulateBonus, source: 'Accumulate' },
@@ -4689,7 +4770,7 @@ function resolveSpectreAttack(state: GameState, command: Extract<GameCommand, { 
     resolveDejaVuAtDeclaration(state, attacker, instance.instanceId, replicas.length > 0);
   }
   state.movementUndo = null;
-  const declaredAttackValue = (solitudeEligible ? 5 : card.value) + championBonus + qombuchaBonus + highGroundBonus + temporaryBonus + accumulateBonus + lightsaberBonus + rageBonus + magicianBonus + spiritBonus + manaBlastBonus + boneChillMeleeBonus + Number(Boolean(lensBanner)) - exhaustPenalty - guardianPenalty;
+  const declaredAttackValue = (solitudeEligible ? 5 : card.value) + championBonus + qombuchaBonus + highGroundBonus + temporaryBonus + accumulateBonus + lightsaberBonus + rageBonus + magicianBonus + spiritBonus + manaBlastBonus + boneChillMeleeBonus + Number(Boolean(lensBanner)) + modifierTotal(tsuruModifiers) - exhaustPenalty - guardianPenalty;
   state.pendingAttack = {
     attackerId: attacker.id,
     defenderId: defender.id,
@@ -5558,12 +5639,17 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
       && !Object.values(state.players).some((entry) => entry.id !== player.id && entry.id !== defender.id && entry.hp > 0 && distance(entry.position, defender.position) === 1)
       && !state.objects.some((object) => !(object.kind === 'spectre-replica' && object.ownerId === player.id) && !shadowTransitObjectIds.has(object.id) && distance(object.position, defender.position) === 1) ? 2 : 0;
     const boneChillMeleeBonus = card.id === 'bone-chill' && distance(player.position, defender.position) === 1 ? 1 : 0;
+    const diagonalBonus = player.character === 'vesper' && !player.traitBlocked
+      && Math.abs(player.position.x - defender.position.x) === Math.abs(player.position.y - defender.position.y) ? 1 : 0;
     const qombuchaHasNegativeStatuses = card.id === 'qombucha' && [...defender.hand, ...defender.deck, ...defender.discard].some(isNegativeStatusCard);
     const qombuchaBonus = card.id === 'qombucha' && !qombuchaHasNegativeStatuses ? 1 : 0;
+    const tsuruModifiers = tsuruAttackModifiers(state, player, card.id, player.position, defender.position);
     const championBonus = finalChampionCombatBonus(player);
     const attackModifiers: CombatModifier[] = [
       championBonus && { value: championBonus, source: FINAL_CHAMPION_STATUS },
+      diagonalBonus && { value: 1, source: 'Crosswind · diagonal attack' },
       qombuchaBonus && { value: 1, source: 'Qombucha · target has no negative Status Cards' },
+      ...tsuruModifiers,
       lightsaberBonus && { value: lightsaberBonus, source: 'Lightsaber status' },
       rageBonus && { value: rageBonus, source: `${rageBonus} Rage Stack${rageBonus === 1 ? '' : 's'}`, kind: 'rage' },
       highGroundBonus && { value: highGroundBonus, source: card.id === 'lightbringer' ? 'Lightbringer · High Ground ×2' : 'High Ground advantage' },
@@ -5582,9 +5668,9 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     if (card.id === 'mana-barrage' && player.manaMode === 'consume') {
       attackModifiers.push({ value: 2, source: 'Mana Barrage Consume', kind: 'extra-damage', timing: 'after combat' });
     }
-    state.pendingAttack = { attackerId: player.id, defenderId: defender.id, cardId: card.id, cardInstanceId: instance.instanceId, attackValue: card.value + championBonus + solitudeBonus + fingerOfDeathBonus + barbarianBonus + excaliburRangeBonus + boneChillMeleeBonus + lightsaberBonus + rageBonus + highGroundBonus + magicianAttackBonus + spiritAttackBonus + manaBlastConsumeBonus + bannerBonus - exhaustPenalty - guardianPenalty, attackModifiers, returnToHandAfterCombat, barbarianHeadache: Boolean(player.barbarianNextAttackHeadache), attackerPosition: { ...player.position }, defenderPosition: { ...defender.position }, shieldEquippedAtStart: player.shieldEquipped, rageSpent: rageBonus, generatesMana: player.character === 'magician' && player.manaMode === 'generate', attackerUsedManaConsume: player.character === 'magician' && player.manaMode === 'consume', attackerWasInSpiritForm: Boolean(spiritAttackBonus) };
+    state.pendingAttack = { attackerId: player.id, defenderId: defender.id, cardId: card.id, cardInstanceId: instance.instanceId, attackValue: card.value + championBonus + solitudeBonus + fingerOfDeathBonus + barbarianBonus + excaliburRangeBonus + boneChillMeleeBonus + lightsaberBonus + rageBonus + highGroundBonus + magicianAttackBonus + spiritAttackBonus + manaBlastConsumeBonus + bannerBonus + modifierTotal(tsuruModifiers) - exhaustPenalty - guardianPenalty, attackModifiers, returnToHandAfterCombat, barbarianHeadache: Boolean(player.barbarianNextAttackHeadache), attackerPosition: { ...player.position }, defenderPosition: { ...defender.position }, shieldEquippedAtStart: player.shieldEquipped, rageSpent: rageBonus, generatesMana: player.character === 'magician' && player.manaMode === 'generate', attackerUsedManaConsume: player.character === 'magician' && player.manaMode === 'consume', attackerWasInSpiritForm: Boolean(spiritAttackBonus) };
     player.barbarianNextAttackHeadache = false;
-    state.pendingAttack.attackValue += qombuchaBonus;
+    state.pendingAttack.attackValue += qombuchaBonus + diagonalBonus;
     state.pendingAttack.defenderTombId = occupiedWrecknaTomb(state, defender)?.id;
     if (player.character === 'fyrebanks') state.pendingAttack.fyrePoints = focusLensFyrePoints(state, player, defender.position);
     updateImmolateAttackValue(state);
@@ -5815,6 +5901,7 @@ function validatePerkAction(state: GameState, player: PlayerState, ignorePanic =
 
 function perkGrantsMovement(perkId: CardTypeId, level: number): boolean {
   return perkId === 'windwalker-stance'
+    || perkId === 'zenith'
     || perkId === 'swiftform'
     || perkId === 'shadow-dagger'
     || perkId === 'relocate'
@@ -5888,6 +5975,13 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
     const drawn = drawCards(player, 1);
     state.log.unshift(`Evocation drew ${drawn} Card for ${player.name}.`);
     if (level >= 2) absorbFlames(state, player.id);
+    return;
+  }
+  if (perk.id === 'zenith') {
+    const movement = level >= 2 ? 2 : 1;
+    player.movementRemaining += movement;
+    const drawn = drawCards(player, level >= 3 ? 2 : 1);
+    state.log.unshift(`${player.name} gained ${movement} Movement and drew ${drawn} with Zenith.`);
     return;
   }
   if (perk.id === 'once-upon-a-time') {
@@ -6203,6 +6297,10 @@ function applyPerkEffects(state: GameState, player: PlayerState, perk: Card, lev
     state.shizzle = { casterId: player.id, level, stepsRemaining: level >= 3 ? 3 : 2, consume, enemyUnderfoot: null, started: false, undo: null };
     state.phase = consume ? 'shizzle-move' : 'choosing-shizzle-destination';
     state.log.unshift(consume ? `Shizzle (Consume): move ${state.shizzle.stepsRemaining} times, one Square in any direction.` : `Shizzle level ${level}: select an empty destination in a direct line up to ${state.shizzle.stepsRemaining} Squares away.`);
+    return;
+  }
+  if (perk.id === 'crane-wheel') {
+    resolveCraneWheel(state, player, level);
     return;
   }
   if (perk.id === 'echo-pulse') {
@@ -8658,6 +8756,10 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     state.log.unshift(`Mockingjay drew ${drawn} Card for ${attacker.name} after combat.`);
   }
   resolveEvocationAttackDraw(state, attacker);
+  resolveTsuruAfterCombat(state, pending, defenseCardId, {
+    attack: !attackPostCombatEffectsCancelled,
+    defense: defenseCardId !== null && !blessedMightCancelsDefenseCard(pending, defenseCardId),
+  });
   if (!attackPostCombatEffectsCancelled && pending.cardId === 'qombucha' && (blinkMissed || pending.attackValue <= defenseValue) && attacker.hp > 0) {
     attacker.hand.push({ instanceId: `${attacker.id}-heated-debate-${++instanceSequence}`, cardId: 'heated-debate', revealedToOpponent: true });
     state.log.unshift(`Qombucha created (Heated Debate) in ${attacker.name}'s Hand after combat.`);

@@ -238,9 +238,9 @@ class Puppet:
         return tip
 
 
-def bake(arm, name, keys, loop=False, wind=(0, 0, 0), overlay=None, step=1):
+def bake(arm, name, keys, loop=False, wind=(0, 0, 0), overlay=None, step=1, puppet_type=Puppet):
     """Simulate a clip and store it as an NLA track."""
-    puppet = Puppet()
+    puppet = puppet_type()
     track = Track(keys, loop)
     length = keys[-1][0]
     count = round(length * FPS)

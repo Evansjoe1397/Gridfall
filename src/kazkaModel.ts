@@ -7,13 +7,19 @@ import { canAdvanceClip } from './animation-playback.ts';
 export const KAZKA_RELEASE_SECONDS = { Qombucha: 1.12, Escalation: 1.16, Mockingjay: 1.0, Attack: .42 } as const;
 export type KazkaCast = keyof typeof KAZKA_RELEASE_SECONDS;
 export type KazkaOneShot = KazkaCast | 'Ward' | 'Narrate';
-type KazkaClip = 'Idle' | 'Walk' | 'Run' | 'Fall' | KazkaOneShot;
+export const VESPER_RELEASE_SECONDS = { Rake: .39, Dive: .61 } as const;
+export type VesperStrike = keyof typeof VESPER_RELEASE_SECONDS;
+export const vesperStrike = (card: string): VesperStrike => card === 'attack-3' ? 'Dive' : 'Rake';
+export const vesperMoves = ['Rake', 'Mantle', 'Dive', 'Parry', 'Zenith'] as const;
+type FigureMove = KazkaOneShot | typeof vesperMoves[number];
+type KazkaClip = 'Idle' | 'Walk' | 'Run' | 'Fall' | FigureMove;
 
 const clips: readonly KazkaClip[] = ['Idle', 'Walk', 'Run', 'Qombucha', 'Escalation', 'Mockingjay', 'Attack', 'Ward', 'Narrate', 'Fall'];
 const loops = new Set<KazkaClip>(['Idle', 'Walk', 'Run']);
 const locomotionSpeed: Partial<Record<KazkaClip, number>> = { Walk: 1.45, Run: 1.15 };
 /** Eyes burn crimson as she attacks, blue as she defends and gold as she narrates. */
 const moods: Partial<Record<KazkaClip, number>> = {
+  Rake: 0x30ffe1, Dive: 0x30ffe1, Zenith: 0xffc65c, Mantle: 0x30ffe1, Parry: 0x30ffe1,
   Qombucha: 0xffa02e, Escalation: 0xff1432, Mockingjay: 0xff4a24, Attack: 0xff1432, Ward: 0x209bff, Narrate: 0xffc65c,
 };
 
@@ -28,7 +34,7 @@ export function kazkaMovementDuration(squares: number, fastRun: boolean) {
 const figures = new WeakMap<THREE.Object3D, KazkaFigure>();
 export function kazkaFigure(root: THREE.Object3D) { return figures.get(root); }
 
-export function createKazkaFigure(asset: Promise<GLTF>, track: (pending: Promise<void>) => void) {
+export function createKazkaFigure(asset: Promise<GLTF>, track: (pending: Promise<void>) => void, vesper = false) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   body.name = 'KazkaBody';
@@ -44,7 +50,7 @@ export function createKazkaFigure(asset: Promise<GLTF>, track: (pending: Promise
   ring.visible = false;
   root.add(ring);
 
-  const figure = new KazkaFigure(body);
+  const figure = new KazkaFigure(body, vesper);
   figures.set(root, figure);
   track(asset.then(template => {
     if (figures.get(root) !== figure) return;
@@ -79,7 +85,7 @@ export class KazkaFigure {
   private readonly mood = new THREE.Color(0x481920);
   private heat = 0;
 
-  constructor(private readonly body: THREE.Group) {
+  constructor(private readonly body: THREE.Group, private readonly vesper = false) {
     this.glow.name = 'KazkaEyeLight';
     this.glow.position.set(0, 2.12, .42);
     body.add(this.glow);
@@ -88,9 +94,10 @@ export class KazkaFigure {
   attach(asset: GLTF, playerId?: string) {
     const model = cloneSkeleton(asset.scene);
     const mixer = new THREE.AnimationMixer(model);
-    for (const name of clips) {
+    const required: readonly KazkaClip[] = this.vesper ? ['Idle', 'Walk', 'Run', 'Fall', ...vesperMoves] : clips;
+    for (const name of required) {
       const clip = THREE.AnimationClip.findByName(asset.animations, name);
-      if (!clip) throw new Error(`Kazka is missing the ${name} animation`);
+      if (!clip) throw new Error(`${this.vesper ? 'Vesper' : 'Kazka'} is missing the ${name} animation`);
       const action = mixer.clipAction(clip);
       if (!loops.has(name)) {
         action.setLoop(THREE.LoopOnce, 1);
@@ -125,13 +132,13 @@ export class KazkaFigure {
   private play(name: KazkaClip, fade = .16) {
     const previous = this.actions.get(this.current);
     const next = this.actions.get(name);
-    this.current = name;
     if (!next) return;
+    this.current = name;
     next.reset().setEffectiveWeight(1).play();
     if (previous && previous !== next) previous.crossFadeTo(next, fade, false);
   }
 
-  perform(name: KazkaOneShot) {
+  perform(name: FigureMove) {
     if (this.mixer && this.deathEnd === undefined) this.play(name, .10);
   }
 
@@ -149,7 +156,7 @@ export class KazkaFigure {
   get activeAction() { return this.actions.get(this.current); }
 
   /** Seconds into the named cast, or undefined once another clip owns the rig. */
-  castTime(name: KazkaCast) {
+  castTime(name: KazkaCast | VesperStrike) {
     return this.mixer && this.current === name ? this.actions.get(name)!.time : undefined;
   }
 
