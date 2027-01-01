@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { glowMaterial } from './kazkaSpells.ts';
-import { ghostMaterial } from './wrecknaSpells.ts';
 
 /** Tombs standing side by side share one fence and collect graveyard decorations. */
 export type TombPlace = { id: string; x: number; y: number };
@@ -161,6 +160,24 @@ function pool(decoration: Decoration, strength: number) {
   mesh.renderOrder = 1;
   return { mesh, glow: material.uniforms.alpha, owned: [mesh.geometry, material] };
 }
+/** Pale grave mist. Phylacteries own red, blue and gold, so nothing wrapped around a Tomb may glow in those colours.
+ * `floor` is the height of the Square: whatever rises from the soil thins out towards it. */
+function spectreMaterial(seed: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true, toneMapped: false, uniforms: { time: { value: 0 }, floor: { value: 0 }, seed: { value: seed % 97 } },
+    vertexShader: `uniform float time, seed; varying vec3 vN, vV, vP; void main() { vec4 p = modelMatrix * vec4(position, 1.0);
+      p.xz += 0.007 * vec2(sin(p.y * 9.0 + time * 1.7 + seed), cos(p.y * 8.0 - time * 1.3 + seed));
+      vP = p.xyz; vec4 v = viewMatrix * p; vN = normalMatrix * normal; vV = -v.xyz; gl_Position = projectionMatrix * v; }`,
+    fragmentShader: `uniform float time, floor; varying vec3 vN, vV, vP;
+      void main() { vec3 n = normalize(vN); float rim = pow(1.0 - abs(dot(n, normalize(vV))), 2.2);
+        float light = smoothstep(-0.45, 1.0, dot(n, normalize((viewMatrix * vec4(0.45, 0.85, 0.35, 0.0)).xyz)));
+        float mist = 0.5 + 0.25 * sin(vP.x * 11.0 + vP.y * 7.0 - time * 1.1) + 0.25 * sin(vP.z * 13.0 - vP.y * 9.0 - time * 0.8);
+        vec3 c = mix(vec3(0.020, 0.060, 0.045), vec3(0.37, 0.57, 0.43), light) + vec3(0.34, 0.50, 0.38) * rim;
+        gl_FragColor = vec4(c, (0.70 + 0.14 * mist + 0.16 * rim) * smoothstep(0.02, 0.38, vP.y - floor));
+        #include <colorspace_fragment>
+      }`,
+  });
+}
 const gutter = (time: number, seed: number) => .82 + .12 * Math.sin(time * .011 + seed) + .10 * Math.sin(time * .023 + seed * 2.3) * Math.sin(time * .0071 + seed);
 
 const pose = new THREE.Matrix4(), toYard = new THREE.Matrix4();
@@ -301,23 +318,41 @@ function createProp(gltf: GLTF, decoration: Decoration, middle: THREE.Vector3, s
       });
     };
   } else if (kind === 'arms') {
-    const paint = ghostMaterial(WITCHFIRE, .26);
-    owned.push(paint);
-    const arms = add(new THREE.Group()), hug = add(copy(gltf, 'YardArms', paint), arms);
+    const paint = spectreMaterial(seed), depth = paint.clone();
+    // Depth first, so that fingers never show through the palm behind them.
+    depth.uniforms = paint.uniforms;
+    depth.colorWrite = false;
+    owned.push(paint, depth);
+    const arms = add(new THREE.Group()), limbs = (name: string) => {
+      const pivot = add(copy(gltf, name, paint), arms);
+      for (const mesh of [...pivot.children] as THREE.Mesh[]) {
+        const first = mesh.clone();
+        first.raycast = mesh.raycast;
+        first.material = depth;
+        first.renderOrder = 2;
+        mesh.renderOrder = 3;
+        pivot.add(first);
+      }
+      return pivot;
+    };
+    const hug = limbs('YardArms'), grasp = limbs('YardArmsLow');
     arms.matrixAutoUpdate = false;
     update = context => {
       // They hold on to the coffin itself, however it leans or shakes.
+      root.updateWorldMatrix(true, false);
       if (context.pose(tomb.id, pose)) {
-        root.updateWorldMatrix(true, false);
         arms.matrix.copy(toYard.copy(root.matrixWorld).invert().multiply(pose));
         arms.matrixWorldNeedsUpdate = true;
       }
-      const { time } = context, squeeze = Math.sin(time * .0014 + seed);
-      hug.scale.set(1 + .025 * squeeze, 1 + .012 * squeeze, 1 + .035 * squeeze);
+      const { time } = context, squeeze = Math.sin(time * .0014 + seed), reach = Math.sin(time * .0011 + seed * 2);
+      hug.scale.set(1 + .025 * squeeze, 1, 1 + .030 * squeeze);
       hug.position.y = .03 * Math.sin(time * .0011 + seed);
       hug.rotation.y = .035 * Math.sin(time * .0009 + seed);
-      paint.uniforms.time.value = time / 1000;
-      paint.uniforms.alpha.value = .82 + .16 * Math.sin(time * .0017 + seed);
+      // The pair below slips and grabs hold again, out of step with the embrace above.
+      grasp.scale.set(1 - .02 * reach, 1 + .05 * reach, 1);
+      grasp.rotation.y = .03 * Math.sin(time * .0008 + seed);
+      paint.uniforms.time.value = time / 1000 % 1000;
+      paint.uniforms.floor.value = root.matrixWorld.elements[13];
     };
   }
   return { root, update, owned };

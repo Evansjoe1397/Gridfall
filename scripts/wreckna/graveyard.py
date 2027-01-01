@@ -303,27 +303,59 @@ def spider():
     return c
 
 
+def ghost_arm(mesh, shoulder, elbow, wrist, along, into, thumb, size, spread=1.0, triangles=1700):
+    """One arm with its hand pressed flat. `along` is where the fingers point, `into` where the palm faces, `thumb` the thumb's side."""
+    unit = lambda v: np.asarray(v, float) / np.linalg.norm(v)
+    a, e, w = (np.asarray(v, float) for v in (shoulder, elbow, wrist))
+    d, n = unit(along), np.asarray(into, float)
+    n = unit(n - d * n.dot(d))
+    t = np.cross(d, n)
+    t = t if t.dot(thumb) > 0 else -t
+    spot = lambda run, side, lift=0.0: w + size * (d * run + t * side - n * lift)
+    # Knuckle chains first, so the block of clay can be cut to fit.
+    fingers = []
+    for side, angle, lengths, r in ((.039, .20, (.056, .040, .034), .0135), (.013, .05, (.062, .045, .037), .0140), (-.014, -.11, (.057, .042, .035), .0135), (-.038, -.30, (.045, .032, .028), .0118)):
+        p = [spot(.045, side * .55), spot(.110 - abs(side) * .25, side, .006)]
+        fan, curl = angle * spread, -.16
+        for length in lengths:
+            curl += .15
+            q = d * math.cos(fan) + t * math.sin(fan)
+            p.append(p[-1] + size * length * (q * math.cos(curl) + n * math.sin(curl)))
+        fingers.append((p, [r * k * size for k in (1.05, 1.12, 1.0, .88, .55)]))
+    fingers.append(([spot(.012, .018), spot(.045, .052, -.004), spot(.082, .083, -.006), spot(.112, .098, -.008)], [k * size for k in (.021, .0185, .0150, .0085)]))
+    everything = np.concatenate([[a, e, w], *[p for p, _ in fingers]])
+    f = K.Field(everything.min(0) - .11, everything.max(0) + .11, .0055)
+    upper, fore = e - a, w - e
+    bend = unit(unit(upper) - unit(fore))
+    f.add(f.path([a, a + upper * .35 + bend * .006, a + upper * .80, e], [.074, .078, .056, .050], .03))
+    f.add(f.path([e, e + fore * .26 + bend * .008, e + fore * .62, w - fore * .04, spot(.02, 0)], [.050, .061, .045, .031 * size, .030 * size], .03), .03)
+    f.add(f.ellipsoid(e + bend * .030, (.032,) * 3), .035)  # Elbow.
+    f.add(f.ellipsoid(w - t * .024 * size - n * .008 * size, (.015 * size,) * 3), .02)  # Wrist bone.
+    f.add(f.path([spot(.030, .012), spot(.090, .026)], [.027 * size, .024 * size]), .03)
+    f.add(f.path([spot(.030, -.012), spot(.086, -.026)], [.027 * size, .022 * size]), .03)
+    for p, r in fingers:
+        f.add(f.path(p, r, .004), .012)
+        for q in p[1:-1]:
+            f.add(f.ellipsoid(q - n * .003 * size, (r[1] * 1.06,) * 3), .010)
+    points, faces = K.simplify(*f.mesh(), triangles)
+    mesh.add(points, faces, "Still")
+
+
 def arms():
-    """Two pairs of ghostly arms reach around from behind and hold the coffin. Front is -Y, like the coffin."""
+    """Hugs the coffin from behind: round its shoulders and down onto the lid. Front is -Y, like the coffin.
+
+    The arms stay bent and slanted: level loops would look like the shackles of a Phylactery (src/phylacteryVisuals.ts)."""
     c = blank()
-    for z, k, lag in ((1.42, 1.0, 0), (.80, .86, .10)):
-        for s in (-1, 1):
-            half = np.interp(z, (.16, 1.64), (.27, .50))
-            drop = .10 if s > 0 else 0
-            path = np.array([(s * .10, .46, z + .20), (s * (half * .75), .47, z + .17), (s * (half + .13), .30, z + .08), (s * (half + .155), .05, z - .02 - drop * .4),
-                             (s * (half + .11), -.20, z - .08 - drop * .7), (s * (half * .80), -.345, z - .10 - drop), (s * (half * .46), -.350, z - .09 - drop)])
-            t = np.linspace(0, 6, 25)
-            fine = np.array([catmull(path, v) for v in t])
-            c["shroud"].tube(fine, k * np.interp(t, (0, 1, 2.2, 3, 4.6, 5.6, 6), (.02, .085, .088, .070, .058, .044, .050)), "Still", 12, (1, 1, 1))
-            wrist = path[-1]
-            d = np.array((-s, 0, .10))
-            c["shroud"].ball(wrist + d * .045, (.062 * k, .030, .056 * k), "Still", 10, 6)
-            for i in range(4):
-                a = (.48, .16, -.16, -.46)[i]
-                q = np.array((-s * math.cos(a), -.03, math.sin(a) + .06))
-                base = wrist + np.array((-s * .070, 0, .044 - i * .027)) * k
-                c["shroud"].tube([base, base + q * .062 * k, base + q * .115 * k + (0, .020, 0)], [.019 * k, .016 * k, .006], "Still", 7, (1, 1, 1))
-            c["shroud"].tube([wrist + (0, 0, .03), wrist + np.array((-s * .025, -.005, .085)) * k, wrist + np.array((-s * .062, .008, .120)) * k], [.020 * k, .016 * k, .006], "Still", 7, (1, 1, 1))
+    for s, drop in ((-1, 0), (1, .17)):
+        ghost_arm(c["shroud"], (s * .30, .09, 1.40), (s * .725, .17, 1.58 - drop * .5), (s * .375, -.305, 1.20 - drop), (-s * .86, .10, -.42), (0, 1, 0), (0, 0, 1), 1.50)
+    return c
+
+
+def low_arms():
+    """Reaches out of the soil behind and clutches the back. Two forearms only; whole arms in front would pass for legs."""
+    c = blank()
+    for s, drop in ((-1, .20), (1, 0)):
+        ghost_arm(c["shroud"], (s * .57, .41, -.16), (s * .56, .43, .04), (s * .390, .365, .80 - drop), (-s * .50, -.06, .84), (0, -1, 0), (-s, 0, 0), 1.45)
     return c
 
 
@@ -520,7 +552,7 @@ def mushrooms():
 OBJECTS = {
     "YardPanel": lambda: panel(0), "YardPanelBroken": lambda: panel(1), "YardPost": lambda: post(False), "YardPostSkull": lambda: post(True), "YardGate": gate,
     "YardBones": bones, "YardRat": rat, "YardRatTail": rat_tail, "YardBat": bat, "YardBatWingL": lambda: bat_wing(-1), "YardBatWingR": lambda: bat_wing(1),
-    "YardWeb": web, "YardSpider": spider, "YardArms": arms, "YardGravestone": gravestone, "YardRaven": raven, "YardRavenHead": raven_head,
+    "YardWeb": web, "YardSpider": spider, "YardArms": arms, "YardArmsLow": low_arms, "YardGravestone": gravestone, "YardRaven": raven, "YardRavenHead": raven_head,
     "YardCandles": candles, "YardFlame": flame, "YardClawMound": claw_mound, "YardClaw": claw, "YardClawHand": claw_hand,
     "YardTree": tree, "YardLantern": lantern, "YardMushrooms": mushrooms,
 }

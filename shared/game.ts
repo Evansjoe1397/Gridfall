@@ -289,7 +289,7 @@ export const CARDS: readonly Card[] = [
   { id: 'block', name: 'Block', kind: 'defend', value: 2, effectText: 'Before combat: cancel the Attack Card effect. Apply 1 -MOV stack to the attacker.' },
   { id: 'flurry-defensive-strikes', name: 'Flurry', kind: 'defend', value: 1, effectText: 'If the Attacker is on an adjacent Square, deal 1 Damage to them before combat. You may lose 1 HP to force the Attacker to Discard 1 Card.' },
   { id: 'calmness', name: 'Calmness', kind: 'defend', value: 1, effectText: 'During this combat negate all damage if the attacker has -MOV stacks.' },
-  { id: 'not-a-shinobi', name: 'Not a Shinobi You Looking For', kind: 'defend', value: 3, effectText: 'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any were cleared, removed, or blocked.' },
+  { id: 'not-a-shinobi', name: 'Not a Shinobi You Looking For', kind: 'defend', value: 3, effectText: 'After combat: Clear negative statuses and remove negative Status Cards from Shinobi. Block new ones until the next turn starts. Restore 1 Hit Point if any Status Cards were blocked in this combat.' },
   { id: 'double-jump', name: 'Double Jump', kind: 'defend', value: 2, effectText: 'Add 1 DEF per -MOV stack on the attacker. After combat, move Shinobi 1 Square twice. Can move through enemies, Objects, and Wall Objects; apply 1 -MOV stack to each enemy passed through. Must finish on an unoccupied Square.' },
   { id: 'higround-advantage', name: 'Higround Advantage', kind: 'perk', value: 1, levelEffects: ['Draw a Card from your Deck', 'Gain 1 Lightsaber stack', 'Return the next Attack Card played to your Hand'] },
   { id: 'force-throw', name: 'Force Throw', kind: 'perk', value: 1, levelEffects: ['Push an Object 3 Squares within Range 4. Deal 1 Damage if it collides with an enemy', 'Increase the push distance by 1 Square', 'Can push enemies. A pushed enemy takes 1 Damage when colliding with anything; if both colliding targets are enemies, both take 1 Damage'] },
@@ -390,6 +390,7 @@ export const STARTING_DECKS: Record<CharacterId, StartingDeckDefinition> = {
 
 export type PlayerState = {
   /** Granted after combat and cleared before the next player starts their turn. */
+  /** `rewarded` closes the heal: it was given, or the defended Attack is over. */
   shinobiTurnProtection?: { rewarded: boolean };
   /** Legacy snapshots only; removed at the next command boundary. */
   byrningReserve?: CardInstance[];
@@ -4293,14 +4294,15 @@ function combatDefenderProtectedFromNegativeEffects(state: GameState, target: Pl
 function combatProtectionName(state: GameState): 'Blink' | 'Devour' {
   return (state.pendingAttack as BlinkPendingAttack | null)?.blinkMissed ? 'Blink' : 'Devour';
 }
-function preventShinobiStatus(state: GameState, target: PlayerState, effect: string): boolean {
+/** Only a Status Card due from the defended Attack can heal, including one from its delayed movement. */
+function preventShinobiStatus(state: GameState, target: PlayerState, effect: string, attackStatusCard = false): boolean {
   const combat = state.pendingAttack;
   const protection = combat?.defenderId === target.id ? combat?.shinobiProtection : undefined;
   const ongoing = target.shinobiTurnProtection;
   if ((!ongoing && !protection) || target.hp <= 0) return false;
   state.log.unshift(`Not a Shinobi You Looking For prevented ${effect} from affecting ${target.name}.`);
-  if (ongoing) rewardShinobiCleanse(state, target, ongoing);
-  else if (protection) protection.prevented = true;
+  if (attackStatusCard && protection) protection.prevented = true;
+  else if (attackStatusCard && ongoing) rewardShinobiCleanse(state, target, ongoing);
   return true;
 }
 function rewardShinobiCleanse(state: GameState, player: PlayerState, protection: { rewarded?: boolean }): void {
@@ -4341,7 +4343,8 @@ export function addForcedStatusCard(state: GameState, target: PlayerState, cardI
     state.log.unshift(`${combatProtectionName(state)} prevented ${cardDefinition({ instanceId: '', cardId }).name} from affecting ${target.name}.`);
     return false;
   }
-  if (negative && sourceId !== target.id && preventShinobiStatus(state, target, definition.name)) return false;
+  const attackStatusCard = state.pendingAttack?.defenderId === target.id || sourceKind === 'attack' || state.phase === 'dance-through';
+  if (negative && sourceId !== target.id && preventShinobiStatus(state, target, definition.name, attackStatusCard)) return false;
   if (redirectCombatStatusEffect(state, target, cardDefinition({ instanceId: '', cardId }).name, sourceId)) return false;
   if (forcedStatusCount(target, cardId) >= 5) {
     const dealt = dealDamage(state, target, 1, false, sourceId, sourceKind);
@@ -5252,6 +5255,8 @@ function applyCommandInternal(source: GameState, rawCommand: unknown): CommandRe
     if (automatic) command = { ...command, cardInstanceId: automatic.instanceId };
   }
   if (command.type === 'attack' || command.type === 'spectre-attack') {
+    // A later Attack is a different combat, so its blocked Status Cards cannot heal.
+    for (const player of Object.values(state.players)) if (player.shinobiTurnProtection) player.shinobiTurnProtection.rewarded = true;
     const attackCommand = command;
     const tomb = attackCommand.targetKind === 'object'
       ? state.objects.find((object) => object.kind === 'tomb' && object.id === attackCommand.targetId)
@@ -8908,12 +8913,14 @@ function resolveDefense(state: GameState, command: Extract<GameCommand, { type: 
     if (beginFrostmourneChoice(state, attacker, pending.cardInstanceId, state.phase)) postCombatChoicePending = true;
   }
   if (defenseCardId === 'counterflame' && !defensePostCombatEffectsCancelled) state.pendingCounterflame = { combat: structuredClone(pending) };
-  if (pending.lensBurning && !preventShinobiStatus(state, defender, 'Lens Burning')) state.pendingLensBurning = { casterId: attacker.id, targetId: defender.id };
+  if (pending.lensBurning && !preventShinobiStatus(state, defender, 'Lens Burning', true)) state.pendingLensBurning = { casterId: attacker.id, targetId: defender.id };
   if (pending.shinobiProtection && defender.hp > 0) {
     const removed = removeShinobiDebuffs(state, defender);
     if (removed > 0) state.log.unshift(`Not a Shinobi You Looking For removed ${removed} negative status${removed === 1 ? '' : 'es'} from ${defender.name} after combat.`);
-    if (removed > 0 || pending.shinobiProtection.prevented) rewardShinobiCleanse(state, defender, pending.shinobiProtection);
-    defender.shinobiTurnProtection ??= { rewarded: Boolean(pending.shinobiProtection.rewarded) };
+    if (pending.shinobiProtection.prevented) rewardShinobiCleanse(state, defender, pending.shinobiProtection);
+    // Pyrodash and Dance Through can still apply this Attack's Status Card after combat.
+    defender.shinobiTurnProtection = { rewarded: Boolean(pending.shinobiProtection.rewarded) };
+    delete pending.shinobiProtection;
     state.log.unshift(`${defender.name} is protected from negative statuses until the next turn starts.`);
   }
   if (carianReturnDefenseInstanceId && returnDiscardedCardToHand(defender, carianReturnDefenseInstanceId)) state.log.unshift(`Carian Stance returned ${cardDefinition({ instanceId: '', cardId: defenseCardId! }).name} to ${defender.name}'s Hand after combat.`);
@@ -12851,9 +12858,6 @@ function ok(state: GameState): CommandResult {
   scorePendingDiscards(state);
   for (const player of Object.values(state.players)) {
     if (player.hp <= 0 && !player.defeatedAnnounced) registerCharacterDefeat(state, player);
-    if (player.shinobiTurnProtection && !player.shinobiTurnProtection.rewarded && inEnemyGuardianAura(state, player)) {
-      preventShinobiStatus(state, player, "Spirit Guardian's Judgment");
-    }
   }
   const living = (Object.keys(state.players) as PlayerId[]).filter((id) => state.players[id].hp > 0);
   if (living.length <= 1 && living.length < Object.keys(state.players).length) {

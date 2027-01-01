@@ -34,7 +34,9 @@ Tombs that touch orthogonally, at least two of them, share one fence. Owners do 
 
 ## Decorations
 
-A group has as many decorations as Tombs, seven at most, and no kind repeats. There are ten kinds: skulls and bones, rats, bats, a web with a spider, ghostly arms, a raven on a headstone, candles, a clawing hand, a dead tree with a lantern, and glowing mushrooms with wisps. The oldest Tomb of the group decides the order. A growing yard therefore keeps what it has.
+A group has as many decorations as Tombs, seven at most, and no kind repeats. There are ten kinds: skulls and bones, rats, bats, a web with a spider, ghostly arms that hug the coffin, a raven on a headstone, candles, a clawing hand, a dead tree with a lantern, and glowing mushrooms with wisps. The oldest Tomb of the group decides the order. A growing yard therefore keeps what it has.
+
+The arms come in two pairs: one embraces the coffin round its shoulders, the other reaches out of the soil and clutches its back. They are bent, slanted and pale green on purpose. Smooth blue loops around a Tomb would look like the shackles of a Phylactery of Wisdom.
 
 ## Files
 

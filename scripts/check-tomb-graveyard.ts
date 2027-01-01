@@ -195,7 +195,7 @@ if (process.argv[2]) {
       done.add(part.name);
       const undo = gltf.scene.getObjectByName(part.name)!, first = meshes(undo).find(mesh => mesh.geometry === part.geometry)!.matrixWorld.clone().invert(), matrix = new THREE.Matrix4();
       for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, matrix); layout.push({ name: part.name, matrix: matrix.multiply(first).toArray() }); }
-    } else if (/^Yard[A-Z]/.test(part.name)) layout.push({ name: part.name, matrix: part.matrixWorld.toArray(), ghost: part.name === 'YardArms' });
+    } else if (/^Yard[A-Z]/.test(part.name)) layout.push({ name: part.name, matrix: part.matrixWorld.toArray(), ghost: part.name.startsWith('YardArms') });
   });
   writeFileSync(process.argv[2], JSON.stringify(layout));
 }
