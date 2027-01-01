@@ -42,12 +42,14 @@ def materials():
         relief = normal_map(art[1], strength)
         return A.material(f"Merylin {name}", art[0], A.halve(relief) if small else relief, rough, metal, two_sided)
 
+    copper = X.hair()
     mats = {
         "skin": A.material("Merylin skin", np.concatenate([face, chest], 1), rough=.50),
         "eyewhite": A.material("Merylin eye whites", rough=.20),
         "iris": A.material("Merylin irises", S.paint_iris(), rough=.10),
         "lash": A.material("Merylin lashes", rough=.7, two_sided=True),
-        "hair": cloth("hair", X.hair(), 3.0, .50),
+        "hair": cloth("hair", copper, 3.0, .50),
+        "silver": cloth("silver hair", (A.halve(X.silver(copper[1])), A.halve(copper[1])), 3.0, .46, small=False),
         "coat": cloth("coat", X.coat(), 1.3, .70),
         "velvet": cloth("velvet", X.starcloth(), 1.3, .72, two_sided=True),
         "sky": A.material("Merylin sky", X.sky()[0], rough=.62),
@@ -79,7 +81,7 @@ def settle(parts):
 
 
 NECK = .036
-SHADE = {"skin": .55, "eyewhite": .10, "iris": 0, "lash": 0, "hair": .80, "brass": .5, "gem": .1, "sky": .5, "steel": .6}
+SHADE = {"skin": .55, "eyewhite": .10, "iris": 0, "lash": 0, "hair": .80, "silver": .62, "brass": .5, "gem": .1, "sky": .5, "steel": .6}
 
 
 def assemble():

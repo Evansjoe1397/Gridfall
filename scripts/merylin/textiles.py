@@ -260,3 +260,9 @@ def hair(n=512):
     value = np.clip((strands - .24) * 1.75, 0, 1)
     c = np.array((.330, .070, .022)) + value[..., None] * np.array((.500, .190, .045)) + (value ** 3 * sheen)[..., None] * np.array((.17, .27, .13))
     return np.clip(c, 0, 1), strands * .9
+
+
+def silver(strands):
+    """The same strands gone grey: cool shadows under a soft white."""
+    value = np.clip((strands / .9 - .24) * 1.75, 0, 1)
+    return np.array((.56, .56, .58)) + value[..., None] * np.array((.40, .39, .36))

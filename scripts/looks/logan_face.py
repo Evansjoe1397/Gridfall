@@ -57,16 +57,19 @@ def sculpt():
     both = (-1, 1)
     f.add(f.ellipsoid((0, .022, .052), (.104, .139, .122)))
     f.add(f.ellipsoid((0, .030, -.020), (.084, .120, .080)), .03)
-    f.add(f.ellipsoid((0, -.026, -.010), (.084, .097, .124)), .05)
-    # A square jaw and a firm chin.
-    f.add(f.ellipsoid((0, -.050, -.094), (.0455, .0595, .053)), .045)
-    f.add(f.ellipsoid((0, -.0975, -.1345), (.0195, .0185, .0180)), .030)
+    f.add(f.ellipsoid((0, -.026, -.006), (.080, .096, .116)), .05)
+    # A long, angular jaw: hard corners below the ears, straight edges and a squared chin that stands forward.
+    f.add(f.ellipsoid((0, -.050, -.096), (.0500, .0590, .0480)), .035)
+    f.add(f.ellipsoid((0, -.0905, -.1150), (.0300, .0230, .0230)), .030)
+    f.add(f.ellipsoid((0, -.1000, -.1350), (.0160, .0165, .0155)), .026)
     for s in both:
-        f.add(f.cone((s * .0590, .004, -.074), (s * .0170, -.083, -.136), .0165, .0140), .036)
-        f.add(f.cone((s * .0680, .010, -.040), (s * .0610, .004, -.074), .0150, .0160), .030)
-        f.add(f.ellipsoid((s * .0550, -.0680, -.0230), (.0250, .0235, .0160)), .044)  # Cheekbones, well covered.
-        f.add(f.ellipsoid((s * .0330, -.0810, -.0680), (.0160, .0165, .0220)), .032)
-        f.add(f.ellipsoid((s * .0450, -.0560, -.0600), (.0185, .0205, .0320)), .040)  # Lean cheeks, flat rather than hollow.
+        f.add(f.ellipsoid((s * .0165, -.0965, -.1375), (.0125, .0130, .0115)), .018)
+        f.add(f.cone((s * .0655, .000, -.0835), (s * .0255, -.0835, -.1375), .0150, .0125), .032)
+        f.add(f.cone((s * .0695, .010, -.0350), (s * .0655, .000, -.0835), .0140, .0150), .034)
+        # High cheekbones that run back to the ear, over lean cheeks.
+        f.add(f.path([(s * .0420, -.0890, -.0300), (s * .0610, -.0680, -.0235), (s * .0765, -.0220, -.0150)], [.0132, .0134, .0084], .01), .026)
+        f.add(f.ellipsoid((s * .0320, -.0810, -.0700), (.0155, .0170, .0240)), .032)
+        f.add(f.ellipsoid((s * .0490, -.0485, -.0670), (.0160, .0190, .0260)), .032)  # Lean, but never hollow.
         f.cut(f.ellipsoid((s * EYE[0], -.1365, .0035), (.0325, .0235, .0190)), .030)
         # The brow bone follows the frown: low at the nose, high at the temple.
         f.add(f.path([(s * .012, -.1170, .0150), (s * .036, -.1110, .0220), (s * .066, -.0930, .0270)], [.0088, .0082, .0062], .004), .022)
@@ -84,14 +87,14 @@ def sculpt():
         f.cut(f.path([ball(u, .0034 + .0058 * arch(u, .8) + .0022 * u) for u in np.linspace(-.90, 1.10, 11)], [.0008] * 11), .0048)
         f.add(f.cone((s * .026, -.1105, .0125), (s * .068, -.0965, .0155), .0040, .0046), .013)  # The frown weighs on the lid.
         f.add(f.path([ball(u, -.0100 - .0034 * arch(u, .8), .0026) for u in np.linspace(-.75, .95, 8)], [.0020] * 8, .002), .012)
-    # A broad, straight nose.
-    f.add(f.path([(0, -.1130, .0250), (0, -.1235, .0050), (0, -.1325, -.0170), (0, -.1370, -.0370)], [.0090, .0092, .0102, .0112], .01), .024)
-    f.add(f.ellipsoid((0, -.1375, -.0420), (.0130, .0098, .0092)), .014)
+    # A straight nose with a high, narrow bridge.
+    f.add(f.path([(0, -.1130, .0250), (0, -.1235, .0050), (0, -.1325, -.0170), (0, -.1370, -.0370)], [.0084, .0080, .0086, .0098], .01), .022)
+    f.add(f.ellipsoid((0, -.1385, -.0425), (.0114, .0098, .0088)), .014)
     f.add(f.cone((0, -.1365, -.0495), (0, -.1170, -.0565), .0048, .0056), .010)
     for s in both:
-        f.add(f.ellipsoid((s * .0170, -.1210, -.0458), (.0092, .0130, .0088)), .016)
+        f.add(f.ellipsoid((s * .0155, -.1215, -.0458), (.0082, .0128, .0084)), .016)
         f.cut(f.ellipsoid((s * .0090, -.1285, -.0552), (.0040, .0056, .0024), roll=-s * .25), .0040)
-        f.cut(f.path([(s * .0282, -.1105, -.0400), (s * .0290, -.1065, -.0500)], [.0005, .0005]), .0090)
+        f.cut(f.path([(s * .0262, -.1115, -.0400), (s * .0268, -.1075, -.0500)], [.0005, .0005]), .0060)
         f.cut(f.path([(s * .0260, -.1115, -.0490), (s * .0355, -.1030, -.0650), (s * .0420, -.0945, -.0840)], [.0005] * 3), .0065)
         f.cut(f.path([(s * .0048, -.1270, .0260), (s * .0070, -.1275, .0130), (s * .0120, -.1235, .0070)], [.0008] * 3), .0055)  # Frown lines.
         f.cut(f.ellipsoid((s * .0200, -.1225, .0005), (.0080, .0170, .0070)), .018)
@@ -109,7 +112,7 @@ def sculpt():
         ear(f, s)
     # A strong neck.
     f.add(f.path([(0, .034, -.050), (0, .030, -.170), (0, .034, -.300)], [.0590, .0515, .0560], .02), .024)
-    f.add(f.ellipsoid((0, -.0245, -.2020), (.0085, .0070, .0130)), .020)
+    f.add(f.ellipsoid((0, -.0205, -.2020), (.0085, .0070, .0140)), .024)
     for s in both:
         f.add(f.cone((s * .0600, .026, -.080), (s * .014, -.020, -.285), .0115, .0095), .020)
     solid = f.d.copy()
@@ -294,18 +297,18 @@ def paint(f, solid):
     hairs = .5 + .5 * np.sin((a - (z - brow) * .8) * 4200 + 2 * np.sin(a * 600))
     thick = .0050 * (1 - .62 * q ** 2.2)
     layer(ramp(np.abs(z - brow) / thick, 1.15, .45) * ramp(u, -.10, .06) * ramp(u, 1.05, .90) * (.72 + .22 * hairs), (.085, .060, .055))
-    # A short boxed beard: full round the mouth and chin, stubble up the jaw to the ear.
+    # A short boxed beard: full round the mouth and chin, stubble along the edge of the jaw to the ear.
     fuzz, grain = noise(3), np.clip(noise(2), -2, 2)
     t = np.clip(a / .0335, 0, 1.3)
     parting = MOUTH - .0016 * t ** 2
     lip = ramp(z, -.0590 - .25 * a, -.0630 - .25 * a) * ramp(z, MOUTH + .0052 - 2.2 * np.maximum(a - .031, 0), MOUTH + .0100 - 2.2 * np.maximum(a - .031, 0)) * ramp(a, .046, .038)
     corner = np.exp(-((a - .0385 - .02 * (MOUTH - z)) / .0050) ** 2) * ramp(z, MOUTH + .018, MOUTH + .008) * ramp(z, -.150, -.120)
     soul = ramp(a, .0060 + .30 * np.clip(MOUTH - .014 - z, 0, .02), .0015) * ramp(z, MOUTH - .0130, MOUTH - .0170) * ramp(z, -.130, -.116)
-    chin = ramp(z, -.108 + .26 * a - .25 * np.maximum(.012 - a, 0), -.126 + .26 * a) * ramp(z, -.170, -.150) * ramp(a, .052, .036)
+    chin = ramp(z, -.108 + .26 * a - .25 * np.maximum(.012 - a, 0), -.126 + .26 * a) * ramp(z, -.166, -.150) * ramp(a, .056, .040)
     line_up = -.0200 - .0460 * ramp(y, -.018, -.064) - .55 * np.maximum(.070 - a, 0) * ramp(y, -.030, -.060)  # From the sideburn in a curve to the mouth.
-    jaw = ramp(z, line_up + .008, line_up - .020) * ramp(a, .036, .056) * ramp(y, .004, -.012) * ramp(z, -.160 + .55 * np.clip(y + .07, 0, .1), -.140 + .55 * np.clip(y + .07, 0, .1))
+    jaw = ramp(z, line_up + .008, line_up - .020) * ramp(a, .028, .044) * ramp(y, .004, -.012) * ramp(z, -.160 + .55 * np.clip(y + .07, 0, .1), -.140 + .55 * np.clip(y + .07, 0, .1))
     burn = ramp(a, .066, .074) * ramp(y, -.040, -.028) * ramp(y, .002, -.008) * ramp(z, -.064, -.050)
-    full = np.clip(np.maximum.reduce([lip, corner, soul, chin]), 0, 1) * ramp(y, -.070, -.090)  # Not on the throat behind it.
+    full = np.clip(np.maximum.reduce([lip, corner, soul, chin]), 0, 1) * ramp(y, -.050, -.068)  # Not on the throat behind it.
     layer(full * np.clip(.80 + .10 * fuzz, 0, .96), (.105, .085, .085))
     layer(np.maximum(jaw, burn) * (1 - full) * np.clip(.50 + .16 * fuzz + .10 * grain, 0, .9), (.14, .11, .11))
     relief += np.maximum(full, jaw) * .00006 * fuzz
@@ -373,6 +376,7 @@ class Face:
         y, z = self.lp[:, 1], self.lp[:, 2]
         under = ramp(-self.ln[:, 2], .05, .75) * ramp(y, -.098, -.074) * ramp(z, -.095, -.120) * ramp(y, .012, -.030)
         z = z * (1 - under) + np.minimum(z, -.190) * under
+        z = z - .024 * ramp(y, -.062, -.052) * ramp(y, .010, -.008) * ramp(np.abs(self.lp[:, 0]), .042, .026) * ramp(z, -.130, -.142) * ramp(z, -.210, -.160)  # So does the throat right behind it.
         uv = np.stack([across(a), (HIGH - z) / (HIGH - LOW)], -1)
         order = np.argsort(-weights, 1)[:, :4]
         top = np.take_along_axis(weights, order, 1)

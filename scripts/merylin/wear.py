@@ -388,6 +388,7 @@ def hair(cloth):
         rows.append([vec((.116 - .040 * k) * math.sin(b), .020 - (.136 - .040 * k) * math.cos(b), z) for b in np.linspace(o, tau - o, 48)])
     cloth["hair"].grid(rows, "Head", tint=(.42, .36, .36))
     rng = np.random.default_rng(17)
+    locks = []
 
     def lock(p0, p1, layer, width, end, seed, curl=1.0, sides=5, steps=50, flat=.46):
         r = np.random.default_rng(seed)
@@ -425,6 +426,7 @@ def hair(cloth):
         tone = r.uniform(.72, 1.10) * (.62 + .30 * ramp(t, 0, .30) + .22 * ramp(t, .5, 1))
         warm = np.stack([tone, tone * (.96 + .16 * ramp(t, .4, 1)), tone], -1)
         cloth["hair"].tint[-1][:] = np.repeat(warm, rings, 0)
+        locks.append((p0, layer, P, rad, flat))
 
     seed = 100
     for layer, count, width, front, back in ((-.3, 13, .0360, 1.52, 1.27), (.6, 11, .0300, 1.56, 1.31), (1.4, 8, .0210, 1.60, 1.36)):
@@ -447,12 +449,43 @@ def hair(cloth):
         P = spline([vec(s * .062, -.128, 2.178), vec(s * .098, -.128, 2.120), vec(s * .106, -.120, 2.050), vec(s * .096, -.126, 1.985), vec(s * .112, -.122, 1.925), vec(s * .098, -.134, 1.880)], 22)
         t = np.linspace(0, 1, 22)
         cloth["hair"].tube(P, .0125 * np.minimum(1, .45 + 3 * t) * (1 - .92 * ramp(t, .45, 1)), "Head", 6, (.98, 1.0, .95), .5, (0, 1, .2), 1.2)
+    greys(cloth, locks)
+
+
+def greys(cloth, locks):
+    """A few silver strings lying along the outer locks. They only add to the copper hair: no lock moves or changes colour."""
+    r = np.random.default_rng(41)
+    outer = [k for k in locks if k[1] > 1 and k[3].max() > .012]
+    for index, places in GREYS:
+        _, _, P, rad, flat = outer[index]
+        T = unit(np.gradient(P, axis=0))
+        O = unit(P * (1, 1, 0) - (0, .015, 0))
+        O = unit(O - T * (O * T).sum(-1, keepdims=True))
+        side = np.cross(T, O)
+        for k, place in enumerate(places):
+            a, b = int(r.integers(5, 14)), int(r.integers(37, 48))
+            t = np.linspace(0, 1, b - a)
+            x = place + .09 * np.sin(t * r.uniform(5, 9) + r.uniform(0, tau))
+            x = np.clip(x, -.74, .78)
+            lift = flat * np.interp(x, (-.81, .31, 1), (.588, .951, 0))  # The locks are five-sided; this is their outer face.
+            Q = P[a:b] + side[a:b] * (rad[a:b] * x)[:, None] + O[a:b] * (rad[a:b] * lift)[:, None]
+            thick = (r.uniform(.0020, .0034) * np.minimum(1, .2 + 5 * t) * (1 - .8 * ramp(t, .55, 1)))[:, None]
+            # A low ridge with its edges sunk into the lock.
+            rows = np.stack([Q - side[a:b] * thick - O[a:b] * .0006, Q + O[a:b] * (thick * .62 + .0003), Q + side[a:b] * thick - O[a:b] * .0006], 1)
+            u, v = np.meshgrid(np.linspace(.1, .4, 3) + .31 * k, t * 1.4)
+            cloth["silver"].grid(rows, np.repeat(hair_weights(Q), 3, 0), np.stack([u, v], -1), np.array((1, 1, 1)) * r.uniform(.80, 1))
+
+
+# Which outer locks carry grey (they alternate right and left, from the parting to the nape), and where across each lock.
+# About a twentieth of the hair that shows; keep it under a tenth.
+GREYS = ((0, (-.5,)), (1, (.5,)), (3, (.15, .6)), (4, (.2, .6)), (5, (-.3,)), (6, (-.5, .1, .55)), (7, (-.55, .05)), (8, (.3,)),
+         (9, (-.25, .25)), (10, (.2,)), (12, (.5,)), (13, (0,)), (14, (.2,)), (15, (-.4, .2)))
 
 
 def build():
     form.build_joints()
     F.BONES[:] = F.JOINTS
-    names = ("skin", "eyewhite", "iris", "lash", "hair", "coat", "velvet", "sky", "ribbon", "leather", "steel", "brass", "gem")
+    names = ("skin", "eyewhite", "iris", "lash", "hair", "coat", "velvet", "sky", "ribbon", "leather", "steel", "brass", "gem", "silver")
     cloth = {k: Cloth() for k in names}
     form.head(cloth)
     form.body(cloth)

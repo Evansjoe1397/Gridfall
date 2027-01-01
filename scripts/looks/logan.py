@@ -259,12 +259,12 @@ for s in (-1, 1):
         q = k / 23
         x, rise = .0130 + .0480 * q, logan_face.brow_line
         tuft([(s * x, rise(q) - .0022 + j(.0012)), (s * (x + .007), rise(min(q + .12, 1)) + .0004), (s * (x + .015), rise(min(q + .26, 1)) - .0006)], .0052 * (1 - .40 * q), .035 + .03 * rng.random(), .0005, .0012)
-for top, count, wide, fall in ((-.149, 13, .020, .020), (-.141, 15, .025, .024), (-.131, 15, .029, .025), (-.121, 13, .031, .024), (-.113, 7, .012, .022)):  # A short beard, trimmed just below the chin.
+for top, count, wide, fall in ((-.146, 13, .020, .012), (-.140, 15, .026, .015), (-.131, 15, .031, .019), (-.121, 13, .034, .020), (-.113, 7, .012, .020)):  # Trimmed close, so that the square chin shows.
     for k in range(count):
         q = 2 * k / (count - 1) - 1
         x = q * wide + j(.002)
         drop = fall * rng.uniform(.85, 1.15) * (1 - .30 * q * q)
-        tuft([(x, top + j(.003)), (x * .95, top - drop * .5), (x * .80 + j(.002), top - drop)], .0085, (.05 + .06 * rng.random()) * (1.5 - .5 * abs(q)), .0005, .0022, hang=True)
+        tuft([(x, top + j(.003)), (x * .95, top - drop * .5), (x * .80 + j(.002), top - drop)], .0085, (.020 + .024 * rng.random()) * (1.5 - .5 * abs(q)), .0005, .0022, hang=True)
 groom.paint((.70, .655, .62), splice=.30)
 mop.write()
 visage.write(flesh_weights)
