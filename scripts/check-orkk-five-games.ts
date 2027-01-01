@@ -42,7 +42,9 @@ function reachesAttack(state: GameState) {
 
 assert.equal(new Set(fixtures.map(f => f.game)).size, 5, 'Use exactly the requested five-game window');
 // Three different games: stop camping a remote hill with a loaded Hand.
-for (const event of [248, 725, 611]) {
+// At 725 the High Ground edge blocks the diagonal ascent, so no adjacent Square
+// is affordable and closing to two Squares is the best pursuit.
+for (const [event, gap] of [[248, 1], [725, 2], [611, 1]]) {
   const original = snapshot(event);
   assert.ok(original.players.P2.hand.length >= 5);
   const result = finish(original);
@@ -51,7 +53,7 @@ for (const event of [248, 725, 611]) {
   assert.equal(result.state.players.P2.hp, original.players.P2.hp);
   assert.ok(result.state.players.P2.hand.some(c => cardDefinition(c).kind === 'defend'), 'Retain a defensive reserve while spending a spare Card');
   assert.ok(result.state.players.P2.hand.some(c => cardDefinition(c).kind === 'attack'));
-  assert.equal(Math.max(Math.abs(result.state.players.P2.position.x - result.state.players.P1.position.x), Math.abs(result.state.players.P2.position.y - result.state.players.P1.position.y)), 1);
+  assert.equal(Math.max(Math.abs(result.state.players.P2.position.x - result.state.players.P1.position.x), Math.abs(result.state.players.P2.position.y - result.state.players.P1.position.y)), gap, `Event ${event}: close as far as MOV allows`);
 }
 
 // Third John game: a full Hand can make one last approach after throwing.

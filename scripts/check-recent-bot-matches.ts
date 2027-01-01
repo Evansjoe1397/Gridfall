@@ -79,11 +79,17 @@ assert.ok(!paid.players.P2.hand.some(card => card.cardId === 'exhaust'));
 const exposedYellow = snapshot(723).observation.state;
 assert.ok(isBonusDrawSquare(exposedYellow, exposedYellow.players.P2.position));
 const safer = step(exposedYellow, choose(exposedYellow));
-assert.equal(cellLabel(safer.players.P2.position), 'B5');
-assert.ok(!isBonusDrawSquare(safer, safer.players.P2.position));
-for (const state of [safer, snapshot(729).observation.state]) {
+// Since diagonal High Ground ascent is forbidden, the enemy cannot Dash into
+// reach of the A5 Yellow, while B5 is exposed from C4 and C5.
+assert.equal(cellLabel(safer.players.P2.position), 'A5');
+// Event 729 starts on the exposed B5: retreat to A5 first, then end the turn.
+const recordedB5 = snapshot(729).observation.state;
+const toSafety = choose(recordedB5);
+assert.ok(toSafety.type === 'move');
+assert.equal(cellLabel(toSafety.to), 'A5');
+for (const state of [safer, step(recordedB5, toSafety)]) {
   const finish = choose(state);
-  assert.equal(finish.type, 'end-turn', 'At low HP, stay off the more exposed Yellow after choosing the safer square.');
+  assert.equal(finish.type, 'end-turn', 'At low HP, finish on the safe square instead of walking somewhere more exposed.');
   assert.equal(step(state, finish).activePlayerId, 'P1');
 }
 
@@ -227,8 +233,8 @@ const december18 = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-18.fix
 const decemberDash = december18.find(fixture => fixture.event === 1513);
 assert.ok(decemberDash);
 const covered = choose(decemberDash.observation.state);
-assert.deepEqual(covered, decemberDash.recorded, 'Prefer the covered G8 landing to a direct Shield throw lane when all landings are threatened.');
-assert.equal(cellLabel(step(decemberDash.observation.state, covered).players.P2.position), 'G8');
+// The recorded G8 route is no longer affordable without a diagonal ascent.
+assert.equal(cellLabel(step(decemberDash.observation.state, covered).players.P2.position), 'C6', 'Take a landing Orkk cannot turn into a kill.');
 
 // Isolate a two-Action Shield lane at the same critical HP as the recorded Dash.
 const oneBox = structuredClone(decemberDash.observation.state);
@@ -304,17 +310,9 @@ assert.equal(choose(clearBoard).type, 'move', 'Visible Lenses change the risk of
 
 const { observation: { state: recall }, recorded: shieldBash } = fyrebanksSnapshot(1333);
 assert.deepEqual(choose(recall), shieldBash, 'Orkk still takes the winning Shield recall.');
-let counterattack = step(recall, shieldBash);
-assert.equal(counterattack.players.P1.hp, 1);
-for (const type of ['free-move', 'play-perk', 'kyk-target', 'kyk-direction']) {
-  const next = choose(counterattack);
-  assert.equal(next.type, type);
-  if (next.type === 'kyk-target') assert.equal(counterattack.objects.find(object => object.id === next.objectId)?.kind, 'lens');
-  counterattack = step(counterattack, next);
-}
-assert.equal(counterattack.winner, 'P2', 'The opponent Lens can finish the match as a Kyk projectile.');
+assert.equal(step(recall, shieldBash).winner, 'P2', 'The recall pull drops Fyrebanks off High Ground for the last point.');
 
-console.log('Fyrebanks ladder positions passed: charge retaliation, Burning Dash and Lens exposure, and the Shield Bash and Kyk finish.');
+console.log('Fyrebanks ladder positions passed: charge retaliation, Burning Dash and Lens exposure, and the winning Shield Bash recall.');
 
 const merylinLadder = JSON.parse(readFileSync(new URL('./bot-matches-2026-12-20-merylin.fixture.json', import.meta.url), 'utf8')) as typeof fixtures;
 
