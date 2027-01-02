@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { installHeadlessTextures } from './headless-gltf-textures.ts';
+import { FREMEN_CUES } from '../src/spellEffects/cues.ts';
 import { canAdvanceClip } from '../src/animation-playback.ts';
 import { applyCharacterHologram } from '../src/characterHologram.ts';
 import { FREMEN_ATTACKS, FREMEN_CLIPS, FREMEN_DANCE_FADE, FREMEN_FLIP, FREMEN_GESTURES, FREMEN_MODEL, FREMEN_POWERS, FREMEN_SCALE, FremenRig, fremenAttack, fremenAttackClip } from '../src/fremenAnimation.ts';
@@ -184,11 +185,13 @@ let clock = 1_000;
 const player: Record<string, any> = { id: 'P1', character: 'shinobi', hp: 10, spiritForm: false, lightsaberBuff: false };
 const gameState: Record<string, any> = { players: { P1: player }, activePlayerId: 'P1', phase: 'active', objectPushAnimations: [] };
 const groups = new Map<string, THREE.Group>(), moves = new Map<string, any>(), johnWaits = new Map<string, any>(), obiWaits = new Map<string, any>(), released: string[] = [], beams: any[] = [];
-const nothing = () => {};
+const nothing = () => {}, shows: string[] = [];
 const board = runInNewContext(`${ts.transpileModule(production.map(node => node.getText(source)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}\n({ ${wanted.join(', ')} });`, {
   THREE, Math, Number, Boolean, console, ...johnMoves, ...johnSpirit, ...obiAttacks, ...obiDance, ...obiFlip, ...pope,
   FREMEN_DANCE_FADE, FREMEN_GESTURES, FremenRig, fremenAttack, fremenAttackClip, canAdvanceClip, performance: { now: () => clock }, OBI_WAN_DANCE_THROUGH_MODEL_Y_OFFSET: -.08,
   gameState, dummyGroups: groups, movementAnimations: moves, johnCastWaits: johnWaits, obiWanAttackImpactWaits: obiWaits, johnBlessedBeams: beams, blessingPresentationQueues: new Map(), objectMovementAnimations: new Map(), processedObjectPushAnimations: new Set(),
+  FREMEN_CUES, startForceShow: nothing, startJumpShow: nothing, trailForce: nothing, spellRigOf: () => undefined,
+  startSpellShow: (_id: string, clip: string) => { shows.push(clip); },
   characterLookFor: () => 'fremen', debugRecorder: { event: nothing }, isCharacterSliding: () => false, updateObiWanMeditation: nothing, renderUI: nothing, wizardTargetGroup: () => undefined,
   characterFacingRotation: (_group: unknown, x: number, z: number) => Math.atan2(x, z), makeObiWanBladeMaterial: () => Object.assign(new THREE.MeshStandardMaterial(), { userData: { reveal: { value: 0 } } }),
   releaseBlessingPresentation: (presentation: any) => { if (!presentation.released) released.push(presentation.cardId); presentation.released = true; },
@@ -246,6 +249,7 @@ const board = runInNewContext(`${ts.transpileModule(production.map(node => node.
 
   for (const [card, gesture] of Object.entries(POPE_GESTURES)) {
     board.playPopeGesture('P1', card, new THREE.Vector3(3, 0, 0)); assert.equal(playing(), gesture.clip, card);
+    assert.equal(shows.pop(), gesture.clip, `${card} has its light`);
     assert.ok(Math.abs(group.rotation.y - Math.PI / 2) < 1e-6);
     board.playPopeGesture('P1', 'hit'); assert.equal(playing(), gesture.clip, 'A hit does not cut a defence short.');
     until(() => state.current === 'Idle', 4); tick(.3);

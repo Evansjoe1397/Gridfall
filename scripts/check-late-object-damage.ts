@@ -27,7 +27,7 @@ const context: any = {
   startImpactTriggeredCharacterMovement() {}, removeArenaObjectVisual() {}, syncBoard() {}, swampPickups: { update() {} },
   deferredOrkkCombatAttack: null,
   spawnDamageVisual: (...args: unknown[]) => hits.push(args),
-  botActionPresentationActive: () => context.objectMovementAnimations.size > 0,
+  spellStage: { blocking: false }, botActionPresentationActive: () => context.objectMovementAnimations.size > 0,
   combatAnimationImpactPending: () => false, postCombatVisualNotBefore: 0, finishingBlowVisualsActive: () => false,
   spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,
   counterspellVisuals: [], loganAttackVisuals: [], pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(),

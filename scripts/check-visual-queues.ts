@@ -7,12 +7,12 @@ import * as john from '../src/johnChristLocomotion.ts';
 import * as justice from '../src/spiritOfJustice.ts';
 import { JohnBlessedBeam } from '../src/johnBlessedBeam.ts';
 import { ARCHMAGE_RAISE_SECONDS, ArchmageAnimation } from '../src/archmageAnimation.ts';
-import { LoganAnimation } from '../src/loganAnimation.ts';
+import { LoganAnimation, LOGAN_CASTS } from '../src/loganAnimation.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { installHeadlessTextures } from './headless-gltf-textures.ts';
 import * as fyre from '../src/fyrebanksAnimation.ts';
 import { FrameTrace } from '../src/frame-diagnostics.ts';
-import { startLoganBoltSequence } from '../src/loganAttackVisuals.ts';
+import { isLoganSpell, startLoganBoltSequence } from '../src/loganAttackVisuals.ts';
 import { placeOrkkShieldAtRest } from '../src/orkk-shield-rest.ts';
 
 // Run the production handlers without bootstrapping a canvas or connecting to a room.
@@ -47,6 +47,7 @@ function setup() {
     loganBoltPool: { acquire: () => ({ start(_scene: unknown, _a: unknown, _b: unknown, _spell: string, _consume: boolean, _t: number, hit: () => void) {
       Object.assign(this, { hit });
     } }) },
+    spellStage: { blocking: false, clear() {} }, shizzleShows: new Map(), shownFireEvents: new Set(), LoganAnimation, LOGAN_CASTS, isLoganSpell, startSpellShow() {}, startLoganPerkShow() {},
     applyWizardPowerVisualIntent() {}, syncBoard() {}, swampPickups: { update() {} },
     objectMovementAnimations: new Map(), objectGroups: new Map(), completedObjectMovementAnimationIds: new Set(),
     completedAttackEffectAnimations: new Set(), pendingDamageVisuals: new Map(), deferredOrkkCombatAttack: null,

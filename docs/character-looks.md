@@ -72,6 +72,17 @@ npm run check:pope-fremen
 - Dance Through is in `scripts/troupe/obi/dance.py`: a low dance with his left fist on his hip. The blow ends in the crouch in which the steps begin, at `dance` in `FREMEN_ATTACKS`; the board goes straight on from there, and `FREMEN_DANCE_FADE` sets how long he takes to sink and to rise. `Dance_Step` holds two squares (two cuts, then one low turn) and repeats for the third. His feet are planted for exactly 1.92 m per step of 25/24 s, so keep that pace if the clip changes.
 - If a file cannot be loaded, the classic model is shown.
 
+## Spell effects of their own
+
+Long Hat Logan (the Comet Chaser slot), The Pope and Fremen each have 15 spell effects, one for every card. They live in `src/spellEffects`:
+
+- `logan.ts`, `pope.ts` and `fremen.ts` hold the effects; `kit.ts` has the parts they are made of (sparks, ribbons, circles, domes, columns, stone, the big hand). An effect is a pure function of time, in the space of the caster: feet at the origin, the target along +z.
+- `cues.ts` has the moments of each clip, in seconds. If a clip changes in `act.py`, copy its new moments here as well.
+- `spellShow.ts` plays them on the board. A show follows the time of the clip on the mixer, so a held pose holds its light; if the clip is interrupted, the light plays on by itself and the blow still counts. Damage is shown at `beats` (or the first of `hits`) for Logan and The Pope, and at the `hit` of the clip for Fremen.
+- In `src/main.ts`, `startSpellShow` starts an effect by the name of its clip. `spellRigOf` decides who has them: the other looks and the Spirit Form keep the shared effects. For these three the shared effects still run, because they keep time for the game, but in a scene that is never drawn (`sharedSpellScene`).
+- To look at an effect without the game: `GL_HOME=folder-with-gl npx tsx scripts/spell-effects/sheet.mts OUT.png logan/magic-hand --at=.4,.8 --cols=2` (groups `logan`, `john`, `obi`).
+- `npm run check:spell-effects` plays every effect with the real figures.
+
 ## Spirit Form
 
 A ghostly Pope with arms held straight out, 28% taller than John. He floats, has no legs, and glides. His sources are in `scripts/troupe/spirit`, his game code in `src/spiritOfJustice.ts`.

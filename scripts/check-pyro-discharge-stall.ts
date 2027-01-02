@@ -29,7 +29,7 @@ const context: Record<string, any> = {
   completedAttackEffectAnimations: new Set(), completedObjectMovementAnimationIds: new Set(), pendingDamageVisuals: new Map(),
   spawnDamageVisual: (...args: any[]) => { released.push(args); displayedHp -= args[1]; },
   debugRecorder: { event: (kind: string, data: unknown) => diagnostics.push({ kind, data }) },
-  burningTransitionsPending: false, syncBoard() {}, combatAnimationImpactPending: () => false, postCombatVisualNotBefore: 0,
+  spellStage: { blocking: false }, burningTransitionsPending: false, syncBoard() {}, combatAnimationImpactPending: () => false, postCombatVisualNotBefore: 0,
   finishingBlowVisualsActive: () => context.fireboltAnimations.length > 0,
   spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null, counterspellVisuals: [], loganAttackVisuals: [],
   pendingCombatDamageVisuals: [], impactTriggeredCharacterMovements: new Map(), blessingPresentationQueues: new Map(),

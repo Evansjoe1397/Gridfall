@@ -168,6 +168,7 @@
     "check:character-looks": "tsx scripts/check-character-looks.ts",
     "check:logan-comet": "tsx scripts/check-logan-comet.ts",
     "check:pope-fremen": "tsx scripts/check-pope-fremen.ts",
+    "check:spell-effects": "tsx scripts/check-spell-effects.ts",
     "check:spirit-of-justice": "tsx scripts/check-spirit-of-justice.ts",
     "check:merylin-bot": "tsx scripts/check-merylin-bot.ts",
     "check:orkk-bot": "tsx scripts/check-orkk-bot.ts",

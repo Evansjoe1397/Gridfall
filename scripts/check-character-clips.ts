@@ -9,6 +9,7 @@ import { installHeadlessTextures } from './headless-gltf-textures.ts';
 import { IdleAnimationHold } from '../src/idleAnimationHold.ts';
 import { canAdvanceClip } from '../src/animation-playback.ts';
 import { ArchmageAnimation } from '../src/archmageAnimation.ts';
+import { LoganAnimation } from '../src/loganAnimation.ts';
 import { MerylinAnimation } from '../src/merylinAnimation.ts';
 import { FyrebanksAnimation, FYREBANKS_RELEASE_SECONDS, type FyrebanksCast } from '../src/fyrebanksAnimation.ts';
 import { createWrecknaFigure, disposeWrecknaFigure, wrecknaFigure } from '../src/wrecknaModel.ts';
@@ -84,7 +85,7 @@ function board(character: string) {
   const pending = new Set<string>();
   const recorded: string[] = [];
   const env = {
-    THREE, ...johnClips, ...spirit, ...attacks, fremenAttack, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, tsuruFigure, canAdvanceClip,
+    THREE, ...johnClips, ...spirit, ...attacks, fremenAttack, LoganAnimation, startForceShow() {}, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, tsuruFigure, canAdvanceClip,
     dummyGroups: new Map([['P1', group]]), gameState: state, performance: { now: () => clock.now },
     debugRecorder: { event(kind: string) { recorded.push(kind); } }, movementAnimations: moves, johnCastWaits: waits, johnBlessedBeams: beams, characterIdleHolds: new WeakMap(),
     matchEndPresentation: death, ensureMatchEndPresentation() {}, renderMatchResults() { death.reveals++; }, pendingDeathAnimationIds: pending,

@@ -13,7 +13,7 @@ const code = ['botPresentationBusy', 'botActionPresentationActive', 'finishingBl
 }).join('\n');
 let movement = false, impact = false;
 const context: any = {
-  gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
+  spellStage: { blocking: false }, gameState: { phase: 'active', combatReveal: null }, postCombatVisualNotBefore: 0,
   combatAnimationImpactPending: () => impact, actionMovementAndEffectsActive: () => movement,
   arcaneBarriersActive: () => false, wrecknaFigure: () => undefined, kazkaFigure: () => undefined, tsuruFigure: () => undefined, damageNumbers: [], statEffectBubbles: [],
   dummyGroups: new Map(), fyrebanksDashVisuals: new Map(), spellblockVisual: null, fireShieldVisual: null, manaShieldVisual: null, oracleBlockVisual: null,

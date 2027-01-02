@@ -29,7 +29,7 @@ const defender = new THREE.Group(); defender.userData.characterModelLoadSettled 
 const waits = new Map([['P2', { fallbackAt: now - 127877, callbacks: [() => callbacks.push(1), () => callbacks.push(2)] }]]);
 const context: Record<string, any> = {
   gameState: { phase: 'finished', players: { P1: { hp: 0, position: { x: 4, y: 0 } }, P2: { character: 'orkk' } } },
-  botActionPresentationActive: () => false,
+  botActionPresentationActive: () => false, spellStage: { blocking: false },
   performance: { now: () => now }, dummyGroups: new Map([['P2', attacker], ['P1', defender]]),
   orkkAttackImpactWaits: waits, orkkCombatImpactPending: true, genericCombatImpactAt: 0,
   postCombatVisualNotBefore: Infinity, characterFacingRotation: () => 0,

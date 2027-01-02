@@ -145,8 +145,13 @@ import { characterLookSwitch, initializeCharacterLookSwitch, preferredCharacterL
 import { loadCharacterLook } from './characterLookModel.ts';
 import { ManaComets } from './manaComets.ts';
 import { FremenRig, FREMEN_DANCE_FADE, FREMEN_FLIP, FREMEN_GESTURES, FREMEN_MODEL, FREMEN_SCALE, fremenAttack, fremenAttackClip, type FremenAttackClip } from './fremenAnimation.ts';
-import { PopeRig, POPE_MODEL, POPE_SCALE, popeMovementDuration, popeAttack, popePlaybackRate, type JohnClipSlot } from './popeAnimation.ts';
-import { LoganAnimation, LOGAN_COMET_MODEL, LOGAN_SCALE, loganMovementDuration } from './loganAnimation.ts';
+import { PopeRig, POPE_GESTURES, POPE_MODEL, POPE_SCALE, popeMovementDuration, popeAttack, popePlaybackRate, type JohnClipSlot } from './popeAnimation.ts';
+import { LoganAnimation, LOGAN_CASTS, LOGAN_COMET_MODEL, LOGAN_GESTURES, LOGAN_SCALE, loganMovementDuration } from './loganAnimation.ts';
+import { castShow, leavingPoint, momentShow, paceOf, prepareSpells, spellWarmup, SpellStage, wakeShow, type Show, type ShowOptions, type SpellRig } from './spellEffects/spellShow.ts';
+import { FREMEN_CUES } from './spellEffects/cues.ts';
+import { danceStep, forceWake, jumpLand, jumpOff, jumpOnAir } from './spellEffects/fremen.ts';
+import { lightningHop, missileDart, shizzlePass, shizzleStart, shizzleStop, shizzleWake } from './spellEffects/logan.ts';
+import { guardianArrival } from './spellEffects/pope.ts';
 import { characterLookFor, hasCharacterLooks, knownLook, LOOK_CHARACTERS, type CharacterLook, type CharacterLooks, type GameStateWithCharacterLooks, type PlayerLooks } from '../shared/character-look.ts';
 import { johnSpiritMovementDuration, johnSpiritPlaybackRate } from './johnChristLocomotion.ts';
 import { SPIRIT_MODEL, SPIRIT_OF_JUSTICE, SPIRIT_SCALE, SpiritRig, spiritAttack, spiritGait, spiritGlideDuration } from './spiritOfJustice.ts';
@@ -462,7 +467,7 @@ function botPresentationBusy(now: number): boolean {
   if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
   // Held targeting poses are waiting for the bot's next choice.
   return botActionPresentationActive(now) || combatAnimationImpactPending() || now < postCombatVisualNotBefore
-    || finishingBlowVisualsActive(now, false) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
+    || spellStage.blocking || finishingBlowVisualsActive(now, false) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
     || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0
     || pendingDamageVisuals.size > 0 || pendingCombatDamageVisuals.length > 0
     || impactTriggeredCharacterMovements.size > 0;
@@ -1086,6 +1091,7 @@ const storedManaShieldVisuals = new Map<PlayerId, ManaShieldVisual>();
 let blockedCombatTargetId: PlayerId | null = null;
 let forfeitedCombatTargetId: PlayerId | null = null;
 let flurryCombatPosition: THREE.Vector3 | null = null;
+let flurryDefenderId: PlayerId | undefined;
 let activeCombatSummary = false;
 let combatSummaryHidden = false;
 let lastCombatSummaryHtml = '';
@@ -1164,6 +1170,9 @@ function resetCombatSummary() {
   for (const playerId of loganCastingPlayers.keys()) applyWizardPowerVisualIntent({ kind: 'cancel', playerId });
   loganCastingPlayers.clear();
   loganPowerWaits.clear();
+  spellStage.clear();
+  shownFireEvents.clear();
+  shizzleShows.clear();
   loganCombatAttacker = null;
   loganCombatImpactPending = false;
   for (const impact of leapImpacts.splice(0)) impact.dispose();
@@ -3803,7 +3812,7 @@ function graveChillStatusIcon(player: PlayerState): string {
 
 function combatEffectsPending(time: number, includeHeldPowers = true) {
   return combatAnimationImpactPending() || time < postCombatVisualNotBefore
-    || finishingBlowVisualsActive(time, includeHeldPowers) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
+    || spellStage.blocking || finishingBlowVisualsActive(time, includeHeldPowers) || Boolean(spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual)
     || counterspellVisuals.length > 0 || loganAttackVisuals.length > 0;
 }
 
@@ -4257,7 +4266,7 @@ function renderCombatReveal() {
       if (pendingCounterspell) {
         const { defenderId, from, to, empowered } = pendingCounterspell;
         playLoganGesture(defenderId, 'counterspell', to);
-        heldCounterspell = new CounterspellVisual(scene, from, to, empowered, performance.now());
+        heldCounterspell = new CounterspellVisual(sharedSpellScene(defenderId), from, to, empowered, performance.now());
         counterspellVisuals.push(heldCounterspell);
         pendingCounterspell = null;
       }
@@ -4266,7 +4275,7 @@ function renderCombatReveal() {
         const { defenderId, replicaId, position } = pendingManaShield;
         const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
         const height = target ? Math.max(2.2, visibleCharacterTop(target) - target.position.y + 0.2) : 2.8;
-        manaShieldVisual = { effect: startManaShieldVisual(target?.position ?? position, performance.now(), height), defenderId, replicaId };
+        manaShieldVisual = { effect: startManaShieldVisual(target?.position ?? position, performance.now(), height, replicaId ? scene : sharedSpellScene(defenderId)), defenderId, replicaId };
         if (!replicaId) playLoganGesture(defenderId, 'mana-shield');
         pendingManaShield = null;
       }
@@ -4294,7 +4303,8 @@ function renderCombatReveal() {
         const { defenderId, replicaId, position, attacker, blockedDamage } = pendingSpellblock;
         const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
         const height = target ? Math.max(2.2, visibleCharacterTop(target) - target.position.y + 0.2) : 2.8;
-        spellblockVisual = { effect: new SpellblockVisual(scene, target?.position ?? position, attacker, performance.now(), blockedDamage, height), defenderId, replicaId };
+        spellblockVisual = { effect: new SpellblockVisual(replicaId ? scene : sharedSpellScene(defenderId), target?.position ?? position, attacker, performance.now(), blockedDamage, height), defenderId, replicaId };
+        if (!replicaId) startSpellblockShow(defenderId, spellblockVisual, attacker);
         if (target?.userData.character === 'magician') {
           const direction = attacker.clone().sub(target.position);
           if (direction.lengthSq() > .0001) target.rotation.y = Math.atan2(direction.x, direction.z);
@@ -4306,7 +4316,7 @@ function renderCombatReveal() {
       else startDefensePresentation();
       postCombatVisualNotBefore = performance.now() + POST_COMBAT_VISUAL_DELAY_MS;
       if (flurryCombatPosition) {
-        spawnFlurry(scene, flurryCombatPosition);
+        spawnFlurry(sharedSpellScene(flurryDefenderId), flurryCombatPosition);
         flurryAttackNotBefore = Math.max(flurryAttackNotBefore, performance.now() + FLURRY_DURATION_MS);
       }
       flurryCombatPosition = null;
@@ -4496,7 +4506,7 @@ function renderCombatReveal() {
         syncBoard();
         releaseCombatDamageVisuals();
         refreshCombatImpactUi();
-      });
+      }, target);
     }
     const orkkAttack = orkkCombatAttacker;
     if (orkkAttack) {
@@ -4605,6 +4615,7 @@ function renderCombatReveal() {
       attacker: worldPosition(gameState.players[pendingSwing.attackerId].position),
       blockedDamage: Math.max(0, Math.min(reveal.attackTotal, reveal.defendTotal)) }
     : null;
+  flurryDefenderId = pendingSwing?.defenderId;
   flurryCombatPosition = pendingSwing && reveal.defendCardId === 'flurry-defensive-strikes'
     ? worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position)
     : null;
@@ -5351,6 +5362,7 @@ function escapeHtml(value: string) { const node = document.createElement('span')
 
 // Three.js board -------------------------------------------------------------
 const scene = new THREE.Scene();
+const spellStage = new SpellStage(scene);
 const darkArenaBackground = new THREE.Color(0x07100e);
 scene.background = darkArenaBackground;
 scene.fog = new THREE.Fog(0x07100e, 72, 120);
@@ -6059,8 +6071,8 @@ const pendingRayOfFire = new Map<string, Cell[]>();
 const pendingFlameWardCasts = new Set<string>();
 const pendingPocketLens = new Set<string>();
 const pendingMindBlastCastEvents = new Set<string>();
-const spellProjectileAnimations: { animationId: string; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number; duration: number; delay: number; casterId: PlayerId; boomerang?: boolean; shadowDagger?: boolean; arcane?: boolean; lightning?: boolean }[] = [];
-type JohnCastWait = { callbacks: Array<() => void>; target: THREE.Vector3; targetId?: PlayerId; fallbackReleaseAt: number; projectile: boolean; beam: false | 'light' | 'might'; released: boolean; spirit: boolean };
+const spellProjectileAnimations: { animationId: string; mesh: THREE.Mesh; points: THREE.Vector3[]; startedAt: number; duration: number; delay: number; casterId: PlayerId; boomerang?: boolean; shadowDagger?: boolean; arcane?: boolean; lightning?: boolean; shown?: boolean }[] = [];
+type JohnCastWait = { callbacks: Array<() => void>; target: THREE.Vector3; targetId?: PlayerId; fallbackReleaseAt: number; projectile: boolean; beam: false | 'light' | 'might'; released: boolean; spirit: boolean; show?: Show };
 const johnCastWaits = new Map<PlayerId, JohnCastWait>();
 const johnBlessedBeamPools = {
   light: new CombatVisualPool(() => new JohnBlessedBeam('light'), effect => effect.group),
@@ -6835,6 +6847,7 @@ renderer.setAnimationLoop((time) => {
   updateOrkkAttackImpacts(time);
   updateBlessingPresentationQueues(time);
   updateJohnCastProjectiles(time, frameDeltaMs);
+  spellStage.update(time);
   if (manaShieldVisual) {
     const { effect, defenderId, replicaId } = manaShieldVisual;
     const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
@@ -7298,9 +7311,9 @@ function showMissedCombatCallout() {
   spawnCharacterCalloutBubble(missed.defenderId, 'Missed', worldPosition(missed.from).add(new THREE.Vector3(0, 2, 0)));
 }
 
-function startManaShieldVisual(position: THREE.Vector3, time: number, height: number) {
+function startManaShieldVisual(position: THREE.Vector3, time: number, height: number, parent = scene) {
   const effect = manaShieldPool.acquire();
-  effect.start(scene, position, time, height);
+  effect.start(parent, position, time, height);
   return effect;
 }
 
@@ -7478,11 +7491,12 @@ function updateDamageVisuals(time: number) {
 }
 
 function spawnMindBlastImpact(event: { id: string; casterId: PlayerId; to: Cell }) {
+  const shown = Boolean(spellRigOf(event.casterId));
   const position = worldPosition(event.to).add(new THREE.Vector3(0, 1.85, 0));
   const mesh = acquireMindBlast();
   mesh.position.copy(position);
-  scene.add(mesh);
-  spellProjectileAnimations.push({ animationId: event.id, mesh, points: [position, position], startedAt: performance.now(), duration: 820, delay: 0, casterId: event.casterId });
+  (shown ? spellStage.offstage : scene).add(mesh);
+  spellProjectileAnimations.push({ animationId: event.id, mesh, points: [position, position], startedAt: performance.now(), duration: shown ? 160 : 820, delay: 0, casterId: event.casterId });
 }
 
 function createJohnFireImpact(cleanseImmolate: boolean) {
@@ -7523,14 +7537,18 @@ function createJohnFireImpact(cleanseImmolate: boolean) {
 
 /** Never disposed: their materials keep the one-off effect programs alive between casts. */
 let johnFireWarmup: THREE.Group | undefined;
+/** Fire that a cast of The Pope already shows: the events themselves still keep time. */
+const shownFireEvents = new Set<string>();
 let johnCastWarmup: THREE.Object3D[] | undefined;
 let kazkaSpellWarmup: THREE.Object3D[] | undefined;
+let spellEffectWarmup: THREE.Object3D | undefined;
 let wrecknaSpellWarmup: THREE.Object3D[] | undefined;
 
 function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targetId?: string }) {
   const cleanseImmolate = event.style === 'cleanse-immolate';
   const { group, flames, ring } = createJohnFireImpact(cleanseImmolate);
-  const targetGroup = event.targetId
+  const shown = shownFireEvents.delete(event.id);
+  const targetGroup = event.targetId && !shown
     ? dummyGroups.get(event.targetId as PlayerId) ?? objectGroups.get(event.targetId)
     : undefined;
   if (targetGroup) {
@@ -7538,7 +7556,7 @@ function spawnJohnFireImpact(event: { id: string; style?: string; to: Cell; targ
     group.position.set(0, 0.08, 0);
   } else {
     group.position.copy(worldPosition(event.to)); group.position.y += 0.08;
-    scene.add(group);
+    (shown ? spellStage.offstage : scene).add(group);
   }
   holyFireAnimations.push({ animationId: event.id, group, flames, ring, startedAt: performance.now(), duration: cleanseImmolate ? 1450 : 2000, style: cleanseImmolate ? 'cleanse-immolate' : 'holy-fire' });
 }
@@ -7883,11 +7901,12 @@ function syncSpellProjectiles() {
       lightningHops.set(event.casterId, hop + 1);
       const mesh = acquireChainLightning(from, to);
       mesh.visible = false;
-      scene.add(mesh);
+      const shown = startLightningShow(event.casterId, from, to, hop);
+      (shown ? spellStage.offstage : scene).add(mesh);
       if (gameState.objectPushAnimations.some((impact) => impact.destroy && impact.triggerAnimationId === event.id)) {
         destructionRouteProgress.set(event.id, 0);
       }
-      spellProjectileAnimations.push({ animationId: event.id, mesh, points: [from, to], startedAt: queuedAt, duration: CHAIN_LIGHTNING_STRIKE_MS, delay: hop * CHAIN_LIGHTNING_STRIKE_MS, casterId: event.casterId, lightning: true });
+      spellProjectileAnimations.push({ animationId: event.id, mesh, points: [from, to], startedAt: queuedAt, duration: CHAIN_LIGHTNING_STRIKE_MS, delay: hop * CHAIN_LIGHTNING_STRIKE_MS + (shown ? LOGAN_PERK_LEAD_MS : 0), casterId: event.casterId, lightning: true });
       continue;
     }
     if (event.style === 'moonwave') {
@@ -7922,7 +7941,7 @@ function syncSpellProjectiles() {
           if (cell.x >= 1 && cell.x <= visualBoardWidth() && cell.y >= 0 && cell.y < visualBoardHeight()) tiles.push(worldPosition(cell));
         }
         const fire = new JohnRepentFire(performance.now(), worldPosition(event.to), tiles);
-        scene.add(fire.group);
+        (shownFireEvents.delete(event.id) ? spellStage.offstage : scene).add(fire.group);
         repentFireAnimations.push({ animationId: event.id, fire });
       } else spawnJohnFireImpact(event);
       continue;
@@ -7941,6 +7960,7 @@ function syncSpellProjectiles() {
         return from.clone().lerp(to, t).add(perpendicular.clone().multiplyScalar(Math.sin(Math.PI * t))).add(new THREE.Vector3(0, Math.sin(Math.PI * t) * 0.45, 0));
       });
     }
+    const shown = arcane && startMissileShow(event.casterId, points, event.count);
     for (let index = 0; index < event.count; index++) {
       const boomerang = event.style === 'boomerang';
       const material = shadowDagger || arcane ? null : new THREE.MeshStandardMaterial({ color: boomerang ? 0xd8a24b : 0xc34cff, emissive: boomerang ? 0xffc45c : 0x8a18ff, emissiveIntensity: 3, metalness: boomerang ? 0.75 : 0, roughness: 0.25 });
@@ -7951,15 +7971,16 @@ function syncSpellProjectiles() {
         const light = new THREE.PointLight(boomerang ? 0xffb84f : 0xb14cff, 2.4, 3);
         mesh.add(light);
       }
-      mesh.position.copy(points[0]); scene.add(mesh);
+      mesh.position.copy(points[0]); (shown ? spellStage.offstage : scene).add(mesh);
       spellProjectileAnimations.push({
         animationId: event.id,
         mesh,
         points,
         startedAt: performance.now(),
-        duration: boomerang ? 1050 : shadowDagger ? Math.max(720, (points.length - 1) * 190) : Math.max(900, (points.length - 1) * 480),
-        delay: index * 280,
+        duration: shown ? MISSILE_DART_MS : boomerang ? 1050 : shadowDagger ? Math.max(720, (points.length - 1) * 190) : Math.max(900, (points.length - 1) * 480),
+        delay: shown ? LOGAN_PERK_LEAD_MS + index * MISSILE_GAP_MS : index * 280,
         casterId: event.casterId,
+        shown,
         boomerang,
         shadowDagger,
         arcane,
@@ -8083,7 +8104,7 @@ function updateSpellProjectiles(time: number) {
       animation.mesh.rotation.x = Math.PI / 2 + Math.sin(progress * Math.PI * 2) * 0.18;
     }
     if (progress >= 1) {
-      if (animation.arcane) spawnArcaneImpact(scene, animation.mesh.position);
+      if (animation.arcane && !animation.shown) spawnArcaneImpact(scene, animation.mesh.position);
       releaseProjectileVisual(animation.mesh);
       spellProjectileAnimations.splice(index, 1);
       completedAttackEffectAnimations.add(animation.animationId);
@@ -9505,7 +9526,7 @@ function updateMerylinSwingImpacts(time: number) {
   }
 }
 
-function playObiWanAttack(playerId: PlayerId, clip: AnyObiWanAttackClip, impact: () => void = () => {}) {
+function playObiWanAttack(playerId: PlayerId, clip: AnyObiWanAttackClip, impact: () => void = () => {}, target?: THREE.Vector3) {
   const waiting = obiWanAttackImpactWaits.get(playerId);
   if (waiting) { waiting.callbacks.push(impact); return; }
   debugRecorder.event('animation.attack-requested', { playerId, character: 'shinobi', clip });
@@ -9513,8 +9534,10 @@ function playObiWanAttack(playerId: PlayerId, clip: AnyObiWanAttackClip, impact:
   if (!player || player.character !== 'shinobi') { impact(); return; }
   const group = dummyGroups.get(playerId);
   const state = group?.userData.obiWanAnimation as ObiWanAnimationState | undefined;
-  if (state) startObiWanAttack(state, clip);
-  else if (group) {
+  if (state) {
+    startObiWanAttack(state, clip);
+    startFremenAttackShow(playerId, state, target);
+  } else if (group) {
     group.userData.pendingObiWanAttack = clip;
     group.userData.obiWanAttackEndsAt = performance.now() + (obiWanCutsLegs(clip) ? OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS : OBI_WAN_LEG_KICK_DURATION_SECONDS) * 1000;
   }
@@ -9559,7 +9582,7 @@ function playJohnCast(
   impact: () => void = () => {},
   attackerWasInSpiritForm?: boolean,
   cardId?: string,
-  presentation?: { projectile?: boolean; releaseSeconds?: number; targetId?: PlayerId },
+  presentation?: { projectile?: boolean; releaseSeconds?: number; targetId?: PlayerId; height?: number },
 ) {
   const character = dummyGroups.get(playerId);
   if (character) {
@@ -9608,7 +9631,7 @@ function playJohnCast(
     }
   }
   if (state?.attack) state.attack.releaseSeconds = releaseSeconds;
-  johnCastWaits.set(playerId, {
+  const wait: JohnCastWait = {
     callbacks: [impact],
     target: target.clone(),
     targetId: presentation?.targetId,
@@ -9617,7 +9640,33 @@ function playJohnCast(
     beam: !spirit && animation === 'BlessedBeam' ? cardId === 'blessed-might' ? 'might' : 'light' : false,
     released: false,
     spirit,
+  };
+  johnCastWaits.set(playerId, wait);
+  if (!spirit && state?.pope && own) startPopeCastShow(playerId, state, wait, cardId, presentation?.height ?? 1.25);
+}
+
+/** The Pope's own light carries the blow: the moment it lands is the moment of Damage. */
+function startPopeCastShow(playerId: PlayerId, state: JohnAnimationState, wait: JohnCastWait, cardId: string | undefined, height: number) {
+  if (!state.pope || !state.attack) return;
+  const fire = gameState.spellProjectiles.filter(event => event.casterId === playerId && !processedSpellProjectiles.has(event.id)
+    && (event.style === 'holy-fire' || event.style === 'repent-fire' || event.style === 'cleanse-immolate'));
+  const shows = cardId === 'cleanse' || cardId === 'repent';
+  wait.show = startSpellShow(playerId, state.pope.attack.clip, state.actions[state.attack.animation], 0, {
+    target: wait.target.clone().add(new THREE.Vector3(0, -height, 0)),
+    burns: shows && fire.some(event => event.style === 'cleanse-immolate'),
+    onBeat: (_index, last) => { if (last) deliverJohnCast(playerId, wait); },
   });
+  if (!wait.show) return;
+  state.attack.shown = true;
+  if (shows) for (const event of fire) shownFireEvents.add(event.id);
+}
+
+function deliverJohnCast(playerId: PlayerId, wait: JohnCastWait) {
+  // A callback may already start the next cast, which owns a wait of its own.
+  if (johnCastWaits.get(playerId) === wait) johnCastWaits.delete(playerId);
+  wait.released = true;
+  for (const callback of wait.callbacks.splice(0)) callback();
+  syncBoard();
 }
 
 function launchJohnCastProjectile(playerId: PlayerId, wait: JohnCastWait, time: number) {
@@ -9669,7 +9718,8 @@ function createJohnCastProjectile(direction: THREE.Vector3) {
 
 function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
   johnCastWaits.forEach((wait, playerId) => {
-    if (wait.released) return;
+    // The light outlives an interrupted clip, and the blow never depends on it.
+    if (wait.released) { if (wait.show && !wait.show.alive) deliverJohnCast(playerId, wait); return; }
     const group = dummyGroups.get(playerId);
     const state = group?.userData[wait.spirit ? 'johnSpiritAnimation' : 'johnNormalAnimation'] as JohnAnimationState | undefined;
     if (!state?.attack?.releaseReached) {
@@ -9685,6 +9735,7 @@ function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
       delete group.userData[wait.spirit ? 'pendingJohnSpiritAttackReleaseSeconds' : 'pendingJohnCastReleaseSeconds'];
       delete group.userData[wait.spirit ? 'pendingJohnSpiritAttackCard' : 'pendingJohnCastCard'];
     }
+    if (wait.show) { wait.released = true; return; }
     if (wait.beam) {
       const origin = johnBeamOrigin(playerId, wait.target);
       const target = johnBeamTarget(wait);
@@ -9817,6 +9868,7 @@ function startJohnBlessingAnimation(state: JohnAnimationState, presentation: Ble
   const clip = playCharacterClip(state, 'Blessing', own ? 0.16 : 0.08).setEffectiveTimeScale(1);
   if (own) clip.time = own.from;
   state.blessing = { presentation };
+  if (own) startSpellShow(presentation.playerId, own.clip, clip, own.from);
   presentation.finishBy = time + (own ? own.end - own.from : action.getClip().duration) * 1000 + 900;
   if (state.staff) applyJohnScepterPose(state.staff, 'Blessing');
   return true;
@@ -9926,12 +9978,86 @@ function playLoganSpell(playerId: PlayerId, cardId: LoganSpell, target: THREE.Ve
   }
 }
 
+/** Long Hat Logan, The Pope and Fremen have spell effects of their own. Spirit Form and every other look keep the shared ones. */
+function spellRigOf(playerId: PlayerId | undefined): SpellRig | undefined {
+  const group = playerId && dummyGroups.get(playerId);
+  return group && !group.userData.spiritVisualTarget ? group.userData.spellRig as SpellRig | undefined : undefined;
+}
+
+/** The shared effect of a spell still keeps time for the game, but those three play it out of sight. */
+function sharedSpellScene(playerId: PlayerId | undefined): THREE.Scene {
+  return spellRigOf(playerId) ? spellStage.offstage : scene;
+}
+
+/** Starts the effect of a clip. It keeps to `action`, or to its own clock if he is too busy to play the clip. */
+function startSpellShow(playerId: PlayerId, clip: string, action: THREE.AnimationAction | undefined, from: number, options: ShowOptions = {}): Show | undefined {
+  const rig = spellRigOf(playerId);
+  return rig && spellStage.add(castShow(rig, clip, action && paceOf(action, Boolean(options.holds)), from, options));
+}
+
+/** Reads his clips for the effects while nothing else needs the time. */
+function dressForSpells(root: THREE.Group, rig: SpellRig) {
+  root.userData.spellRig = rig;
+  const readNext = prepareSpells(rig);
+  const later = (run: () => void) => { if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 4000 }); else window.setTimeout(run, 60); };
+  const step = () => {
+    if (root.userData.spellRig !== rig) return;
+    if (readNext()) later(step);
+    // A match online starts without the warm-up of the loading screen.
+    else if (isOnlineGame() && renderer.extensions.has('KHR_parallel_shader_compile')) renderer.compileAsync(spellEffectWarmup ??= spellWarmup(), camera).catch(error => reportDiagnosticError('Could not precompile the spell effects.', error));
+  };
+  later(step);
+}
+
+/** Perk projectiles leave his hand this long after the cast begins. */
+const LOGAN_PERK_LEAD_MS = 200;
+const MISSILE_DART_MS = 520, MISSILE_GAP_MS = 70;
+
+function startLightningShow(playerId: PlayerId, from: THREE.Vector3, to: THREE.Vector3, hop: number): boolean {
+  const rig = spellRigOf(playerId);
+  if (rig?.look !== 'comet') return false;
+  const start = hop ? from : leavingPoint(rig, 'Chain_Lightning', 'Right', to);
+  // The bolt strikes as it appears, and the game counts the blow 130 ms after it sends one off.
+  spellStage.add(momentShow(lightningHop, to.clone().setY(to.y - 1.25), 0, { route: [start, to], index: hop, delayMs: LOGAN_PERK_LEAD_MS + hop * CHAIN_LIGHTNING_STRIKE_MS + 100 }));
+  return true;
+}
+
+function startMissileShow(playerId: PlayerId, points: THREE.Vector3[], count: number): boolean {
+  const rig = spellRigOf(playerId), to = points[points.length - 1];
+  if (rig?.look !== 'comet' || !to) return false;
+  const route = [leavingPoint(rig, 'Arcane_Missile', 'Right', to), ...points.slice(1)];
+  const origin = route[0].clone().setY(to.y - 1.25), yaw = Math.atan2(to.x - origin.x, to.z - origin.z);
+  for (let index = 0; index < count; index++) spellStage.add(momentShow(missileDart, origin, yaw, { target: to.clone().setY(to.y - 1.25), route, index, count, delayMs: LOGAN_PERK_LEAD_MS + index * MISSILE_GAP_MS }));
+  return true;
+}
+
+/** The wall keeps to the age of the shared one, which the game measures; after that it goes with his hands. */
+function startSpellblockShow(playerId: PlayerId, wall: NonNullable<typeof spellblockVisual>, attacker: THREE.Vector3) {
+  const rig = spellRigOf(playerId), action = (dummyGroups.get(playerId)?.userData.wizardAnimation as LoganAnimation | undefined)?.actions.Spellblock;
+  if (rig?.look !== 'comet' || !action) return;
+  const startedAt = performance.now(), lowering = paceOf(action);
+  spellStage.add(castShow(rig, 'Spellblock', () => spellblockVisual === wall ? Math.min(1.2, (performance.now() - startedAt) / 1000) : lowering(), 0, { target: attacker }));
+}
+
 function beginLoganSpell(playerId: PlayerId, cardId: LoganSpell, to: THREE.Vector3, consume: boolean,
   impact: (index: number, last: boolean) => void, bonusHit: boolean) {
   const now = performance.now();
   applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: to, hold: true, spell: cardId,
     lowerSeconds: cardId === 'mana-barrage' ? 0.38 : undefined });
+  const landed = (index: number, last: boolean) => {
+    impact(index, last);
+    if (last) {
+      const next = loganCastingPlayers.get(playerId)?.shift();
+      if (next) next();
+      else loganCastingPlayers.delete(playerId);
+    }
+  };
+  const own = dummyGroups.get(playerId)?.userData.wizardAnimation as WizardAnimationState | undefined;
+  const show = own instanceof LoganAnimation && own.casting
+    ? startSpellShow(playerId, LOGAN_CASTS[cardId].clip, own.actions[LOGAN_CASTS[cardId].clip], 0, { target: to.clone().add(new THREE.Vector3(0, -1.05, 0)), bonus: bonusHit, onBeat: landed })
+    : undefined;
   loganPowerWaits.set(playerId, { cardId, fallbackAt: now + ARCHMAGE_RAISE_SECONDS * 1000, deadline: now + ATTACK_IMPACT_TIMEOUT_MS, launch: () => {
+    if (show) return;
     const group = dummyGroups.get(playerId);
     const startedAt = performance.now();
     const rig = group?.userData.wizardAnimation as WizardAnimationState | undefined;
@@ -9950,14 +10076,7 @@ function beginLoganSpell(playerId: PlayerId, cardId: LoganSpell, to: THREE.Vecto
         visual.start(scene, from, to, cardId, consume, startedAt, hit, shot);
         loganAttackVisuals.push(visual);
       }
-    }, (index, last) => {
-      impact(index, last);
-      if (last) {
-        const next = loganCastingPlayers.get(playerId)?.shift();
-        if (next) next();
-        else loganCastingPlayers.delete(playerId);
-      }
-    });
+    }, landed);
   } });
 }
 
@@ -10003,11 +10122,11 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
   }
   const obiWanClip = player ? obiWanAttackFor(player.id, cardId) : null;
   if (obiWanClip) {
-    playObiWanAttack(playerId, obiWanClip, impact);
+    playObiWanAttack(playerId, obiWanClip, impact, target);
     return Number.POSITIVE_INFINITY;
   }
   if (player?.character === 'john-christ') {
-    playJohnCast(playerId, (target ?? group?.position ?? new THREE.Vector3()).clone().add(new THREE.Vector3(0, 0.8, 0)), impact, attackerWasInSpiritForm ?? player.spiritForm, cardId);
+    playJohnCast(playerId, (target ?? group?.position ?? new THREE.Vector3()).clone().add(new THREE.Vector3(0, 0.8, 0)), impact, attackerWasInSpiritForm ?? player.spiritForm, cardId, { height: 0.8 });
     return Number.POSITIVE_INFINITY;
   }
   playOrkkOneShot(playerId, 'BoxAttack');
@@ -10232,6 +10351,8 @@ function clearTransientVisuals() {
   wizardLiftedTargets.clear();
   for (const effect of shizzleVisuals.values()) effect.dispose();
   shizzleVisuals.clear();
+  shizzleShows.clear();
+  spellStage.clear();
   for (const id of weaverHolograms.keys()) disposeWeaverHologram(id);
   pendingDeathAnimationIds.clear();
   proceduralDeathAnimations.clear();
@@ -10340,7 +10461,7 @@ function botActionPresentationActive(time: number) {
   // The reveal and Frostmourne choice must resolve before the queued hit can play.
   if (gameState.combatReveal || gameState.phase === 'choosing-frostmourne') return false;
   if (combatAnimationImpactPending() || (Number.isFinite(postCombatVisualNotBefore) && time < postCombatVisualNotBefore)
-    || actionMovementAndEffectsActive() || loganPowerWaits.size > 0 || loganAttackVisuals.length > 0
+    || spellStage.blocking || actionMovementAndEffectsActive() || loganPowerWaits.size > 0 || loganAttackVisuals.length > 0
     || merylinImpactWaits.size > 0 || orkkAttackImpactWaits.size > 0 || obiWanAttackImpactWaits.size > 0 || johnCastWaits.size > 0
     || repentFireAnimations.length > 0 || manaConsumeAnimations.length > 0 || stoicShellHealAnimations.length > 0 || blessingPresentationQueues.size > 0
     || spellblockVisual || fireShieldVisual || manaShieldVisual || oracleBlockVisual || counterspellVisuals.length > 0 || arcaneBarriersActive()) return true;
@@ -10752,6 +10873,7 @@ async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group,
     body.add(model);
     root.userData.wizardAnimation = comet ? new LoganAnimation(model, asset.animations)
       : new ArchmageAnimation(model, asset.animations, SPELLBLOCK_ASSEMBLY_MS / 1000);
+    if (comet) dressForSpells(root, { look: 'comet', model, source: asset.scene, clips: asset.animations });
     root.userData.deathAnimationAvailable = true;
 
     const playerId = root.userData.playerId as PlayerId | undefined;
@@ -10771,10 +10893,13 @@ async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group,
 }
 
 /** The Comet Chaser has a gesture for each defence and for Preparation; the classic Logan stands still. */
-function playLoganGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+function playLoganGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3, away?: THREE.Vector3) {
   const group = dummyGroups.get(playerId);
   const rig = group?.userData.wizardAnimation as WizardAnimationState | undefined;
-  if (!group || !(rig instanceof LoganAnimation) || !rig.perform(cardId) || !toward) return;
+  if (!group || !(rig instanceof LoganAnimation)) return;
+  const performed = rig.perform(cardId), gesture = LOGAN_GESTURES[cardId];
+  if (gesture) startSpellShow(playerId, gesture.clip, performed ? rig.actions[gesture.clip] : undefined, gesture.from, { target: toward, away });
+  if (!performed || !toward) return;
   const dx = toward.x - group.position.x, dz = toward.z - group.position.z;
   if (Math.abs(dx) + Math.abs(dz) > .0001) group.rotation.y = Math.atan2(dx, dz);
 }
@@ -10840,6 +10965,15 @@ function applyWizardPowerVisualIntent(intent: WizardPowerVisualIntent) {
     targetId: intent.targetId,
     resolvedAt: intent.hold ? undefined : performance.now(),
   });
+  if (state instanceof LoganAnimation && !isLoganSpell(intent.spell)) startLoganPerkShow(intent, state);
+}
+
+/** Arcane Missile and Chain Lightning only leave his hand here; what flies follows the events of the game. Magic Hand goes with its target. */
+function startLoganPerkShow(intent: Extract<WizardPowerVisualIntent, { kind: 'cast' }>, rig: LoganAnimation) {
+  const { clip } = LOGAN_CASTS[intent.spell ?? ''] ?? LOGAN_CASTS['arcane-missle'], action = rig.actions[clip];
+  const { targetKind, targetId } = intent, grips = intent.spell === 'magic-hand' && targetKind && targetId;
+  startSpellShow(intent.playerId, clip, action, action.time, { target: intent.target,
+    ...(grips ? { holds: { until: 1.5 }, foe: () => wizardTargetGroup(targetKind, targetId)?.position } : {}) });
 }
 
 function isShizzleGliding(playerId: PlayerId) {
@@ -10848,10 +10982,39 @@ function isShizzleGliding(playerId: PlayerId) {
     && Boolean(movement?.shizzle || (gameState.shizzle?.casterId === playerId && gameState.shizzle.started));
 }
 
+/** The run of Long Hat Logan: how it starts, everyone he goes through, and how it stops. */
+const shizzleShows = new Map<THREE.Group, { route?: CharacterMovementAnimation; passed: Set<THREE.Group> }>();
+function leadShizzleShow(id: PlayerId, group: THREE.Group) {
+  const rig = spellRigOf(id);
+  if (rig?.look !== 'comet') return;
+  let run = shizzleShows.get(group);
+  if (!run) {
+    shizzleShows.set(group, run = { passed: new Set() });
+    spellStage.add(momentShow(shizzleStart, group.position, group.rotation.y));
+    spellStage.add(wakeShow(rig.model, ['Chest', 'Hips', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot', 'Head'], shizzleWake,
+      () => dummyGroups.get(id) === group && isShizzleGliding(id)));
+  }
+  const movement = movementAnimations.get(id);
+  if (!movement?.shizzle) return;
+  if (run.route !== movement) { run.route = movement; run.passed.clear(); }
+  for (const [otherId, other] of dummyGroups) {
+    if (otherId === id || run.passed.has(other) || !(gameState.players[otherId]?.hp > 0) || other.position.distanceTo(group.position) >= .95) continue;
+    run.passed.add(other);
+    spellStage.add(momentShow(shizzlePass, other.position, group.rotation.y));
+  }
+}
+
 function updateShizzleVisuals(now: number, delta: number) {
+  for (const group of shizzleShows.keys()) {
+    const id = group.userData.playerId as PlayerId;
+    if (dummyGroups.get(id) === group && isShizzleGliding(id)) continue;
+    shizzleShows.delete(group);
+    if (dummyGroups.get(id) === group && gameState.players[id]?.hp > 0) spellStage.add(momentShow(shizzleStop, group.position, group.rotation.y));
+  }
   for (const [id, group] of dummyGroups) {
     if (group.userData.character !== 'magician' || !isShizzleGliding(id)) continue;
-    if (!shizzleVisuals.has(group)) shizzleVisuals.set(group, new ShizzleVisual(scene, group));
+    if (!shizzleVisuals.has(group)) shizzleVisuals.set(group, new ShizzleVisual(sharedSpellScene(id), group));
+    leadShizzleShow(id, group);
   }
   for (const [group, effect] of shizzleVisuals) {
     const id = group.userData.playerId as PlayerId;
@@ -10992,11 +11155,12 @@ function spawnPerkUseLabel(event: PerkUseEvent) {
     const victim = event.targetId ? gameState.players[event.targetId] : undefined;
     playWrecknaSpell(event.playerId, lichPerk, victim && worldPosition(victim.position));
   }
-  if (event.cardId) playOwnRigGesture(event.playerId, event.cardId);
+  const reached = event.targetId && event.targetId !== event.playerId ? gameState.players[event.targetId] : undefined;
+  if (event.cardId) playOwnRigGesture(event.playerId, event.cardId, reached && worldPosition(reached.position));
   if (event.cardId === 'preparation') {
     const character = dummyGroups.get(event.playerId);
     playLoganGesture(event.playerId, 'preparation');
-    if (character) loganAttackVisuals.push(new PreparationVisual(scene, character.position,
+    if (character && !spellRigOf(event.playerId)) loganAttackVisuals.push(new PreparationVisual(scene, character.position,
       performance.now(), event.level ?? 1, character));
   }
   spawnCardUseLabel(event);
@@ -11770,7 +11934,7 @@ type JohnAnimationState = {
   staff?: THREE.Object3D;
   movementStartedAt?: number;
   routeDistance: number;
-  attack?: { animation: JohnAttackAnimationName; releaseSeconds: number; releaseReached: boolean; beamRecoveryStarted?: boolean; beamWait?: JohnCastWait };
+  attack?: { animation: JohnAttackAnimationName; releaseSeconds: number; releaseReached: boolean; beamRecoveryStarted?: boolean; beamWait?: JohnCastWait; shown?: boolean };
   blessing?: { presentation: BlessingPresentation };
 };
 
@@ -11938,6 +12102,7 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
     const state: JohnAnimationState = { mixer, actions, current: 'Idle', body, model, spirit, healthAnchor, death, staff, pope, ghost, routeDistance: 0 };
     root.userData[spirit ? 'johnSpiritAnimation' : 'johnNormalAnimation'] = state;
     if (!spirit) root.userData.johnAnimation = state;
+    if (pope) dressForSpells(root, { look: 'pope', model, source: asset.scene, clips: asset.animations });
     if (!spirit && root.userData.pendingJohnCast) {
       const pendingJohnCast = root.userData.pendingJohnCast as JohnAttackAnimationName;
       const pendingJohnCastReleaseSeconds = Number(root.userData.pendingJohnCastReleaseSeconds);
@@ -11972,7 +12137,7 @@ function advanceJohnAttack(state: JohnAnimationState, playerId: PlayerId | undef
   const wait = playerId ? johnCastWaits.get(playerId) : undefined;
   const ownWait = wait?.spirit === state.spirit ? wait : undefined;
   const beam = state.pope?.attack ?? { hold: JOHN_BLESSED_BEAM_HOLD_SECONDS, recover: JOHN_BLESSED_BEAM_RECOVERY_SECONDS };
-  if (attack.animation === 'BlessedBeam' && !attack.beamRecoveryStarted) {
+  if (attack.animation === 'BlessedBeam' && !attack.beamRecoveryStarted && !attack.shown) {
     if (ownWait) attack.beamWait = ownWait;
     if (state.current === attack.animation && canAdvanceClip(action)) {
       const toHold = Math.max(0, (beam.hold - action.time) / (state.pope ? 1 : JOHN_BLESSED_BEAM_SPEED));
@@ -12022,10 +12187,15 @@ function popeFallsAsHimself(group: THREE.Group, playerId: PlayerId) {
 }
 
 /** A defence, a perk or a blow taken. Attacks, Blessings and his steps go first. */
-function playPopeGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+function playPopeGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3, away?: THREE.Vector3) {
   const group = dummyGroups.get(playerId);
   const state = group?.userData.johnAnimation as JohnAnimationState | undefined;
-  if (!group || !state || state.attack || state.blessing || state.deathEndsAt !== undefined) return;
+  if (!group || !state) return;
+  const light = state.pope && POPE_GESTURES[cardId];
+  if (state.attack || state.blessing || state.deathEndsAt !== undefined) {
+    if (light) startSpellShow(playerId, light.clip, undefined, light.from, { target: toward, away });
+    return;
+  }
   if (cardId === 'hit' && state.current !== 'Idle' && state.current !== 'Ambient') return;
   if (state.ghost && cardId === 'hit') {
     state.ghost.prepareHit(state);
@@ -12034,7 +12204,9 @@ function playPopeGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vect
   if (!state.pope) return;
   const from = state.pope.prepareGesture(state, cardId);
   if (from === undefined) return;
-  playCharacterClip(state, 'Gesture', cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1).time = from;
+  const action = playCharacterClip(state, 'Gesture', cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1);
+  action.time = from;
+  if (light) startSpellShow(playerId, light.clip, action, from, { target: toward, away });
   if (toward) group.rotation.y = characterFacingRotation(group, toward.x - group.position.x, toward.z - group.position.z);
 }
 
@@ -12298,6 +12470,9 @@ type ObiWanAnimationState = {
   attack?: { clip: ObiWanAttackClip | FremenAttackClip; impactReached: boolean; finished?: boolean };
   danceThrough?: { holding: boolean; stepStartFrame: number; stepEndFrame: number };
   flip?: CharacterMovementAnimation;
+  /** The step of the dance that already has its light, and the wake behind him. */
+  litStep?: CharacterMovementAnimation;
+  wake?: Show;
   deathEndsAt?: number;
 };
 
@@ -12306,6 +12481,7 @@ type ObiWanPowerRuntime = {
   targetKind?: 'player' | 'object';
   targetId?: string;
   resolvedAt?: number;
+  show?: Show;
 };
 
 const OBI_WAN_WALK_FPS = 24;
@@ -12343,11 +12519,18 @@ function playFremenGesture(playerId: PlayerId, cardId: string, toward?: THREE.Ve
   const group = dummyGroups.get(playerId);
   const state = group?.userData.obiWanAnimation as ObiWanAnimationState | undefined;
   const gesture = FREMEN_GESTURES[cardId], rig = state?.fremen;
-  if (!group || !state || !rig || !gesture || state.attack && !state.attack.finished || state.power || state.danceThrough || state.flip || state.deathEndsAt !== undefined) return;
+  if (!group || !state || !rig || !gesture) return;
+  const blade = FREMEN_CUES[gesture.clip]?.blade;
+  const options: ShowOptions = { target: toward, lifts: cardId === 'higround-advantage', cue: rig.armed && gesture.armedEnd && blade ? { blade: [blade[0], Math.min(blade[1], gesture.armedEnd)] } : undefined };
+  if (state.attack && !state.attack.finished || state.power || state.danceThrough || state.flip || state.deathEndsAt !== undefined) {
+    if (cardId !== 'hit') startSpellShow(playerId, gesture.clip, undefined, 0, { ...options, lifts: false });
+    return;
+  }
   if (cardId === 'hit' && state.current !== rig.rest) return;
   rig.stir();
   rig.performing = gesture;
-  playCharacterClip(state, gesture.clip, cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1);
+  const action = playCharacterClip(state, gesture.clip, cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1);
+  if (cardId !== 'hit') startSpellShow(playerId, gesture.clip, action, 0, options);
   if (toward) group.rotation.y = characterFacingRotation(group, toward.x - group.position.x, toward.z - group.position.z);
 }
 
@@ -12616,8 +12799,10 @@ async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playe
     disposeTemporaryCharacterBody(body);
     body.add(model);
     // Fremen kneels and trains with his own clips instead of the meditating figure.
-    if (own) root.userData.obiWanAnimation = fremenAnimationState(model, own.animations, playerColor);
-    else {
+    if (own) {
+      root.userData.obiWanAnimation = fremenAnimationState(model, own.animations, playerColor);
+      dressForSpells(root, { look: 'fremen', model, source: own.scene, clips: own.animations, tint: playerColor });
+    } else {
       await prepareObiWanMeditation(root, chosen ? look : 'classic');
       enhanceObiWanLightsaber(model, playerColor);
     }
@@ -12782,6 +12967,23 @@ function startObiWanAttack(state: ObiWanAnimationState, clip: AnyObiWanAttackCli
   state.attack = { clip, impactReached: false };
 }
 
+/** The light of Fremen's attack. With the saber in his hand already, the blade keeps to the shorter clip. */
+function startFremenAttackShow(playerId: PlayerId, state: ObiWanAnimationState, target?: THREE.Vector3) {
+  const own = state.fremen && state.attack && fremenAttack(state.attack.clip);
+  if (!own) return;
+  const blade = FREMEN_CUES[own.clip]?.blade, lit = state.attack!.clip === 'Fremen_Saber_Strike';
+  const cue = blade && (state.fremen!.armed || lit) ? { blade: [lit ? -1 : blade[0], Math.min(blade[1], 1.5)] as const } : undefined;
+  startSpellShow(playerId, own.clip, state.actions[state.attack!.clip], own.from, { target, cue });
+}
+
+/** He gathers the Force until a target is chosen; then the same light reaches for it. */
+function startForceShow(playerId: PlayerId, state: ObiWanAnimationState, target?: THREE.Vector3, foe?: () => THREE.Vector3 | undefined) {
+  if (!state.fremen || !state.power) return;
+  state.power.show?.dispose();
+  const action = state.actions.Power, pulls = state.fremen.power.clip === 'Force_Pull';
+  state.power.show = startSpellShow(playerId, state.fremen.power.clip, action, action.time, { target, foe: pulls ? foe : undefined, holds: { until: pulls ? .74 : .62 } });
+}
+
 function playObiWanDeathAnimation(playerId: PlayerId, startedAt: number): number | null {
   const group = dummyGroups.get(playerId);
   const state = group?.userData.obiWanAnimation as ObiWanAnimationState | undefined;
@@ -12801,6 +13003,7 @@ function startObiWanPowerAnimation(state: ObiWanAnimationState, playerId: Player
   state.fremen?.preparePower(state, gameState.forcePull?.casterId === playerId);
   playCharacterClip(state, 'Power', 0.12).setEffectiveTimeScale(1);
   state.power = { phase: 'playing' };
+  startForceShow(playerId, state);
 }
 
 function obiWanPowerEffectFinished(power: ObiWanPowerRuntime) {
@@ -12842,10 +13045,32 @@ function applyObiWanPowerVisualIntent(intent: ObiWanPowerVisualIntent) {
   if (!state.power) startObiWanPowerAnimation(state, intent.playerId);
   state.power!.targetKind = intent.targetKind;
   state.power!.targetId = intent.targetId;
+  startForceShow(intent.playerId, state, intent.target, () => wizardTargetGroup(intent.targetKind, intent.targetId)?.position);
   if (intent.resolves) {
     state.power!.phase = 'resolving';
     state.power!.resolvedAt = performance.now();
   }
+}
+
+/** The air he leaves behind while he jumps or dances. One wake lasts until he stands again. */
+function trailForce(playerId: PlayerId, state: ObiWanAnimationState, moving: () => boolean) {
+  const rig = spellRigOf(playerId);
+  if (rig && !state.wake?.alive) state.wake = spellStage.add(wakeShow(rig.model, ['Hips', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot'], forceWake, moving));
+}
+
+/** The first jump is off the floor, the second off the air, and then he lands: each at the place and moment the game gives it. */
+function startJumpShow(playerId: PlayerId, state: ObiWanAnimationState, movement: CharacterMovementAnimation) {
+  const rig = spellRigOf(playerId), flip = movement.flip;
+  if (!rig || !flip) return;
+  const yaw = Math.atan2(movement.to.x - movement.from.x, movement.to.z - movement.from.z);
+  const after = (frame: number) => movement.startedAt - performance.now() + (frame - flip.startFrame) / (flip.endFrame - flip.startFrame) * flip.durationMs;
+  if (flip.holdAfter) spellStage.add(momentShow(jumpOff, movement.from, yaw, { delayMs: after(flip.takeoffFrame) }));
+  else {
+    const feet = ['LeftFoot', 'RightFoot'].map(name => rig.model.getObjectByName(name)?.getWorldPosition(new THREE.Vector3()) ?? movement.from);
+    spellStage.add(momentShow(jumpOnAir, feet[0].clone().lerp(feet[1], .5), yaw));
+    spellStage.add(momentShow(jumpLand, movement.to, yaw, { delayMs: after(flip.landingFrame) }));
+  }
+  trailForce(playerId, state, () => Boolean(state.flip));
 }
 
 function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: boolean, deltaSeconds: number, time: number) {
@@ -12909,6 +13134,7 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
       action.paused = true;
       state.current = OBI_WAN_FLIP_CLIP;
       state.flip = movement;
+      if (state.fremen) startJumpShow(playerId, state, movement);
     }
     // Clamp to the exact segment boundary using the tile movement's clock.
     action.time = obiWanFlipFrame((performance.now() - movement.startedAt) / movement.flip.durationMs, movement.flip) / OBI_WAN_FLIP_FPS;
@@ -12945,6 +13171,12 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
       return;
     }
     dance.holding = false;
+    if (state.fremen && state.litStep !== movement) {
+      state.litStep = movement;
+      const ahead = (movement.path?.[0] ?? movement.to).clone().sub(movement.from);
+      if (spellRigOf(playerId)) spellStage.add(momentShow(danceStep, movement.from, Math.atan2(ahead.x, ahead.z), { tint: spellRigOf(playerId)!.tint }));
+      trailForce(playerId, state, () => Boolean(state.danceThrough));
+    }
     const progress = movement.completed ? 1 : (time - movement.startedAt) / movement.duration;
     sampleDanceThrough(state, obiWanDanceThroughFrame(progress, dance.stepStartFrame, dance.stepEndFrame), deltaSeconds);
     if (movement.completed) {
@@ -13946,7 +14178,9 @@ function playPendingThorns(): boolean {
     processedObjectPushAnimations.add(event.id);
     combatDamageEventIds.delete(event.id);
     const damage = event.damage;
-    spawnThorns(scene, worldPosition(event.thorns.source), worldPosition(event.from), event.thorns.spirit, () => {
+    const { x, y } = event.thorns.source;
+    const bearer = Object.values(gameState.players).find(player => player.character === 'john-christ' && player.position.x === x && player.position.y === y);
+    spawnThorns(event.thorns.spirit ? scene : sharedSpellScene(bearer?.id), worldPosition(event.thorns.source), worldPosition(event.from), event.thorns.spirit, () => {
       if (damage) spawnDamageVisual(damage.playerId, damage.amount, damage.collision, damage.fatal, damage.effect);
     });
     played = true;
@@ -14176,10 +14410,11 @@ function syncBoard() {
             if (recordedMovement?.sourceCardId === 'preparation') {
               loganAttackVisuals.push(new PreparationVisual(scene, from, movementStartedAt, 1, undefined, target));
             }
-            if (recordedMovement?.sourceCardId === 'blink') playLoganGesture(id, 'blink');
-            if (recordedMovement?.sourceCardId === 'resurrection') playPopeGesture(id, 'resurrection');
+            const ownPortal = Boolean(spellRigOf(id)) && (recordedMovement?.sourceCardId === 'blink' || recordedMovement?.sourceCardId === 'resurrection');
+            if (recordedMovement?.sourceCardId === 'blink') playLoganGesture(id, 'blink', undefined, target);
+            if (recordedMovement?.sourceCardId === 'resurrection') playPopeGesture(id, 'resurrection', undefined, target);
             portalTeleports.get(id)?.visual.dispose();
-            portalTeleports.set(id, { movement: movementAnimations.get(id)!, visual: new PortalTeleport(group, from, target.clone(), scene), character: group });
+            portalTeleports.set(id, { movement: movementAnimations.get(id)!, visual: new PortalTeleport(group, from, target.clone(), ownPortal ? spellStage.offstage : scene), character: group });
           }
         }
         if (!showPrecedingDash) delete gameState.players[id].visualMovementCause;
@@ -14280,6 +14515,7 @@ function syncBoard() {
       objectGroups.set(object.id, group);
       scene.add(group);
       if (object.kind === 'tomb' && boardWasShown) startTombEmergence(group, performance.now());
+      if (object.kind === 'spirit-guardian' && boardWasShown && spellRigOf(object.ownerId)?.look === 'pope') spellStage.add(momentShow(guardianArrival, worldPosition(object.position), group.rotation.y));
     }
     if (object.kind === 'wall-pillar' && visualArena().id === 'pipe') group.rotation.y = object.position.x === 1 ? 0 : Math.PI;
     if (object.kind === 'lens') orientLens(group, object.lensFacing);
@@ -14353,9 +14589,9 @@ function syncBoard() {
       // Release the ward alongside the push at combat impact.
       if (arcaneBarrierWaiting(event)) return;
       processedObjectPushAnimations.add(event.id);
-      spawnArcaneBarrier(scene, worldPosition(event.arcaneBarrier.defenderPosition), worldPosition(event.from), worldPosition(event.to), event.collided);
       const { x, y } = event.arcaneBarrier.defenderPosition;
       const warder = Object.values(gameState.players).find(player => player.character === 'magician' && player.position.x === x && player.position.y === y);
+      spawnArcaneBarrier(sharedSpellScene(warder?.id), worldPosition(event.arcaneBarrier.defenderPosition), worldPosition(event.from), worldPosition(event.to), event.collided);
       if (warder) playLoganGesture(warder.id, 'arcane-barrier', worldPosition(event.from));
       return;
     }
@@ -14376,7 +14612,7 @@ function syncBoard() {
         const target = worldPosition(event.from);
         const attacker = dummyGroups.get(event.attackAnimationPlayerId);
         if (attacker) attacker.rotation.y = obiWanAttackFacingRotation(attacker, target.x-attacker.position.x, target.z-attacker.position.z, obiWanClip);
-        playObiWanAttack(event.attackAnimationPlayerId, obiWanClip, () => spawnObjectCalloutBubble(event.objectId, event.objectCallout!.text));
+        playObiWanAttack(event.attackAnimationPlayerId, obiWanClip, () => spawnObjectCalloutBubble(event.objectId, event.objectCallout!.text), target);
         return;
       }
       spawnObjectCalloutBubble(event.objectId, event.objectCallout.text);
@@ -17296,6 +17532,7 @@ function prepareArenaGraphics() {
         ...snowballPool.reserve(1),
         ...manaShieldPool.reserve(logans + 1), // Stored wards plus the current combat burst.
       ] : []),
+      ...([...dummyGroups.values()].some(group => group.userData.spellRig) ? [spellEffectWarmup ??= spellWarmup()] : []),
     ];
     // A Blessed beam adds two lights and can overlap the three previously covered spell lights.
     const extraLightVariants = combatLightVariants(hasJohnChrist, hasFyrebanks);
