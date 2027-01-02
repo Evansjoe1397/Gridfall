@@ -132,4 +132,25 @@ const bootstrap = readFileSync('src/bootstrap.ts', 'utf8');
 assert.ok(bootstrap.indexOf('await prepareGameResources(undefined, STARTUP_CHARACTERS)') < bootstrap.indexOf("main = await import('./main.ts')"));
 assert.match(bootstrap, /screen\.hidden && blocking === 0/);
 assert.match(bootstrap, /!startupReady/);
-console.log('Loading policy checks passed: startup roster/forms/weapons/artwork, parsed and decoded cache reuse, explicit loading scopes, hidden texture uploads, transition shader variants and server stall probe.');
+
+// The New Year postcard belongs to January 2027 only, including in a tab that stays open.
+const page = readFileSync('index.html', 'utf8');
+const seasonal = page.match(/<script id="seasonalLoading">([\s\S]*?)<\/script>/)![1];
+let today = new Date(2026, 11, 31, 23, 59, 59), postcard: boolean | undefined, reopen!: () => void;
+class LocalDate { getFullYear() { return today.getFullYear(); } getMonth() { return today.getMonth(); } }
+class Observer { constructor(update: () => void) { reopen = update; } observe(_: unknown, options: object) {
+  assert.deepEqual(options, { attributes: true, attributeFilter: ['hidden'] });
+} }
+new Function('document', 'Date', 'MutationObserver', seasonal)({ getElementById: (id: string) => {
+  assert.equal(id, 'assetLoading');
+  return { classList: { toggle(name: string, on: boolean) { assert.equal(name, 'new-year-2027'); postcard = on; } } };
+} }, LocalDate, Observer);
+assert.equal(postcard, false, 'No postcard before the New Year');
+for (const [date, shown] of [[new Date(2027, 0, 1), true], [new Date(2027, 0, 31, 23, 59, 59), true],
+  [new Date(2027, 1, 1), false], [new Date(2028, 0, 1), false]] as const) {
+  today = date; reopen();
+  assert.equal(postcard, shown, `Postcard at ${date}`);
+}
+// Overriding display would defeat #assetLoading[hidden], which has the same specificity.
+assert.doesNotMatch(page.match(/#assetLoading\.new-year-2027 \{([^}]*)\}/)![1], /display/);
+console.log('Loading policy checks passed: startup roster/forms/weapons/artwork, parsed and decoded cache reuse, explicit loading scopes, hidden texture uploads, transition shader variants, server stall probe and the January 2027 postcard.');

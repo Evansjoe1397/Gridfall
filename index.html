@@ -12,6 +12,16 @@
       #assetLoading[hidden] { display: none; }
       #assetLoading progress { display: block; width: 100%; height: 1rem; margin: 1.5rem 0; accent-color: #63ddb3; }
       #assetLoading button { padding: .7rem 1.4rem; cursor: pointer; }
+      /* New Year postcard: whole card in view, its blurred copy fills the rest, progress in a strip below the characters. */
+      #assetLoading.new-year-2027 { place-items: end stretch; overflow: hidden; }
+      #assetLoading.new-year-2027::before, #assetLoading.new-year-2027::after { content: ""; position: absolute; inset: 0; background: url("/src/assets/loading/new-year-2027.webp") center / cover no-repeat; }
+      #assetLoading.new-year-2027::before { inset: -3rem; filter: blur(24px) brightness(.7); }
+      #assetLoading.new-year-2027::after { background-size: contain; }
+      #assetLoading.new-year-2027 > div { position: relative; z-index: 1; box-sizing: border-box; width: 100%; padding: .5rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; background: rgb(8 17 15 / .86); text-align: left; }
+      #assetLoading.new-year-2027 h1 { margin: 0; font-size: 1rem; letter-spacing: .12em; }
+      #assetLoading.new-year-2027 progress { flex: 1 1 10rem; width: auto; height: .6rem; margin: 0; }
+      #assetLoading.new-year-2027 p { flex: 0 1 25rem; margin: 0; font-size: .875rem; font-variant-numeric: tabular-nums; }
+      #assetLoading.new-year-2027 button { padding: .35rem 1rem; }
     </style>
   </head>
   <body>
@@ -20,6 +30,19 @@
       <h1>GRIDFALL</h1><progress id="assetProgress" max="1" value="0" aria-label="Game resources"></progress>
       <p id="assetStatus">Preparing game resources…</p><button id="assetRetry" type="button" hidden>Try again</button>
     </div></div>
+    <script id="seasonalLoading">
+      // Inline so the first paint already has the postcard. Rechecked whenever the
+      // screen opens, so a tab left open past January (player's local time) drops it.
+      (() => {
+        const screen = document.getElementById('assetLoading');
+        const update = () => {
+          const today = new Date();
+          screen.classList.toggle('new-year-2027', today.getFullYear() === 2027 && today.getMonth() === 0);
+        };
+        update();
+        new MutationObserver(update).observe(screen, { attributes: true, attributeFilter: ['hidden'] });
+      })();
+    </script>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>
