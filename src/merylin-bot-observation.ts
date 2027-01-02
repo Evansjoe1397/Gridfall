@@ -17,7 +17,8 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
     ?? reveal.blessingMight?.defenseCommand ?? reveal.blessingFaith?.defenseCommand ?? reveal.mythrilHelmet?.defenseCommand
     ?? source.pendingAttack?.combatStackDefenseCommand);
   const hiddenAttack = Boolean(source.pendingAttack && source.pendingAttack.attackerId !== playerId
-    && ['defending', 'choosing-yamato-move', 'flurry-offer', 'choosing-blink-discard', 'choosing-blink-teleport'].includes(source.phase)
+    && ['defending', 'choosing-yamato-move', 'flurry-offer', 'choosing-blink-discard', 'choosing-blink-teleport',
+      'wreckna-wisdom-offer', 'wreckna-wisdom-discard'].includes(source.phase)
     && !source.pendingAttack.combatResolutionCommitted && !source.combatReveal
     && !source.pendingAttack.oracleAttackRevealed);
   const omitted = new Set(['log', 'damageLog', 'movementUndo', 'perkUndo', 'undo', 'stateJson', 'deferredAfterCombatState',
@@ -88,6 +89,7 @@ export function observeMerylinMatch(source: GameState, playerId: PlayerId = 'P2'
       attackerWasInSpiritForm: pending.attackerWasInSpiritForm,
       attackerReplicaId: pending.attackerReplicaId, defenderReplicaId: pending.defenderReplicaId, defenderTombId: pending.defenderTombId,
       ...(source.phase === 'flurry-offer' ? { flurryChoiceResolved: true } : {}),
+      ...(pending.wisdomDefenseBonus ? { wisdomDefenseBonus: pending.wisdomDefenseBonus } : {}),
       ...(pending.defenderId === playerId && pendingDefense?.blinkDefenseCommand ? {
         blinkMoveResolved: true,
         blinkDefenseCommand: structuredClone(pendingDefense.blinkDefenseCommand),

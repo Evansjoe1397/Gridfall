@@ -1,19 +1,24 @@
 import {
-  STARTING_DECKS, attackLensesForTarget, flameAbsorptionSources, isBurningCard, isFyrebanksPiloting, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, baseSquareAt, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, lightsaberStackCount, isImmovableObject, isShallowWater, movementCost, movementPath, pinnedCount,
-  phaseCardCandidates, prepareOracleDefense, simulateGameCommand, type CardInstance, type CardTypeId, type GameCommand,
-  type GameState, type GameStateWithQuestPhases, type PlayerId,
+  STARTING_DECKS, activeWrecknaPhylactery, attackLensesForTarget, flameAbsorptionSources, isBurningCard, isFyrebanksPiloting, applicableCombatCardInstanceIds, bakDoorDestinations, arenaForState, baseSquareAt, arkaneArowPath, blinkDestinationValid, blinkHandCostEligible, canRevealWithOracle, requiredOracleDefenses, attackCardTargetInRange, canDefendInsideTomb, canAttackTargetSquare, canDrawSquareBonus, cardBaseValue, cardDefinition, defenseCardValueBonus, cellLabel, directAttackReaches, effectiveAttackRange, effectiveMoveRange, finalChampionCombatBonus, hasLineOfSight, isCardRevealedToOpponents, lightsaberStackCount, isImmovableObject, isShallowWater, movementCost, movementPath, pinnedCount,
+  immortalitySacrificeOptions, phaseCardCandidates, prepareOracleDefense, simulateGameCommand, type CardInstance, type CardTypeId, type GameCommand,
+  type GameState, type GameStateWithCombatStack, type GameStateWithQuestPhases, type PlayerId,
 } from '../shared/game.ts';
 import { interactionPlayer } from './interaction-player.ts';
 import type { MerylinObservation as NagrandObservation } from './merylin-bot-observation.ts';
 
 export type NagrandDecision = { command: GameCommand; explanation: string; evaluated: number };
+/** A Square this turn's MOV can reach, with every move that leads there. */
+export type BotRoute = { state: GameState; commands: GameCommand[] };
+export type BotTools = { threat: (state: GameState, id: PlayerId, enemy: GameState['players'][PlayerId]) => number };
 export type NagrandBotProfile = {
-  character: 'merylin' | 'orkk' | 'shinobi' | 'magician' | 'john-christ' | 'fyrebanks'; name: string; focus: CardTypeId[];
+  character: 'merylin' | 'orkk' | 'shinobi' | 'magician' | 'john-christ' | 'fyrebanks' | 'wreckna'; name: string; focus: CardTypeId[];
   priorities?: Partial<Record<CardTypeId, number>>;
   focusAgainst?: Partial<Record<GameState['players'][PlayerId]['character'], CardTypeId>>;
   resources?: (state: GameState, id: PlayerId) => number;
   commandValue?: (before: GameState, after: GameState, command: GameCommand, id: PlayerId) => number;
-  position?: (state: GameState, id: PlayerId) => number;
+  position?: (state: GameState, id: PlayerId, tools: BotTools) => number;
+  /** Multi-step movement the ordinary walk cannot express, such as free steps through linked Tombs. */
+  routes?: (state: GameState, id: PlayerId) => BotRoute[];
   candidates?: (state: GameState, id: PlayerId) => GameCommand[] | undefined;
   forecastPhases?: string[];
   forecastFinishingMoves?: boolean;
@@ -29,8 +34,26 @@ export type NagrandBotProfile = {
   pressReadyHand?: boolean;
 };
 
+const plausibleCards = new Map<string, CardTypeId[]>();
 const boardCells = new Map<string, readonly { x: number; y: number }[]>();
 const winScore = 10_000;
+
+/** Free steps still take time to watch, so each one has to earn its place. */
+const routeStep = 0.5;
+
+/** Long turns can fill a cache. Start over instead of computing everything again for the rest of the decision. */
+function remember<T>(cache: Map<string, T>, key: string, value: T) {
+  if (cache.size >= 4096) cache.clear();
+  cache.set(key, value);
+}
+function highest<T>(options: T[], score: (option: T) => number): T | undefined {
+  let best: T | undefined, bestScore = -Infinity;
+  for (const option of options) {
+    const value = score(option);
+    if (best === undefined || value > bestScore) { best = option; bestScore = value; }
+  }
+  return best;
+}
 
 export function botArenaCells(state: GameState) {
   const { width } = arenaForState(state);
@@ -49,6 +72,21 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   const negative = new Set<CardTypeId>(['pinned', 'headache', 'grave-chill', 'exhaust', 'burning', 'byrning', 'panic']);
   const completionPhases = ['choosing-boomerang-target', 'choosing-portal-target', 'choosing-sweet-potato', 'choosing-fireball-target', ...(profile.forecastPhases ?? [])];
   const approachThreatCache = new Map<string, number>();
+  const enemyWalks = new Map<string, Map<string, boolean>>();
+  const objectKeys = new WeakMap<object, string>();
+  const elevationKeys = new WeakMap<object, string>();
+  const routeCache = new Map<string, BotRoute[]>();
+  const settleCache = new Map<string, number>();
+  // Steps between linked Tombs are free, so remember the positions already left this turn.
+  const departed = new Set<string>();
+  let departedTurn = '';
+  const standing = (state: GameState, id: PlayerId) => {
+    const player = state.players[id];
+    return JSON.stringify([state.phase, player.position, player.wrecknaInsideTombId, player.movementRemaining, player.actionsRemaining, player.spellsingerExtraAttacks,
+      player.freeMoveUsed, player.perkUsed, player.hp, player.hand.map(card => card.instanceId), state.objects.map(object => [object.id, object.position, object.hp, object.phylacteryType]),
+      Object.values(state.players).filter(other => other.id !== id).map(other => [other.position, other.hp])]);
+  };
+  const tools: BotTools = { threat: (state, id, enemy) => approachThreat(state, id, enemy) };
   let pressingTurn = false;
   let rivalHitPointWeight = 8;
   // Fixed for one decision, so wounding Wreckna never looks worse for raising the stakes.
@@ -60,8 +98,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     return player.hp > 6 && player.hand.length >= minimum && player.hand.some(card => cardDefinition(card).kind === 'attack')
       && !player.hand.some(card => negative.has(card.cardId)) && !player.traitBlocked;
   }
-  type LocalState = GameState & {
-    combatStackSelections?: Partial<Record<PlayerId, string[]>>;
+  type LocalState = GameStateWithCombatStack & {
     openingSetup?: { pendingPlayerIds: PlayerId[]; focusByPlayer: Partial<Record<PlayerId, 'attack' | 'defend'>> };
   };
 
@@ -132,14 +169,23 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const extra = windwalker >= 1 ? Math.max(0, 2 - (enemy.windwalkerMoveBonus ?? 0)) : windwalker === 0 && effectiveMoveRange(enemy) > 0 ? 1 : 0;
     const mobility = { ...enemy, ...(windwalker === 2 ? { windwalkerUnrestrictedMovement: true } : {}) };
     const mover = { ...mobility, movementRemaining: allowApproach ? effectiveMoveRange(mobility) + extra : 0 };
-    const key = JSON.stringify([id, arenaForState(state).id, target.position, state.elevations, state.objects, state.squareModifications,
-      state.pipeFloodUntil, state.pipeTurnIndex,
-      enemy, mover.movementRemaining, types]);
+    // Lens relays read more of Fyrebanks than movement and reach do.
+    const key = JSON.stringify([id, target.position, terrainKey(state), enemy.character === 'fyrebanks' ? [enemy, state.objects] : 0,
+      walkerKey(mover), state.activePlayerId === enemy.id, types]);
     const cached = approachThreatCache.get(key);
     if (cached !== undefined) return cached;
     const origins = [enemy.position, ...botArenaCells(state).filter(cell => distance(cell, enemy.position) > 0 && distance(cell, enemy.position) <= mover.movementRemaining)]
       .sort((a, b) => distance(a, enemy.position) - distance(b, enemy.position));
-    const routes = new Map<string, boolean>();
+    // The same enemy walks are checked for every Square we might finish on.
+    // Our own position only blocks their way when it is close enough to matter.
+    const walkKey = JSON.stringify([terrainKey(state), walkerKey(mover), Object.values(state.players).filter(player => player.id !== enemy.id && (player.id !== id || distance(player.position, enemy.position) <= mover.movementRemaining + 1))
+        .map(player => [player.position, player.hp > 0])]);
+    let routes = enemyWalks.get(walkKey);
+    if (!routes) {
+      routes = new Map();
+      remember(enemyWalks, walkKey, routes);
+    }
+    const walks = routes;
     const lensThreat = enemy.character === 'fyrebanks' && state.objects.some(object =>
       object.kind === 'lens' && object.ownerId === enemy.id && distance(object.position, target.position) <= 2);
     let reachable = 0;
@@ -149,15 +195,15 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           && canAttackTargetSquare(state, origin, target.position) && hasLineOfSight(state, origin, target.position);
         if (!direct && (!lensThreat || !attackLensesForTarget(state, { ...mover, position: origin }, cardId, target.position).length)) return false;
         const square = cellLabel(origin);
-        if (!routes.has(square)) {
-          const path = movementPath(state, mover, origin);
-          routes.set(square, distance(origin, enemy.position) === 0 || path.length > 0 && movementCost(state, mover, path) <= mover.movementRemaining);
+        if (!walks.has(square)) {
+          const path = movementPath(state, mover, origin, { maximumCost: mover.movementRemaining });
+          walks.set(square, distance(origin, enemy.position) === 0 || path.length > 0 && movementCost(state, mover, path) <= mover.movementRemaining);
         }
-        return routes.get(square);
+        return walks.get(square);
       })) reachable++;
     }
     const threat = reachable / types.length;
-    if (approachThreatCache.size < 512) approachThreatCache.set(key, threat);
+    remember(approachThreatCache, key, threat);
     return threat;
   }
 
@@ -221,16 +267,94 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       ? (base.value - 1) * approachThreat(state, id, enemy, false) : 0;
   }
 
-  function positionValue(state: GameState, id: PlayerId): number {
+  /** Everything on the board that can change a walk. Hands, HP and card effects cannot. */
+  // Simulated states share untouched boards, so each board is written out once.
+  const terrainKey = (state: GameState) => {
+    let objects = objectKeys.get(state.objects);
+    if (objects === undefined) {
+      objects = JSON.stringify(state.objects.map(object => [object.kind, object.position, object.ownerId, object.guardianLevel]));
+      objectKeys.set(state.objects, objects);
+    }
+    let heights = elevationKeys.get(state.elevations);
+    if (heights === undefined) {
+      heights = JSON.stringify(state.elevations);
+      elevationKeys.set(state.elevations, heights);
+    }
+    return [arenaForState(state).id, heights, state.squareModifications, state.pipeFloodUntil, state.pipeTurnIndex, objects];
+  };
+  const walkerKey = (player: GameState['players'][PlayerId]) => {
+    const { hand, deck, discard, removedDeck, spellEcho, hp, actionsRemaining, perkUsed, matchStats, visualMovement, visualMovementCause,
+      turnStartRecord, freeMoveUsed, turnEndPinnedRemoved, damagedDuringEnemyTurn, movementSpentThisTurn, ...rest } = player as typeof player & Record<'visualMovementCause' | 'movementSpentThisTurn', unknown>;
+    return rest;
+  };
+
+  const inTomb = (state: GameState, player: GameState['players'][PlayerId]) => Boolean(player.wrecknaInsideTombId
+    && state.objects.some(object => object.id === player.wrecknaInsideTombId && object.kind === 'tomb'));
+
+  function boardKey(state: GameState, id: PlayerId): string {
+    return JSON.stringify([id, state.players[id].traitBlocked, state.players[id].hand, state.objects, state.elevations, state.squareModifications,
+      state.pipeFloodUntil, state.pipeTurnIndex, state.players[id].position, state.players[id].wrecknaInsideTombId, state.players[id].movementRemaining,
+      // Only the enemy's reach, Hand size and possible Attacks matter to a position, not the rest of their piles.
+      Object.values(state.players).filter(player => player.id !== id).map(player => [walkerKey(player), player.hp > 0, player.actionsRemaining, player.spellEcho,
+        player.hand, player.deck.length ? 0 : player.discard.map(card => card.cardId)])]);
+  }
+
+  function routes(state: GameState, id: PlayerId): BotRoute[] {
+    if (!profile.routes) return [];
+    const own = state.players[id];
+    const key = JSON.stringify([id, terrainKey(state), own.position, own.wrecknaInsideTombId, own.movementRemaining, own.traitBlocked, own.hand.some(card => card.cardId === 'panic'),
+      state.objects.map(object => [object.id, object.phylacteryOwnerId === id]),
+      Object.values(state.players).filter(player => player.id !== id).map(player => [player.position, player.hp > 0])]);
+    let found = routeCache.get(key);
+    if (!found) {
+      found = profile.routes(state, id);
+      remember(routeCache, key, found);
+    }
+    // Only the mover changes along a route, so restore every other live field.
+    return found.map(route => {
+      const { position, wrecknaInsideTombId, movementRemaining } = route.state.players[id];
+      return { commands: route.commands, state: { ...state, players: { ...state.players,
+        [id]: { ...state.players[id], position, wrecknaInsideTombId, movementRemaining } } } };
+    });
+  }
+
+  /** The most useful final Squares: every reachable Tomb, plus the best few open ones. */
+  function landings(state: GameState, id: PlayerId): BotRoute[] {
+    const enemies = Object.values(state.players).filter(player => player.id !== id && player.hp > 0);
+    const appeal = (route: BotRoute) => {
+      const { position } = route.state.players[id];
+      return Math.min(5, ...enemies.map(enemy => distance(enemy.position, position)))
+        + (enemies.every(enemy => !hasLineOfSight(state, enemy.position, position)) ? 2 : 0)
+        + (hasUsefulBonusDraw(route.state, id) ? 1.5 : 0) + (state.elevations[cellLabel(position)] > 0 ? 1 : 0);
+    };
+    const all = routes(state, id).filter(route => route.commands.length > 0);
+    return [...all.filter(route => inTomb(state, route.state.players[id])),
+      ...all.filter(route => !inTomb(state, route.state.players[id])).sort((a, b) => appeal(b) - appeal(a)).slice(0, 4)];
+  }
+
+  /** Worth of the position after spending the remaining MOV on the best place to finish. */
+  function settledPositionValue(state: GameState, id: PlayerId): number {
+    const own = state.players[id];
+    if (!profile.routes || state.activePlayerId !== id || !['active', 'dashing'].includes(state.phase)) return positionValue(state, id);
+    const key = boardKey(state, id) + own.hp + own.actionsRemaining + state.phase;
+    const cached = settleCache.get(key);
+    if (cached !== undefined) return cached;
+    let best = positionValue(state, id, true);
+    for (const route of landings(state, id)) best = Math.max(best, positionValue(route.state, id, true) - route.commands.length * routeStep);
+    remember(settleCache, key, best);
+    return best;
+  }
+
+  function positionValue(state: GameState, id: PlayerId, settled = false): number {
     const player = state.players[id]; const enemy = nearestRival(state, id);
     if (!enemy) return 0;
     const arena = arenaForState(state);
     const d = distance(player.position, enemy.position);
-    const canAct = !profile.turnAwarePositioning || state.activePlayerId === id && state.phase === 'active';
+    const canAct = !settled && (!profile.turnAwarePositioning || state.activePlayerId === id && state.phase === 'active');
     const canAttack = canAct && player.hand.some((card) => cardDefinition(card).kind === 'attack') && (player.actionsRemaining > 0 || (player.spellsingerExtraAttacks ?? 0) > 0);
     const loadedPosture = pressingTurn && player.hp > 6 && !player.traitBlocked && !player.hand.some(card => negative.has(card.cardId));
     const pursue = loadedPosture && player.hand.some(card => cardDefinition(card).kind === 'attack');
-    const attackDistance = ['magician', 'john-christ', 'fyrebanks'].includes(profile.character) ? effectiveAttackRange(state, player)
+    const attackDistance = ['magician', 'john-christ', 'fyrebanks', 'wreckna'].includes(profile.character) ? effectiveAttackRange(state, player)
       : profile.character === 'merylin' && player.hand.some(card => card.cardId === 'excalibur') ? 2 : 1;
     const ideal = canAttack || pursue ? attackDistance : player.hp < 8 ? effectiveAttackRange(state, enemy) + 2 : attackDistance === 1 ? 2 : attackDistance;
     let value = -Math.abs(d - ideal) * (pursue ? 2.2 : canAttack ? 1.3 : 0.4);
@@ -250,14 +374,14 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     } else if (arena.bases[id].includes(square)) value += 0.7;
     // Score the future draw at a completed turn. The opportunity should not
     // displace an attack or a combat setup just because a Yellow Square is nearby.
-    if (state.activePlayerId !== id && hasUsefulBonusDraw(state, id)) value += player.hand.length >= 5 ? 0.9 : 1.6;
+    if ((settled || state.activePlayerId !== id) && hasUsefulBonusDraw(state, id)) value += player.hand.length >= 5 ? 0.9 : 1.6;
     if (arena.id === 'pipe') {
       // Flooding costs MOV both entering and leaving water. Favor trapping the
       // enemy in a basin over spending an Action to slow ourselves.
       if (isShallowWater(state, player.position) && !player.windwalkerUnrestrictedMovement) value -= 1.7;
       if (isShallowWater(state, enemy.position) && !enemy.windwalkerUnrestrictedMovement) value += 2.4;
     }
-    if (player.hp < 7 && d <= effectiveAttackRange(state, enemy)) value -= 4;
+    if (player.hp < 7 && d <= effectiveAttackRange(state, enemy) && !inTomb(state, player)) value -= 4;
     if (profile.forecastEnemyApproach) {
       const defenders = player.hand.map(cardDefinition).filter(card => card.kind === 'defend'
         && !(profile.character === 'john-christ' && player.spiritForm && /bless/i.test(card.name))).length;
@@ -301,7 +425,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       const goalDistance = Math.min(...goal.map((entry) => distance(player.position, { x: entry.charCodeAt(0) - 64, y: Number(entry.slice(1)) - 1 })));
       value += (carrying ? 8 : 2) - goalDistance * (carrying ? 1.5 : 0.35);
     }
-    return value + phylacteryApproach(state, id) + (profile.position?.(state, id) ?? 0);
+    return value + phylacteryApproach(state, id) + (profile.position?.(state, id, tools) ?? 0);
   }
 
   /** Check visible Spell Echo and straight object lanes when a collision could decide the match. */
@@ -389,7 +513,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     // less risk than standing where Orkk can land a direct finishing throw.
     const exposure = damage >= target.hp ? 40
       : Math.max(lethalAfterClearing ? 24 : 0, profile.character === 'john-christ' ? damage * 7 : 0);
-    if (approachThreatCache.size < 512) approachThreatCache.set(key, exposure);
+    remember(approachThreatCache, key, exposure);
     return exposure;
   }
 
@@ -420,7 +544,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const armed = simulate(turn, command('use-echo-perk', enemy.id, { position: slot }));
     const pulled = armed && simulate(armed, command('force-pull-target', enemy.id, { targetId: id, targetKind: 'player' }));
     const damage = pulled ? target.hp - pulled.players[id].hp : 0;
-    if (approachThreatCache.size < 512) approachThreatCache.set(key, damage);
+    remember(approachThreatCache, key, damage);
     return damage;
   }
 
@@ -451,7 +575,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       + player.spellEcho.reduce((total, card, index) => total + (card ? cardWorth(card) * (0.65 + index * 0.2) : 0), 0)
       + (player.merylinSummonActive ? 3 : 0) + (player.merylinSummonedDefenseBonus ?? 0)
       + (player.barbarianNextAttackBonus ?? 0) * 1.1 + (player.spellsingerExtraAttacks ?? 0)
-      + positionValue(state, id) + Math.min(6, player.movementRemaining) * 0.12
+      + settledPositionValue(state, id) + Math.min(6, player.movementRemaining) * 0.12
       + (profile.questValue?.(state, id) ?? (quests?.currentQuest?.progress[id] ?? 0) * 1.4)
       + (player.matchStats?.objectsDestroyed ?? 0) * (quests?.currentQuest?.id === 'the-elephant' ? 2 : 0.15)
       + rivals.reduce((total, enemy) => total + (enemy.hp > 0 ? enemy.hand.filter(card => negative.has(card.cardId)).length : 0), 0) * 0.7
@@ -500,7 +624,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         make('pass-defense'),
       ];
     }
-    if (phase === 'choosing-combat-stack') return [make('combat-stack-choice', { cardInstanceId: null }), ...player.hand.map((card) => make('combat-stack-choice', { cardInstanceId: card.instanceId }))];
+    if (phase === 'choosing-combat-stack') return [make('combat-stack-choice', { cardInstanceId: null }),
+      ...player.hand.map((card) => make('combat-stack-choice', { cardInstanceId: card.instanceId })),
+      ...immortalitySacrificeOptions(state, id).map((object) => make('immortality-phylactery-choice', { objectId: object.id }))];
     if (phase === 'choosing-bak-door') return [make('bak-door-choice', { to: null }), ...bakDoorDestinations(state).map(to => make('bak-door-choice', { to }))];
     if (phase === 'choosing-yamato-move') return [make('yamato-move', { to: null }), ...botArenaCells(state).filter((cell) => distance(cell, player.position) === 1).map((to) => make('yamato-move', { to }))];
     if (phase === 'flurry-offer') return [make('flurry-decline'), make('flurry-pay', { cardInstanceId: '' })];
@@ -549,7 +675,8 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     };
     if (decisions[phase]) return [make(decisions[phase], { use: false }), make(decisions[phase], { use: true })];
     if (!['active', 'dashing'].includes(phase)) return [];
-    const moves = player.movementRemaining > 0 ? botArenaCells(state).filter((cell) => distance(cell, player.position) > 0 && distance(cell, player.position) <= player.movementRemaining)
+    const moves = profile.routes ? routes(state, id).filter(route => route.commands.length === 1).map(route => route.commands[0])
+      : player.movementRemaining > 0 ? botArenaCells(state).filter((cell) => distance(cell, player.position) > 0 && distance(cell, player.position) <= player.movementRemaining)
       .filter((cell) => {
         const route = movementPath(state, player, cell);
         return route.length > 0 && movementCost(state, player, route) <= player.movementRemaining;
@@ -671,7 +798,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           if (next) { current = next; continue; }
         }
         if (hasTraversal(resolved, id)) return finishTraversal(resolved, id);
-        if (profile.character !== 'magician' && profile.character !== 'john-christ') return resolved;
+        if (!['magician', 'john-christ', 'wreckna'].includes(profile.character)) return resolved;
         current = resolved;
         continue;
       }
@@ -699,12 +826,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         const player = current.players[id];
         const payments = current.phase === 'choosing-end-discard' && player.hand.length <= 5
           ? [command('end-turn', id)]
-          : [...player.hand].sort((a, b) => {
-            if (!profile.contextualDiscards) return cardWorth(a) - cardWorth(b);
-            const without = (instanceId: string) => evaluate({ ...current, players: { ...current.players,
-              [id]: { ...player, hand: player.hand.filter(card => card.instanceId !== instanceId) } } }, id);
-            return without(b.instanceId) - without(a.instanceId);
-          })
+          : player.hand.map(card => ({ ...card, keep: !profile.contextualDiscards ? cardWorth(card)
+            : -evaluate({ ...current, players: { ...current.players,
+              [id]: { ...player, hand: player.hand.filter(held => held.instanceId !== card.instanceId) } } }, id) })).sort((a, b) => a.keep - b.keep)
             .map((card) => command('discard-card', id, { cardInstanceId: card.instanceId }));
         const comparePinned = profile.character === 'magician' && !player.turnEndPinnedRemoved
           && pinnedCount(player) - (player.pinnedGainedThisTurn ?? 0) === 1;
@@ -730,13 +854,16 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       // cleanup, rather than treating extra unspent Dash MOV as a reward.
       if (profile.forecastDashMovement && current.activePlayerId === id
         && (current.phase === 'dashing' || isFyrebanksPiloting(current, id)) && depth < 3) {
-        const routes = candidates(current, id).filter(cmd => cmd.type === 'move' || cmd.type === 'end-turn').flatMap((cmd) => {
-          const moved = simulate(current, cmd);
+        const dashes = profile.routes ? [{ state: current, commands: [] }, ...landings(current, id)]
+          .map(route => ({ ...route, value: positionValue(route.state, id, true) - route.commands.length * routeStep }))
+          .sort((a, b) => b.value - a.value).slice(0, 2).map(route => route.state)
+          : candidates(current, id).filter(cmd => cmd.type === 'move' || cmd.type === 'end-turn').map(cmd => simulate(current, cmd));
+        const finishes = dashes.flatMap((moved) => {
           if (!moved) return [];
           const finished = moved.phase === 'dashing' || isFyrebanksPiloting(moved, id) ? simulate(moved, command('end-turn', id)) : moved;
           return finished ? [resolveForecast(finished, id, depth + 1)] : [];
         });
-        const best = routes.sort((a, b) => evaluate(b, id) - evaluate(a, id))[0];
+        const best = highest(finishes, finish => evaluate(finish, id));
         if (!best) break;
         current = best; continue;
       }
@@ -745,11 +872,19 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         ? current.forceDisarm.targetId : undefined;
       const mindTricksTarget = profile.character === 'shinobi' && current.phase === 'choosing-mind-tricks-enemy-discard'
         && current.mindTricks?.casterId === id ? current.mindTricks.enemyId : undefined;
-      const forcedDiscardTarget = disarmTarget ?? mindTricksTarget;
+      const lichTarget = profile.character === 'wreckna' && ['choosing-shadow-barter-discard', 'choosing-sap-defend'].includes(current.phase)
+        && interactionPlayer(current) !== id ? interactionPlayer(current) : undefined;
+      const forcedDiscardTarget = disarmTarget ?? mindTricksTarget ?? lichTarget;
       if (forcedDiscardTarget) {
-        const replies = candidates(current, forcedDiscardTarget).map(reply => simulate(current, reply))
+        const options = candidates(current, forcedDiscardTarget);
+        // Copies and unknown Cards lead to the same outcome, so the Lich tries each kind once.
+        const kinds = new Map(options.map(reply => {
+          const card = 'cardInstanceId' in reply && current.players[forcedDiscardTarget].hand.find(held => held.instanceId === reply.cardInstanceId);
+          return [card ? card.instanceId.startsWith('unknown-') ? 'unknown' : card.cardId : JSON.stringify(reply), reply];
+        }));
+        const replies = (lichTarget ? [...kinds.values()] : options).map(reply => simulate(current, reply))
           .filter((next): next is GameState => Boolean(next));
-        const reply = replies.sort((a, b) => evaluate(a, id) - evaluate(b, id))[0];
+        const reply = highest(replies, outcome => -evaluate(outcome, id));
         if (!reply) break;
         current = reply; continue;
       }
@@ -757,17 +892,25 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         const local = current as LocalState;
         const actor = [current.pendingAttack.attackerId, current.pendingAttack.defenderId].find((actorId) => local.combatStackSelections?.[actorId] === undefined);
         if (!actor) break;
-        const choosingOwnBoost = actor === id && ['magician', 'john-christ'].includes(profile.character);
-        if (current.pendingAttack.attackerId === id && depth < 3 && (actor !== id || choosingOwnBoost)) {
+        const choosingOwnBoost = actor === id && ['magician', 'john-christ', 'wreckna'].includes(profile.character);
+        const ownSacrifice = actor === id && profile.character === 'wreckna';
+        if ((current.pendingAttack.attackerId === id || ownSacrifice) && depth < 3 && (actor !== id || choosingOwnBoost)) {
           // Unrevealed opponent slots contain placeholders that cannot be played here.
           const extras = applicableCombatCardInstanceIds(current, actor);
-          if (extras.length) {
-            const outcomes = [null, ...extras].flatMap(cardInstanceId => {
-              const next = simulate(current, command('combat-stack-choice', actor, { cardInstanceId }));
+          const sacrifices = immortalitySacrificeOptions(current, actor);
+          const might = ownSacrifice && current.pendingAttack.attackerId === id && activeWrecknaPhylactery(current, id, 'might')
+            ? [command('wreckna-might-choice', id, { use: true })] : [];
+          if (extras.length || sacrifices.length || might.length) {
+            const choices = [
+              ...[null, ...extras].map(cardInstanceId => command('combat-stack-choice', actor, { cardInstanceId })),
+              ...sacrifices.map(object => command('immortality-phylactery-choice', actor, { objectId: object.id })), ...might,
+            ];
+            const outcomes = choices.flatMap(choice => {
+              const next = simulate(current, choice);
               return next ? [resolveForecast(next, id, depth + 1)] : [];
             });
             const sign = actor === id ? 1 : -1;
-            const best = outcomes.sort((a, b) => sign * (evaluate(b, id) - evaluate(a, id)))[0];
+            const best = highest(outcomes, outcome => sign * evaluate(outcome, id));
             if (best) return best;
           }
         }
@@ -778,13 +921,15 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       if (['choosing-yamato-move', 'choosing-lightbringer-swap', ...completionPhases].includes(current.phase as string) && interactionPlayer(current) === id) {
         // Cancellation recovers an already-open prompt, but is not a successful
         // completion when deciding whether to play that Card in the first place.
-        const choices = candidates(current, id).filter(cmd => cmd.type !== 'cancel-targeting')
+        const options = candidates(current, id).filter(cmd => cmd.type !== 'cancel-targeting');
+        // The Lich lists its best Tomb Squares first. The real prompt compares all of them.
+        const choices = (profile.routes && current.phase.endsWith('tomb-square') ? options.slice(0, 2) : options)
           .map((cmd) => simulate(current, cmd)).filter((next): next is GameState => Boolean(next))
           .map(next => depth < 3 && (completionPhases.includes(next.phase)
             || profile.character === 'fyrebanks' && (isFyrebanksPiloting(next, id) || next.players[id].fyrestarter?.stage === 'paying'))
             ? resolveForecast(next, id, depth + 1) : next)
           .filter(next => !['shinobi', 'magician', 'john-christ'].includes(profile.character) || !completionPhases.includes(next.phase) || interactionPlayer(next) !== id);
-        const next = choices.sort((a, b) => evaluate(b, id) - evaluate(a, id))[0];
+        const next = highest(choices, choice => evaluate(choice, id));
         if (!next) break; current = next; continue;
       }
       break;
@@ -793,15 +938,24 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
   }
 
   function possibleCards(state: GameState, enemyId: PlayerId, kind: 'attack' | 'defend'): CardTypeId[] {
+    const key = state.players[enemyId].character + kind;
+    const cached = plausibleCards.get(key);
+    if (cached) return [...cached];
     const definition = STARTING_DECKS[state.players[enemyId].character as keyof typeof STARTING_DECKS];
     const ids = definition ? [...definition.defaults, ...definition.attackFocus, ...definition.defendFocus] : ['attack-2', 'attack-3', 'defend-1'] as CardTypeId[];
     const available = [...new Set(ids)].filter((cardId) => cardDefinition({ cardId, instanceId: '' }).kind === kind);
-    return available.sort((a, b) => cardDefinition({ cardId: a, instanceId: '' }).value - cardDefinition({ cardId: b, instanceId: '' }).value);
+    available.sort((a, b) => cardDefinition({ cardId: a, instanceId: '' }).value - cardDefinition({ cardId: b, instanceId: '' }).value);
+    plausibleCards.set(key, available);
+    return [...available];
   }
 
   function pressureApproaches(state: GameState, id: PlayerId): GameState[] {
     const player = state.players[id], enemy = Object.values(state.players).find(p => p.id !== id && p.hp > 0);
     if (!enemy || player.actionsRemaining <= 0) return [];
+    if (profile.routes) return routes(state, id).filter(route => route.commands.length > 0 && !inTomb(state, route.state.players[id])
+      && distance(route.state.players[id].position, enemy.position) <= effectiveAttackRange(state, player)
+      && hasLineOfSight(state, route.state.players[id].position, enemy.position)).map(route => route.state)
+      .sort((a, b) => b.players[id].movementRemaining - a.players[id].movementRemaining || positionValue(b, id, true) - positionValue(a, id, true)).slice(0, 3);
     return candidates(state, id).filter((cmd): cmd is Extract<GameCommand, { type: 'move' }> => cmd.type === 'move'
       && (distance(cmd.to, enemy.position) <= effectiveAttackRange(state, player)
         || profile.character === 'fyrebanks' && player.hand.some(card => cardDefinition(card).kind === 'attack'
@@ -830,6 +984,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         && player.hand.filter(card => cardDefinition(card).kind === 'attack').length > 1;
       return rivals.some(enemy => enemy.hp <= 5 || hasFollowup && distance(player.position, enemy.position) <= effectiveAttackRange(state, player));
     }
+    // Two Attacks in one turn is the Lich's normal raid from the Tombs.
+    if (profile.character === 'wreckna') return player.actionsRemaining > 1 && player.hand.filter(card => cardDefinition(card).kind === 'attack').length > 1
+      && rivals.some(enemy => distance(player.position, enemy.position) <= effectiveAttackRange(state, player) + player.movementRemaining);
     if (profile.character === 'fyrebanks') {
       // Compare which of two hits starts Burning and which spends it.
       const attacks = player.hand.filter(card => cardDefinition(card).kind === 'attack');
@@ -920,7 +1077,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         'choosing-bak-door', 'choosing-grimoire-discard', 'choosing-frostmourne'].includes(complete.phase)) {
         const actor = interactionPlayer(complete);
         let unknownPaymentSeen = false;
-        const replies = candidates(complete, actor).filter(reply => {
+        const outcomes = candidates(complete, actor).filter(reply => {
           // All unknown slots contain the same placeholder. One representative suffices.
           if ((reply.type !== 'grimoire-discard' && reply.type !== 'force-disarm-discard') || !reply.cardInstanceId.startsWith('unknown-')) return true;
           if (unknownPaymentSeen) return false;
@@ -928,12 +1085,21 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
           return true;
         }).flatMap(reply => {
           const next = simulate(complete, reply);
-          return next ? [continuation(next)] : [];
+          return next ? [next] : [];
         });
+        // Yamato has a dozen landings or more. Follow the Lich's plan only from the four that hurt it most.
+        const replies = (profile.routes && actor !== id && outcomes.length > 4
+          ? outcomes.map(next => ({ next, score: evaluate(next, id) })).sort((a, b) => a.score - b.score).slice(0, 4).map(({ next }) => next)
+          : outcomes).map(continuation);
         if (replies.length) return actor === id ? Math.max(...replies) : Math.min(...replies);
       }
       let best = evaluate(complete, id);
       const player = complete.players[id];
+      if (profile.routes && complete.phase === 'active' && complete.activePlayerId === id && player.actionsRemaining > 0) {
+        // The next Action can carry Wreckna back to shelter, so a raid need not end where it attacked.
+        const dash = simulate(complete, command('dash', id));
+        if (dash) best = Math.max(best, evaluate(resolveForecast(dash, id), id) - 0.6);
+      }
       if (profile.character === 'john-christ' && pending.attackerWasInSpiritForm && !player.spiritForm
         && player.hp <= 6 && player.hp > 0 && complete.phase === 'active' && complete.activePlayerId === id) {
         // A Spirit Attack can return regular MOV in time to leave the melee lane.
@@ -970,7 +1136,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
         }
       }
       // Most Logan follow-ups use the same range and lane as Arcane Bolt.
-      const positions = ['magician', 'john-christ', 'fyrebanks'].includes(profile.character) ? [complete] : [complete, ...pressureApproaches(complete, id)];
+      const positions = ['magician', 'john-christ', 'fyrebanks', 'wreckna'].includes(profile.character) ? [complete] : [complete, ...pressureApproaches(complete, id)];
       for (const position of positions) {
         const attacks = position.players[id].hand.filter(card => cardDefinition(card).kind === 'attack')
           .sort((a, b) => cardWorth(b) - cardWorth(a)).slice(0, 3);
@@ -1014,7 +1180,8 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       if (!defender.pyroCharges || declared.players[id].hand.some(isBurningCard)) samples.add('block-with-flames');
     }
     if (followups !== null && !pending.defenderTombId) {
-      if (defender.character === 'merylin') samples.add('yamato');
+      // Every Yamato landing of a second Attack multiplies the Lich's longer forecast.
+      if (defender.character === 'merylin' && !(profile.routes && followups === 0)) samples.add('yamato');
       if (profile.character === 'magician' && defender.character === 'shinobi' && pinnedCount(declared.players[id]) > 0) samples.add('calmness');
     }
     const consumed = new Set(defender.discard.filter(card => card.instanceId.startsWith('forecast-defense-')).map(card => card.cardId));
@@ -1107,6 +1274,14 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       }
       const finishMove = profile.forecastFinishingMoves && cmd.type === 'move' && result.activePlayerId === id
         && (result.phase === 'dashing' || isFyrebanksPiloting(result, id) || (!profile.settleSpentTurnMovement && result.phase === 'active' && actor.freeMoveUsed && actor.actionsRemaining === 0));
+      if (profile.routes && cmd.type === 'move' && result.activePlayerId === id && ['active', 'dashing'].includes(result.phase)
+        && (finishMove || spentTurn(result, id))) {
+        // A step through the Tombs is worth the best place the remaining steps can finish.
+        return Math.max(...[{ state: result, commands: [] }, ...landings(result, id)].map(route => {
+          const ended = simulate(route.state, command('end-turn', id));
+          return ended ? evaluate(resolveForecast(ended, id), id) - route.commands.length * routeStep : -winScore;
+        }));
+      }
       if (finishMove) {
         const ended = simulate(result, command('end-turn', id));
         return evaluate(resolveForecast(ended ?? result, id), id);
@@ -1286,7 +1461,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     }
     if (cmd.type === 'press-pipe-button') score -= 0.7; // A Flood is worth an Action only when it changes the position.
     if (cmd.type === 'move') {
-      score -= 0.15;
+      score -= profile.routes ? routeStep : 0.15;
       if (pressingTurn && state.phase === 'dashing') {
         const enemy = Object.values(state.players).find(p => p.id !== id && p.hp > 0);
         // Completed Dash forecasts can tie despite a pointless intermediate
@@ -1301,7 +1476,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     const orkkDamagePerk = profile.character === 'orkk'
       && ['choosing-arkane-arow-target', 'choosing-kyk-target', 'choosing-kyk-direction'].includes(simulated.phase)
       && Object.values(state.players).some(enemy => enemy.id !== id && (completedChoice?.players[enemy.id].hp ?? enemy.hp) < enemy.hp);
-    const forecastPosition = ['shinobi', 'magician', 'john-christ', 'fyrebanks'].includes(profile.character) || orkkDamagePerk
+    const forecastPosition = ['shinobi', 'magician', 'john-christ', 'fyrebanks', 'wreckna'].includes(profile.character) || orkkDamagePerk
       || ['choosing-portal-target', 'choosing-kamelot-removal', 'choosing-spellsinger-discard'].includes(simulated.phase);
     return { state: forecastPosition && completedChoice ? completedChoice : simulated, score, speculativeDraw };
   }
@@ -1312,6 +1487,9 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     if (!decisionPending(state, playerId)) return null;
     const player = state.players[playerId];
     approachThreatCache.clear();
+    enemyWalks.clear();
+    routeCache.clear();
+    settleCache.clear();
     lichUrgency.clear();
     for (const rival of Object.values(state.players)) {
       if (rival.id !== playerId && rival.character === 'wreckna') lichUrgency.set(rival.id, Math.max(0, Math.min(1, (12 - rival.hp) / 9)));
@@ -1330,11 +1508,37 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       return exit ? { command: exit.firstMove, explanation: 'John Christ: leave the occupied Square', evaluated: exit.steps } : null;
     }
     let evaluated = 0;
+    if (profile.routes) {
+      const turn = JSON.stringify([state.turn, state.activePlayerId, playerId]);
+      if (turn !== departedTurn) { departed.clear(); departedTurn = turn; }
+      departed.add(standing(state, playerId));
+    }
     const choices = candidates(state, playerId).flatMap((cmd) => {
       evaluated++;
       const result = scoredTransition(observation, cmd);
+      if (result && profile.routes && cmd.type === 'move' && departed.has(standing(simulate(state, cmd)!, playerId))) return [];
       return result ? [{ ...result, command: cmd }] : [];
-    }).sort((a, b) => b.score - a.score);
+    });
+    // Offer whole routes through the Tombs. Only their first step is played now.
+    if (profile.routes && ['active', 'dashing'].includes(state.phase)) {
+      const enemies = Object.values(state.players).filter(enemy => enemy.id !== playerId && enemy.hp > 0);
+      const souls = rivalPhylacteries(state, playerId);
+      const raids = routes(state, playerId).filter(route => {
+        const scout = route.state.players[playerId], range = effectiveAttackRange(route.state, scout);
+        return route.commands.length > 1 && !inTomb(state, scout) && [...enemies, ...souls].some(target =>
+          distance(target.position, scout.position) <= range && hasLineOfSight(state, scout.position, target.position));
+      }).sort((a, b) => positionValue(b.state, playerId) - positionValue(a.state, playerId)).slice(0, 6);
+      if (player.actionsRemaining > 0 || player.spellsingerExtraAttacks) for (const route of raids) {
+        evaluated++;
+        // Replay the walk through the rules before planning from its end.
+        const arrived = route.commands.reduce<GameState | null>((at, step) => at && simulate(at, step), state);
+        const first = simulate(state, route.commands[0]);
+        if (!first || departed.has(standing(first, playerId))) continue;
+        if (arrived?.phase === 'active' && arrived.activePlayerId === playerId) choices.push({ command: route.commands[0], state: arrived,
+          score: evaluate(arrived, playerId) - route.commands.length * routeStep });
+      }
+    }
+    choices.sort((a, b) => b.score - a.score);
     if (!choices.length) return observation.canCancelForceTargeting ? {
       command: command('cancel-targeting', playerId), explanation: `${profile.name} · no legal Force target`, evaluated,
     } : null;
@@ -1430,7 +1634,10 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       && Object.values(state.players).every(enemy => enemy.id === playerId || first.state.players[enemy.id].hp >= enemy.hp);
     const closing = (['guard', 'end-turn'].includes(first.command.type) || finalMove)
       && ['active', 'dashing'].includes(state.phase);
-    const yellowMoves = closing && !onYellow && best.state.winner !== playerId
+    // The shelter of a Tomb is worth more than a Yellow draw.
+    const settledFinish = profile.routes && (closing || first.command.type === 'dash') ? finishInPlace(first.state) : null;
+    const sheltered = Boolean(settledFinish && (inTomb(state, player) || inTomb(settledFinish, settledFinish.players[playerId])));
+    const yellowMoves = closing && !sheltered && !onYellow && best.state.winner !== playerId
       ? choices.filter(choice => choice.command.type === 'move' && hasUsefulBonusDraw(choice.state, playerId)) : [];
     // A Yellow draw arrives only after the enemy's turn. An undefended
     // Merylin should not give up a safe Dash landing to collect it.
@@ -1441,7 +1648,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
       const closingThreat = vulnerable ? approachThreat(finished, playerId) : 0;
       const safeYellow = yellowMoves.find(choice => {
         const scoreGap = first.score - choice.score;
-        if (finalMove && scoreGap > 5) return false;
+        if (finalMove && scoreGap > 5 || profile.routes && scoreGap > 10) return false;
         // Preserve a ready Level 3 Attack return when a Yellow detour scores worse.
         if (player.highgroundAdvantageBuff && player.actionsRemaining > 0 && scoreGap > 2.5) return false;
         const moved = choice.state.players[playerId];
@@ -1457,7 +1664,7 @@ export function createNagrandPlanner(profile: NagrandBotProfile) {
     // Apply the same Yellow preference to staying put. Otherwise one decision
     // can step onto Yellow and the next can spend Dash MOV undoing that move.
     const paidDash = first.command.type === 'dash' && !player.hand.some(card => negative.has(card.cardId));
-    if (onYellow && (finalMove || paidDash) && best.state.winner !== playerId) {
+    if (onYellow && !sheltered && (finalMove || paidDash) && best.state.winner !== playerId) {
       const finishing = choices.find(choice => (choice.command.type === 'end-turn' || choice.command.type === 'guard') && first.score - choice.score <= 5);
       if (finishing) {
         const stayed = finishInPlace(finishing.state);

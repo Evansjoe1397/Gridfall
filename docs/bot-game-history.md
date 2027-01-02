@@ -1,6 +1,6 @@
 # Rolling bot game history
 
-Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin, Da Orkk, Obi Wan Shinobi, Long Hat Logan, John Christ and Fyrebanks use the same recorder, including the two Logan opponents on Lordaeron. Eligibility comes from controller roles in `metadata.game.botMatch.players`. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
+Local Hotseat test matches with exactly one human and bot-controlled opponents are archived automatically. Merylin, Da Orkk, Obi Wan Shinobi, Long Hat Logan, John Christ, Fyrebanks and Wreckna use the same recorder, including the two Logan opponents on Lordaeron. Eligibility comes from controller roles in `metadata.game.botMatch.players`. Human-only Hotseat, online games and bot-only simulations do not enter this archive. Their existing debug recording behavior continues.
 
 The archive retains the **ten most recent completed games**, plus **three recent unfinished/abandoned games**, globally across local tabs. Starting or abandoning test games cannot displace those ten completed games. On the eleventh completion, the oldest completed game rolls out. Browser recovery independently protects recent bot sessions alongside the existing current/previous debug recovery. The disk archive survives refreshes, closing the game and restarting the local server.
 
@@ -163,6 +163,48 @@ The shared planner now scores every standing enemy Phylactery as a threat. The s
 Replaying all 96 recorded bot turns with scripted replies raised destroyed Phylacteries from 9 to 54. Direct Damage to Wreckna fell slightly from 15 to 13. In 54 seeded matches against a scripted stand-in Wreckna, covering all six bots and three arenas, wins rose from 37 to 48. The average match shortened from 23 to 16 Rounds. Fyrebanks improved most (2 to 6 of 9) and remains the weakest at 6, followed by Da Orkk at 7. The stand-in is weaker than the human, so these are relative results.
 
 `check:wreckna-counter-bot` covers six sanitized positions, including the Shinobi finish with and without the recorded draw, plus Summoned Merylin and a position without Phylacteries.
+
+## January 1, 2027 — Wreckna tactical bot
+
+Wreckna is the seventh bot. It can be chosen in Hotseat, Bot Challenge and the Mortal Kombat ladder on Nagrand, The Trench and The Pipe. [wreckna-bot.ts](../src/wreckna-bot.ts) holds the profile and `nagrand-bot-core.ts` the shared search.
+
+The profile comes from ten recorded matches that a person played as Wreckna (seven wins, three losses):
+
+- **Attack and go back.** In `1798741826139-ibxfd4n` (The Pipe, Long Hat Logan) events 2298 and 2470 walk the linked Tombs G1-F2-E3, attack once or twice and return. `1798740985104-om6ent3` (Nagrand, John Christ) does the same at 1095, 1258 and 2368. Steps between touching Tombs are free, and ending the turn inside one restores 1 HP.
+- **Lichdom first, then Dakkoth.** The person put Lichdom in Echo early, used Dakkoth at Level 2 to raise a far Phylactery, and copied the Card the match needed with Lichdom at Level 3.
+- **Keep attacking.** The person made 0.89 Attacks per turn and discarded 0.50 Cards. An early version of the bot made 0.57 Attacks and discarded 1.16.
+- **The losses** (`1798820035654-4ggj9fh` Merylin, `1798807186144-298vn09` Shinobi, `1798813966176-l89kpca` Logan) came from standing in the open at low HP with one Phylactery the enemy could reach.
+
+What the planner does with this:
+
+- Movement is planned as whole routes through linked Tombs, priced by the rules. A position is scored by the best Square the remaining MOV can still reach, so stepping out to attack is not punished when the way back is open.
+- After an Attack, the forecast considers a Dash with the next Action. Without it the bot preferred running away to attacking with Cards in Hand.
+- Free steps cost a little, and a position already left this turn is not revisited. Otherwise the bot could walk between Tombs forever.
+- Phylacteries are placed out of the enemy's reach and apart from each other. They gain value as Wreckna loses HP.
+- A Yellow draw is taken when the turn would not end inside a Tomb.
+
+The observation now also hides the enemy's Attack Card while Phylactery of Wisdom asks its question. It was visible to the planner in those two phases before.
+
+The finished bot played 81 seeded matches against the other six bots on all three arenas: 45 wins, 34 losses and 2 cut off by the time limit.
+
+| Opponent | Won | Lost | Unfinished |
+| --- | --- | --- | --- |
+| Da Orkk | 6 | 0 | 0 |
+| John Christ | 6 | 0 | 0 |
+| Fyrebanks | 6 | 0 | 0 |
+| Merylin | 16 | 5 | 0 |
+| Long Hat Logan | 6 | 13 | 2 |
+| Obi Wan Shinobi | 5 | 16 | 0 |
+
+Logan and Shinobi are its weak matchups. Shinobi also won 20 of 30 matches against the other five bots. Most of the losses are matches that reach the last Action Quest, where the most Total Damage wins whatever the HP. The Lich often has more HP left there and still loses. Its planner now values a Total Damage lead more from Round 10 on. That helped only slightly (27 wins in 63 matches against the three hardest bots, 25 without it), so it is the first thing to improve next.
+
+From the same 196 recorded turn starts, a slightly earlier version of the bot dealt 202 Damage and the person 152. The person faced older versions of the bots, so this is a guide, not a proof.
+
+Limits: the opponents are the other bots, not people. Most decisions take well under a second. The slowest in a match usually takes one to three seconds, and the slowest seen in the final version took about eight, against Merylin.
+
+The shared path search now stops at the MOV available. It finds the same routes with less work. One older problem remains: Logan with Shizzle at Level 2 can think for more than a minute (found in a simulated Nagrand match against Shinobi, and equally present before this change).
+
+`check:wreckna-bot` replays nine sanitized turn starts and covers Focus choices, Tomb routes against the rules, a wounded retreat and the hidden Wisdom Attack. `check:wreckna-bot-match` and `check:wreckna-bot-worker` cover complete matches and the production Worker.
 
 ## Future bots
 

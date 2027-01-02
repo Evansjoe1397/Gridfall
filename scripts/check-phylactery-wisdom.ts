@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { applyCommand, createHotseatTestState, handCardValueBonus, WISDOM_DESCRIPTION, type BoardObject, type CardTypeId, type CombatReveal, type GameCommand, type GameState, type HotseatCharacterId } from '../shared/game.ts';
+import { applyCommand, createHotseatTestState, handCardValueBonus, isNegativeStatusCard, WISDOM_DESCRIPTION, type BoardObject, type CardTypeId, type CombatReveal, type GameCommand, type GameState, type GameStateWithQuestPhases, type HotseatCharacterId } from '../shared/game.ts';
 import { presentationState } from '../shared/online-view.ts';
 import { onlineView } from '../server/online-view.ts';
 import { CARD_REFERENCES } from '../src/card-references.ts';
@@ -51,6 +51,7 @@ assert.equal(handCardValueBonus(drawn, drawn.players.P1, drawn.players.P1.hand[0
 const paid = step(drawn, 'wreckna-wisdom-discard', { cardInstanceId: 'h1' });
 assert.equal(phase(paid), 'defending');
 assert.equal(paid.pendingAttack?.wisdomDefenseBonus, 1);
+assert.ok(paid.players.P1.discard.some(card => card.instanceId === 'h1'), 'An ordinary Card goes to the discard pile.');
 assert.equal(handCardValueBonus(paid, paid.players.P1, paid.players.P1.hand[0]), 1, 'The Hand shows the earned DEF.');
 const boosted = resolve(step(paid, 'defend', { cardInstanceId: 'h0' }));
 const declined = resolve(step(step(offered, 'wreckna-wisdom-choice', { use: false }), 'defend', { cardInstanceId: 'h0' }));
@@ -78,16 +79,50 @@ const empty = draw(attack(setup('orkk', 'fistbolt', ['tomb-block'], [])));
 assert.equal(phase(empty), 'defending');
 assert.equal(empty.pendingAttack?.wisdomDefenseBonus, undefined);
 
-// No discardable Card after the draw: the match continues without the bonus.
-for (const [hand, deck] of [[['headache'], ['burning']], [[], ['headache']]] as [CardTypeId[], CardTypeId[]][]) {
-  const locked = draw(attack(setup('orkk', 'fistbolt', hand, deck)));
-  assert.equal(phase(locked), 'defending', 'An undiscardable Hand must not stop the match.');
-  assert.equal(locked.players.P1.hand.length, hand.length + 1, 'The drawn Card stays in Hand.');
+// A Hand of only Status Cards can pay, including otherwise undiscardable Cards.
+for (const status of ['burning', 'headache', 'panic', 'grave-chill', 'pinned', 'exhaust', 'blessing-light'] as const) {
+  const ready = setup('orkk', 'fistbolt', ['headache'], [status]);
+  const locked = draw(attack(ready));
+  assert.equal(phase(locked), 'wreckna-wisdom-discard');
   assert.equal(locked.pendingAttack?.wisdomDefenseBonus, undefined);
-  resolve(step(locked, 'pass-defense'));
+  const dispelled = step(locked, 'wreckna-wisdom-discard', { cardInstanceId: 'd0' });
+  assert.equal(phase(dispelled), 'defending');
+  assert.equal(dispelled.pendingAttack?.wisdomDefenseBonus, 1);
+  assert.equal(dispelled.players.P1.hand.length, 1);
+  assert.ok(!dispelled.players.P1.discard.some(card => card.instanceId === 'd0'));
+  assert.equal(Boolean(dispelled.players.P1.removedDeck?.some(card => card.instanceId === 'd0')), isNegativeStatusCard(cards('d', [status])[0]));
+  assert.equal(dispelled.players.P1.hp, locked.players.P1.hp, 'Dispelling Burning costs no HP.');
+  assert.deepEqual(dispelled.players.P1.position, locked.players.P1.position);
+  resolve(step(dispelled, 'pass-defense'));
 }
-// One discardable Card among them still has to be paid.
-assert.equal(phase(draw(attack(setup('orkk', 'fistbolt', ['headache'], ['hex'])))), 'wreckna-wisdom-discard');
+
+const forcedDiscard = draw(attack(setup('orkk', 'fistbolt', ['banner', 'overpower', 'headache'], ['hex'])));
+assert.equal(phase(forcedDiscard), 'wreckna-wisdom-discard', 'Wisdom gives the player a choice when a Status can be removed.');
+assert.ok(!applyCommand(forcedDiscard, { type: 'wreckna-wisdom-discard', playerId: 'P1', cardInstanceId: 'd0' }).ok);
+const dispelledBanner = step(forcedDiscard, 'wreckna-wisdom-discard', { cardInstanceId: 'h0' });
+assert.ok(!dispelledBanner.players.P1.hand.some(card => card.cardId === 'banner') && dispelledBanner.players.P1.hand.some(card => card.cardId === 'overpower'));
+const removedInstead = step(forcedDiscard, 'wreckna-wisdom-discard', { cardInstanceId: 'h2' });
+assert.ok(removedInstead.players.P1.hand.some(card => card.cardId === 'overpower'));
+assert.equal(removedInstead.pendingAttack?.wisdomDefenseBonus, 1);
+const discardedInstead = step(forcedDiscard, 'wreckna-wisdom-discard', { cardInstanceId: 'h1' });
+assert.ok(discardedInstead.players.P1.hand.some(card => card.cardId === 'headache'));
+assert.equal(discardedInstead.pendingAttack?.wisdomDefenseBonus, 1);
+const autoPaid = draw(attack(setup('orkk', 'fistbolt', ['banner'], ['hex'])));
+assert.equal(phase(autoPaid), 'defending', 'With no Status option, the automatic discard still pays.');
+assert.equal(autoPaid.pendingAttack?.wisdomDefenseBonus, 1);
+
+const potato = setup('orkk', 'fistbolt', ['hot-potato', 'tomb-block'], ['hex']) as GameStateWithQuestPhases;
+const anchor = { x: 4.5, y: 3.5 };
+potato.questPhases = {
+  actionDamageByPlayer: {}, progression: {}, phaseReward: null, usedQuestIds: ['hot-potato'], lastQuestWinners: [], turnStartedOnHighGround: {},
+  currentQuest: { id: 'hot-potato', announcedRound: potato.turn, endsAfterRound: potato.turn + 3, winners: [], progress: {} },
+  hotPotato: { anchor, carrierId: 'P1' },
+};
+const returnedPotato = step(draw(attack(potato)), 'wreckna-wisdom-discard', { cardInstanceId: 'h0' }) as GameStateWithQuestPhases;
+assert.deepEqual(returnedPotato.questPhases?.hotPotato, { anchor, carrierId: null });
+assert.equal(returnedPotato.pendingAttack?.wisdomDefenseBonus, 1);
+const fightWithPotatoOnBoard = resolve(step(returnedPotato, 'pass-defense'));
+assert.ok(!fightWithPotatoOnBoard.state.players.P2.hand.some(card => card.cardId === 'hot-potato'), 'The attack cannot transfer a Potato already back on the Board.');
 
 // Spectre's Attacks and Attacks relayed through a Lens offer it too.
 const replica = { id: 'replica', name: 'Replica', kind: 'spectre-replica', ownerId: 'P2', hp: 1, maxHp: 1, position: { x: 5, y: 4 } } as BoardObject;
@@ -117,6 +152,6 @@ assert.equal(view.pendingAttack, null);
 const shown = presentationState(view);
 assert.equal(handCardValueBonus(shown, shown.players.P1, shown.players.P1.hand.find(card => card.instanceId === 'h0')!), 1);
 
-assert.equal(WISDOM_DESCRIPTION, 'Before choosing a Defend Card, draw 1 Card and then discard 1 Card. Gain +1 DEF in this combat if you chose to do this.');
+assert.equal(WISDOM_DESCRIPTION, 'Before choosing a Defend Card, draw 1 Card and then discard 1 Card or remove a Status Card. Gain +1 DEF in this combat if you chose to do this.');
 assert.equal(CARD_REFERENCES.find(reference => reference.id === 'phylactery-wisdom')?.description, WISDOM_DESCRIPTION);
-console.log('Phylactery of Wisdom passed: +1 DEF for the discard, every Attack source, empty and undiscardable Hands, a blocked trait and the online view.');
+console.log('Phylactery of Wisdom passed: +1 DEF for either payment, Status removal, automatic discards, Hot Potato, a blocked trait and the online view.');

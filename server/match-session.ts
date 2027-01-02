@@ -1,6 +1,6 @@
 import { applyCommand, forcePowerActionEventForCommand, hasPendingPerkChoice, orkkActionEventForCommand,
-  perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand,
-  type GameCommand, type GameState, type PlayerId } from '../shared/game.ts';
+  immortalitySacrificeOptions, perkUseEventForTransition, resolveMultiplayerCombatStack, spectreActionEventForCommand, wizardActionEventForCommand,
+  type CombatStackSelection, type GameCommand, type GameState, type GameStateWithCombatStack, type PlayerId } from '../shared/game.ts';
 import { replayCues, type ReplayCue } from '../shared/match-replay.ts';
 import type { OnlineCommand, ServerMessages } from '../shared/protocol.ts';
 import { MatchLoading } from './match-loading.ts';
@@ -27,13 +27,12 @@ function transition(before: GameState, command: GameCommand, after: GameState): 
   return { ok: true, changed: true, events, cues: replayCues(before, command, after, { orkk, wizard, spectre, perk, force }) };
 }
 
-type StackState = GameState & { combatStackSelections?: Partial<Record<PlayerId, string[]>> };
 const unavailable = 'No Combat Stack selection is available.';
 
 export class MatchSession {
   readonly loading = new MatchLoading();
-  private current: StackState | null = null;
-  private selections = new Map<PlayerId, string[]>();
+  private current: GameStateWithCombatStack | null = null;
+  private selections = new Map<PlayerId, CombatStackSelection>();
   private might?: GameState;
   private battle = 0;
   get game() { return this.current; }
@@ -80,6 +79,12 @@ export class MatchSession {
       if (!command.use) return { ok: false, error: unavailable };
       return this.submit(game, seat, [], command);
     }
+    if (command.type === 'immortality-phylactery-choice' && game.phase === 'choosing-combat-stack') {
+      if (!immortalitySacrificeOptions(game, seat).some((object) => object.id === command.objectId)) {
+        return { ok: false, error: 'That Phylactery is not available to sacrifice.' };
+      }
+      return this.submit(game, seat, { immortalityPhylacteryId: command.objectId });
+    }
 
     const result = applyCommand(game, command);
     if (!result.ok) return { ok: false, error: result.error };
@@ -102,7 +107,7 @@ export class MatchSession {
     return { ok: true, changed: true, events: [], cues: [] };
   }
 
-  private submit(game: GameState, seat: PlayerId, ids: string[], might?: GameCommand): Transition {
+  private submit(game: GameState, seat: PlayerId, choice: CombatStackSelection, might?: GameCommand): Transition {
     const combatants = this.combatants();
     if (game.phase !== 'choosing-combat-stack' || !combatants.includes(seat)) return { ok: false, error: unavailable };
     if (hasPendingPerkChoice(game)) return { ok: false, error: 'Resolve the drawn PERK Card choice before continuing.' };
@@ -119,7 +124,7 @@ export class MatchSession {
       }
       this.might = result.state;
     }
-    this.selections.set(seat, ids);
+    this.selections.set(seat, choice);
     if (!combatants.every(id => this.selections.has(id))) return { ok: true, changed: false, events, cues: [] };
     // Resolution removes selections and mutates the combat even on certain failures.
     const result = resolveMultiplayerCombatStack(structuredClone(this.might ?? game), Object.fromEntries(this.selections));

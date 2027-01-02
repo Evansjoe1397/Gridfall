@@ -87,7 +87,7 @@ import { addTombCoffin, finishTombEmergence, loadedTombModel, primeTombModel, se
 import { TombGraveyards, graveyardWarmupRoots, type TombPlace } from './tomb-graveyard.ts';
 import { LENS_CENTER_Y, createLens, disposeLens, orientLens } from './lens-model.ts';
 import { canTargetObjectWithAttack, lensSummonSquareEligible, lensPushSquareEligible, rayOfFirePath, type BoardObject } from '../shared/game.ts';
-import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, WISDOM_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount } from '../shared/game.ts';
+import { FOCUS_LENS_DESCRIPTION, PYRO_CHARGES_DESCRIPTION, FIRE_SOUL_DESCRIPTION, LIGHTSABER_DESCRIPTION, WISDOM_DESCRIPTION, MAX_LIGHTSABER_STACKS, lightsaberStackCount, wrecknaWisdomPaymentAction } from '../shared/game.ts';
 import { updatePyroChargeVisuals, disposePyroChargeVisuals } from './pyro-charge-visuals.ts';
 import { updateFlameWardVisuals, disposeFlameWardVisuals, flameWardPosition } from './flame-ward-visuals.ts';
 import { updatePyrodashVisuals, disposePyrodashVisuals } from './pyrodash-visuals.ts';
@@ -205,6 +205,7 @@ import {
   type OrderedPreCombatAttack,
   STARTING_DECKS,
   activeWrecknaPhylactery,
+  dakkothExtraTombAvailable,
   directAttackReaches,
   attackLensesForTarget,
   applicableCombatCardInstanceIds,
@@ -293,6 +294,10 @@ import {
   sweetPotatoStatusCount,
   wizardActionEventForCommand,
   wrecknaPerkTargetInRange,
+  immortalitySacrificeOptions,
+  IMMORTALITY_PHYLACTERY_RANGE,
+  testPhylacteryTargetEligible,
+  type GameStateWithCombatStack,
   type CardTypeId,
   type BlessingAnimation,
   type Cell,
@@ -2625,7 +2630,7 @@ function renderUI(combatAlreadyRendered = false) {
       : `Waiting for ${defender.name} to resolve Bak Door.`;
   }
   if (gameState.phase === 'double-jump') prompt.textContent = `Double Jump: ${gameState.doubleJump?.stepsRemaining ?? 0} one-square steps remain`;
-  if (gameState.phase === 'wreckna-wisdom-discard') prompt.textContent = 'Phylactery of Wisdom: select 1 Card from Hand to discard and gain +1 DEF in this combat';
+  if (gameState.phase === 'wreckna-wisdom-discard') prompt.textContent = 'Phylactery of Wisdom: discard 1 Card or Remove a Status Card to gain +1 DEF in this combat';
   if (gameState.phase === 'choosing-end-discard' && actor.hand.length <= 5) prompt.textContent = 'Hand limit satisfied · discard more eligible cards or select End Turn';
   if (gameState.phase === 'choosing-force-throw-target') prompt.textContent = 'Force Throw: select a valid target · Escape to cancel';
   if (gameState.phase === 'choosing-force-throw-direction') prompt.textContent = 'Force Throw: select the linear push direction · Escape to cancel';
@@ -2646,7 +2651,7 @@ function renderUI(combatAlreadyRendered = false) {
   if (gameState.phase === 'choosing-test-phylactery-target') {
     const immortalityCreation = (gameState as GameState & { testPhylactery?: { source?: string } }).testPhylactery?.source === 'immortality';
     prompt.textContent = immortalityCreation
-      ? `Immortality: select an uninfused Object within Range ${effectiveAttackRange(gameState, actor)} and line of sight to create a Phylactery`
+      ? `Immortality: select a visible uninfused Object within Range ${IMMORTALITY_PHYLACTERY_RANGE} to create a Phylactery`
       : 'Test Phylactery: select any Object except a Column · Escape to cancel';
   }
   if (gameState.phase === 'choosing-sacrifice-tomb-square') prompt.textContent = `Sacrifice: create a Tomb within Range ${effectiveAttackRange(gameState, actor)}`;
@@ -2656,7 +2661,11 @@ function renderUI(combatAlreadyRendered = false) {
   if ((gameState.phase as string) === 'choosing-dakkoth-tomb-square') prompt.textContent = `Dakkoth: create a Tomb within Range ${effectiveAttackRange(gameState, actor)}`;
   if ((gameState.phase as string) === 'choosing-dakkoth-tomb-sacrifice') prompt.textContent = `Dakkoth: select one of your Tombs within Range ${effectiveAttackRange(gameState, actor)} to sacrifice`;
   if ((gameState.phase as string) === 'choosing-wreckna-phylactery-replace') prompt.textContent = 'Select one of your active Phylacteries anywhere on the board to destroy, or cancel';
-  if ((gameState.phase as string) === 'choosing-dakkoth-phylactery-target') prompt.textContent = `Dakkoth: select an uninfused Object within Range ${effectiveAttackRange(gameState, actor)} except a Column${(gameState as GameState & { dakkoth?: { replacementTombCost?: boolean } }).dakkoth?.replacementTombCost !== undefined ? ', or cancel creation' : ''}`;
+  if ((gameState.phase as string) === 'choosing-dakkoth-phylactery-target') prompt.textContent = dakkothExtraTombAvailable(gameState)
+    ? (gameState as GameState & { dakkoth?: { replacementTombCost?: boolean } }).dakkoth?.replacementTombCost !== undefined
+      ? 'Dakkoth: select a violet Object to transfer or replace a Phylactery, or a gold Square to create another Tomb, or cancel'
+      : `Dakkoth: no Object to infuse within Range ${effectiveAttackRange(gameState, actor)} · create another Tomb on a highlighted Square`
+    : `Dakkoth: select an uninfused Object within Range ${effectiveAttackRange(gameState, actor)} except a Column${(gameState as GameState & { dakkoth?: { replacementTombCost?: boolean } }).dakkoth?.replacementTombCost !== undefined ? ', or cancel creation' : ''}`;
   if ((gameState.phase as string) === 'choosing-sap-target') prompt.textContent = `Sap: select an enemy within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-necronomicon-tomb') prompt.textContent = `Necronomicon: select a Tomb within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
   if ((gameState.phase as string) === 'choosing-decay-target') prompt.textContent = `Curse: select an enemy within Range ${effectiveAttackRange(gameState, actor)} · Escape to cancel`;
@@ -3651,12 +3660,14 @@ function renderHand() {
   }
   if (gameState.phase === 'wreckna-wisdom-discard') {
     const wisdom = (gameState as GameState & { wrecknaWisdom?: { playerId: PlayerId } | null }).wrecknaWisdom;
-    if (!wisdom || viewerId !== wisdom.playerId) { handElement.innerHTML = '<div class="drone-placeholder">Waiting for Wreckna to discard for Phylactery of Wisdom.</div>'; return; }
+    if (!wisdom || viewerId !== wisdom.playerId) { handElement.innerHTML = '<div class="drone-placeholder">Waiting for Wreckna’s Phylactery of Wisdom choice.</div>'; return; }
     handElement.innerHTML = viewer.hand.map((instance) => {
       const card = cardDefinition(instance);
-      return `<button class="card ${cardVisualClass(card)}" data-wisdom-hand-discard="${instance.instanceId}" ${card.cannotBeDiscarded || !canLocalAct(viewerId) ? 'disabled' : ''}><span>${card.cannotBeDiscarded ? 'CANNOT BE DISCARDED' : 'PHYLACTERY OF WISDOM · SELECT TO DISCARD'}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></button>`;
+      const payment = wrecknaWisdomPaymentAction(viewer.hand, instance);
+      const label = payment ? `PHYLACTERY OF WISDOM · SELECT TO ${payment.toUpperCase()}` : 'UNAVAILABLE FOR PHYLACTERY OF WISDOM';
+      return `<button class="card ${cardVisualClass(card)}" data-wisdom-hand-discard="${escapeHtml(instance.instanceId)}" ${!payment || !canLocalAct(viewerId) ? 'disabled' : ''}><span>${label}</span><strong>${cardNameHtml(card, true)}</strong><div>${handValueHtml(instance)} ${card.kind.toUpperCase()} VALUE</div><small>${cardRulesHtml(card)}</small></button>`;
     }).join('');
-    document.querySelectorAll<HTMLButtonElement>('[data-wisdom-hand-discard]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-discard', playerId: viewerId, cardInstanceId: button.dataset.wisdomHandDiscard! })));
+    handElement.querySelectorAll<HTMLButtonElement>('[data-wisdom-hand-discard]:not(:disabled)').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-discard', playerId: viewerId, cardInstanceId: button.dataset.wisdomHandDiscard! })));
     return;
   }
   if (gameState.phase === 'choosing-lichdom-copy') {
@@ -3932,16 +3943,17 @@ function renderArmDaWizModal() {
   if (gameState.phase === 'wreckna-wisdom-offer' && wrecknaState.wrecknaWisdom && canLocalAct(wrecknaState.wrecknaWisdom.playerId)) {
     const player = gameState.players[wrecknaState.wrecknaWisdom.playerId];
     modal.classList.remove('hidden');
-    modal.innerHTML = `<div class="choice-dialog"><span>PHYLACTERY POWER</span><h2>Of Wisdom</h2><p>${WISDOM_DESCRIPTION}</p><div class="choice-cards"><button id="useWrecknaWisdom"><strong>Use Of Wisdom</strong><small>Draw 1, discard 1, gain +1 DEF</small></button></div><button class="choice-decline" id="declineWrecknaWisdom">Continue without using</button></div>`;
+    modal.innerHTML = `<div class="choice-dialog"><span>PHYLACTERY POWER</span><h2>Of Wisdom</h2><p>${WISDOM_DESCRIPTION}</p><div class="choice-cards"><button id="useWrecknaWisdom"><strong>Use Of Wisdom</strong><small>Draw 1, then pay with a Card for +1 DEF</small></button></div><button class="choice-decline" id="declineWrecknaWisdom">Continue without using</button></div>`;
     modal.querySelector('#useWrecknaWisdom')?.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-choice', playerId: player.id, use: true }));
     modal.querySelector('#declineWrecknaWisdom')?.addEventListener('click', () => dispatch({ type: 'wreckna-wisdom-choice', playerId: player.id, use: false }));
     return;
   }
   if (gameState.phase === 'choosing-wreckna-phylactery' && wrecknaState.wrecknaPhylacteryChoice && canLocalAct(wrecknaState.wrecknaPhylacteryChoice.casterId)) {
     const choice = wrecknaState.wrecknaPhylacteryChoice;
+    const isActiveType = (type: string) => gameState.objects.some((object) => object.phylacteryOwnerId === choice.casterId && object.phylacteryType === type);
     const copy = { might: ['Of Might', 'Spend 1 MOV for +1 Attack Value as a Combat Power.'], wisdom: ['Of Wisdom', WISDOM_DESCRIPTION], ritual: ['Of Ritual', 'Ignore HP or Tomb sacrifices when creating future Phylacteries. Replacing one still destroys an active Phylactery.'] } as const;
     modal.classList.remove('hidden');
-    modal.innerHTML = `<div class="choice-dialog"><span>INFUSE OBJECT</span><h2>Choose Phylactery Type</h2><p>${choice.replacementRequired ? 'Choose an inactive type, then destroy one of your active Phylacteries anywhere on the board. The original creation cost is paid afterward.' : 'Only currently inactive types are available. Wreckna can maintain no more than 2 active Phylacteries.'}</p><div class="choice-cards">${choice.availableTypes.map((type) => `<button data-phylactery-type="${type}"><strong>${choice.replacementRequired ? 'Create ' : ''}${copy[type][0]}</strong><small>${copy[type][1]}</small></button>`).join('')}</div></div>`;
+    modal.innerHTML = `<div class="choice-dialog"><span>INFUSE OBJECT</span><h2>Choose Phylactery Type</h2><p>${choice.availableTypes.some(isActiveType) ? 'Transfer an active Phylactery to this Object and leave its old Object in place, or create the inactive type and destroy one of your active Phylacteries.' : choice.replacementRequired ? 'Choose an inactive type, then destroy one of your active Phylacteries anywhere on the board. The original creation cost is paid afterward.' : 'Only currently inactive types are available. Wreckna can maintain no more than 2 active Phylacteries.'}</p><div class="choice-cards">${choice.availableTypes.map((type) => `<button data-phylactery-type="${type}"><strong>${isActiveType(type) ? 'Transfer ' : choice.replacementRequired ? 'Create ' : ''}${copy[type][0]}</strong><small>${copy[type][1]}</small></button>`).join('')}</div></div>`;
     modal.querySelectorAll<HTMLButtonElement>('[data-phylactery-type]').forEach((button) => button.addEventListener('click', () => dispatch({ type: 'wreckna-phylactery-choice', playerId: choice.casterId, phylacteryType: button.dataset.phylacteryType as 'might' | 'wisdom' | 'ritual' })));
     if (choice.replacementRequired) {
       const cancel = document.createElement('button');
@@ -4675,7 +4687,7 @@ function renderCombatReveal() {
   if (gameState.phase === 'choosing-combat-stack' && gameState.pendingAttack && (localSeat || mode === 'hotseat')) {
     const pending = gameState.pendingAttack;
     const combatants = [pending.attackerId, pending.defenderId];
-    const localCombatSelections = (gameState as GameState & { combatStackSelections?: Partial<Record<PlayerId, string[]>> }).combatStackSelections ?? {};
+    const localCombatSelections = (gameState as GameStateWithCombatStack).combatStackSelections ?? {};
     const submittedIds = mode === 'online' ? onlineSnapshots.submitted : combatants.filter(id => localCombatSelections[id] !== undefined);
     if (viewer && !combatants.includes(viewer)) {
       const submissionStatus = combatants
@@ -4691,6 +4703,7 @@ function renderCombatReveal() {
     const attacker = combatSeat === pending.attackerId;
     const applicableIds = new Set(onlineInfo(gameState)?.combatCards ?? applicableCombatCardInstanceIds(gameState, combatSeat));
     const applicable = player.hand.filter((instance) => applicableIds.has(instance.instanceId));
+    const immortalityOptions = immortalitySacrificeOptions(gameState, combatSeat);
     const mightAvailable = onlineInfo(gameState)?.might ?? (!pending.heatedDebateStackOnly && combatSeat === pending.attackerId && combatAttackBoostApplicable(gameState) && player.character === 'wreckna' && player.movementRemaining > 0 && Boolean(activeWrecknaPhylactery(gameState, player.id, 'might')));
     const submitted = submittedIds.includes(combatSeat);
     const opponentId = combatSeat === pending.attackerId ? pending.defenderId : pending.attackerId;
@@ -4710,7 +4723,7 @@ function renderCombatReveal() {
     const zeroValueExhaustNote = heldExhaust && ownResolvedValue <= 0
       ? `Exhaust cannot be attached: your played ${attacker ? 'Attack' : 'Defend'} Card resolved to 0 Value or less.`
       : '';
-    if (applicable.length === 0 && submitted && (mode === 'hotseat' || !mightAvailable)) {
+    if (applicable.length === 0 && immortalityOptions.length === 0 && submitted && (mode === 'hotseat' || !mightAvailable)) {
       modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT STACK · LIVE</span><h2>Attack and Defence Revealed</h2><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div><div class="combat-stack-private combat-stack-waiting"><h3>No applicable Combat Card</h3>${zeroValueExhaustNote ? `<p class="combat-stack-rule-note">${escapeHtml(zeroValueExhaustNote)}</p>` : '<p>Your no-card choice was submitted automatically.</p>'}<div class="combat-ack-status">Waiting for ${escapeHtml(gameState.players[opponentId].name)} to finish their private choice.</div></div></div>`;
       return;
     }
@@ -4731,8 +4744,14 @@ function renderCombatReveal() {
       return `<button class="combat-stack-card" data-combat-stack-card="${instance.instanceId}" data-combat-preview="${card.id}" ${submitted ? 'disabled' : ''}><strong>${cardNameHtml(card)}</strong><small>${escapeHtml(shortEffect[card.id] ?? 'Apply this Combat Card.')}</small><span>${escapeHtml(optionResult(instance))}</span></button>`;
     }).join('');
     const mightButton = mightAvailable ? `<button class="combat-stack-card" id="usePhylacteryMight" ${submitted ? 'disabled' : ''}><strong>USE PHYLACTERY OF MIGHT</strong><small>Combat Power · Spend 1 MOV instead of using a Combat Card.</small><span>ATT ${reveal.attackTotal} → ${reveal.attackTotal + 1}</span></button>` : '';
-    modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT STACK · PRIVATE SELECTION · LIVE</span><h2>Attack and Defence Revealed</h2><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div><div class="combat-modifier-breakdown"><section><h4>PRE-COMBAT STACK</h4><ul>${preCombatEffects.length ? preCombatEffects.map((line) => `<li>${cardTextHtml(line)}</li>`).join('') : '<li class="neutral">No pre-combat effects changed this combat.</li>'}</ul></section></div><div class="combat-stack-private"><h3>Use one extra card, or none</h3>${zeroValueExhaustNote ? `<p class="combat-stack-rule-note">${escapeHtml(zeroValueExhaustNote)}</p>` : ''}${mightButton}${cardButtons}<button class="combat-stack-card combat-stack-none" id="refuseCombatStack" ${submitted ? 'disabled' : ''}><strong>None</strong><small>Keep all Combat Cards. ${escapeHtml(unchangedEffects)}.</small><span>ATT ${reveal.attackTotal} · DEF ${reveal.defendTotal}</span></button></div><div class="combat-ack-status">${submitted ? 'Your selection is locked.' : 'Your choice remains hidden until both Players submit.'} · ${escapeHtml(gameState.players[opponentId].name)}: ${combatStackSubmittedPlayerIds.includes(opponentId) ? 'SUBMITTED' : 'CHOOSING'}</div></div>`;
+    const sacrificeButtons = immortalityOptions.map((object) => `<button class="combat-stack-card" data-immortality-sacrifice="${escapeHtml(object.id)}" ${submitted ? 'disabled' : ''}><strong>Sacrifice Phylactery of ${escapeHtml(object.phylacteryType[0].toUpperCase() + object.phylacteryType.slice(1))}</strong><small>${escapeHtml(object.name)} at ${cellLabel(object.position)}</small><span>Prevent all combat and effect Damage</span></button>`).join('');
+    const immortalityNote = sacrificeButtons ? `<p class="combat-stack-rule-note">If you keep your Phylacteries and lose this combat, create one within Range ${IMMORTALITY_PHYLACTERY_RANGE}.</p>` : '';
+    const choicesHeading = sacrificeButtons ? 'Sacrifice a Phylactery, use one Combat Card, or choose None' : 'Use one extra card, or none';
+    modal.innerHTML = `<div class="combat-reveal-dialog"><span>COMBAT STACK · PRIVATE SELECTION · LIVE</span><h2>Attack and Defence Revealed</h2><div class="combat-reveal-cards"><article class="combat-card attack"><label>ATTACK VALUE <strong>${modifier(reveal.attackBase, reveal.attackTotal)}</strong></label><div><span>ATTACK</span><h3>${cardNameHtml(attack)}</h3><b>${reveal.attackTotal}</b><small>${attackRulesHtml}</small></div></article>${defendCard}</div><div class="combat-modifier-breakdown"><section><h4>PRE-COMBAT STACK</h4><ul>${preCombatEffects.length ? preCombatEffects.map((line) => `<li>${cardTextHtml(line)}</li>`).join('') : '<li class="neutral">No pre-combat effects resolved yet.</li>'}</ul></section></div><div class="combat-stack-private"><h3>${choicesHeading}</h3>${immortalityNote}${zeroValueExhaustNote ? `<p class="combat-stack-rule-note">${escapeHtml(zeroValueExhaustNote)}</p>` : ''}${mightButton}${sacrificeButtons}${cardButtons}<button class="combat-stack-card combat-stack-none" id="refuseCombatStack" ${submitted ? 'disabled' : ''}><strong>None</strong><small>Keep all Combat Cards. ${escapeHtml(unchangedEffects)}.</small><span>ATT ${reveal.attackTotal} · DEF ${reveal.defendTotal}</span></button></div><div class="combat-ack-status">${submitted ? 'Your selection is locked.' : 'Your choice remains hidden until both Players submit.'} · ${escapeHtml(gameState.players[opponentId].name)}: ${combatStackSubmittedPlayerIds.includes(opponentId) ? 'SUBMITTED' : 'CHOOSING'}</div></div>`;
     modal.querySelector<HTMLButtonElement>('#usePhylacteryMight:not(:disabled)')?.addEventListener('click', () => dispatch({ type: 'wreckna-might-choice', playerId: combatSeat, use: true }));
+    modal.querySelectorAll<HTMLButtonElement>('[data-immortality-sacrifice]:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
+      dispatch({ type: 'immortality-phylactery-choice', playerId: combatSeat, objectId: button.dataset.immortalitySacrifice! });
+    }));
     modal.querySelectorAll<HTMLButtonElement>('[data-combat-stack-card]:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
       if (mode === 'online') sendRoomMessage('command', { type: 'combat-stack-submit', cardInstanceIds: [button.dataset.combatStackCard!] });
       else dispatch({ type: 'combat-stack-choice', playerId: combatSeat, cardInstanceId: button.dataset.combatStackCard! });
@@ -5872,6 +5891,8 @@ const cellMeshes: THREE.Mesh[] = [];
 // Keep the owner color visible inside a Yellow Square's border. Reuse both
 // resources across board rebuilds as Kamelot paint changes or expires.
 const MOVEMENT_HIGHLIGHT_COLOR = 0x19d3a2;
+/** Objects Dakkoth can infuse while empty Squares are also offered in gold for another Tomb. */
+const DAKKOTH_INFUSION_COLOR = 0xa05cff;
 // Inset the movement outline so it can sit inside the painted draw-square border.
 const movementBorderGeometry = new THREE.RingGeometry(0.9, 1, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
 const movementBorderMaterial = new THREE.MeshBasicMaterial({ color: MOVEMENT_HIGHLIGHT_COLOR, toneMapped: false });
@@ -15141,6 +15162,7 @@ function setCellHighlight(mesh: THREE.Mesh, color: number, intensity: number) {
 }
 
 function highlightCells() {
+  const dakkothExtraTomb = dakkothExtraTombAvailable(gameState);
   fyrePreviewState = undefined;
   fyrePickState = undefined;
   targetHighlightsDirty = true;
@@ -15269,8 +15291,8 @@ function highlightCells() {
     );
     const dakkoth = (gameState as GameState & { dakkoth?: { casterId: PlayerId } | null }).dakkoth;
     const dakkothCaster = dakkoth ? gameState.players[dakkoth.casterId] : null;
-    const dakkothTombSquareValid = (gameState.phase as string) === 'choosing-dakkoth-tomb-square' && Boolean(dakkothCaster) && !occupiedByPlayer && !occupiedByObject
-      && distance(dakkothCaster!.position, cell) <= effectiveAttackRange(gameState, dakkothCaster!);
+    const dakkothTombSquareValid = ((gameState.phase as string) === 'choosing-dakkoth-tomb-square' || dakkothExtraTomb) && Boolean(dakkothCaster) && !occupiedByPlayer && !occupiedByObject
+      && wrecknaPerkTargetInRange(gameState, dakkothCaster!, cell);
     const sacrificeTomb = (gameState as GameState & { sacrificeTomb?: { casterId: PlayerId } | null }).sacrificeTomb;
     const sacrificeCaster = sacrificeTomb ? gameState.players[sacrificeTomb.casterId] : null;
     const sacrificeTombSquareValid = gameState.phase === 'choosing-sacrifice-tomb-square' && Boolean(sacrificeCaster) && !occupiedByPlayer && !occupiedByObject
@@ -15310,8 +15332,8 @@ function highlightCells() {
     if (shieldPreview) movementPreviewRoutes.set(mesh, shieldPreview);
     const testPhylacteryPending = (gameState as GameState & { testPhylactery?: { casterId: PlayerId; sacrificeEnemyId?: PlayerId } | null }).testPhylactery;
     const testPhylacteryCaster = testPhylacteryPending ? gameState.players[testPhylacteryPending.casterId] : null;
-    const testPhylacteryTargetValid = gameState.phase === 'choosing-test-phylactery-target' && Boolean(testPhylacteryCaster) && Boolean(objectOnCell) && !objectOnCell!.phylacteryType && !isFixedWallObject(objectOnCell!) && objectOnCell!.kind !== 'spirit-guardian' && objectOnCell!.kind !== 'orkk-shield'
-      && wrecknaPerkTargetInRange(gameState, testPhylacteryCaster!, cell);
+    const testPhylacteryTargetValid = gameState.phase === 'choosing-test-phylactery-target' && testPhylacteryCaster && objectOnCell
+      && testPhylacteryTargetEligible(gameState, testPhylacteryCaster, objectOnCell);
     const lichdom = (gameState as GameState & { lichdom?: { casterId: PlayerId } | null }).lichdom;
     const lichdomCaster = lichdom ? gameState.players[lichdom.casterId] : null;
     const lichdomTargetValid = gameState.phase === 'choosing-lichdom-target' && Boolean(lichdomCaster) && Boolean(objectOnCell) && !objectOnCell!.phylacteryType && !isFixedWallObject(objectOnCell!) && objectOnCell!.kind !== 'spirit-guardian' && objectOnCell!.kind !== 'orkk-shield' && wrecknaPerkTargetInRange(gameState, lichdomCaster!, cell);
@@ -15352,7 +15374,7 @@ function highlightCells() {
       && availableNecronomiconTombSquares(gameState).some(square => square.x === cell.x && square.y === cell.y);
     const targetSquareValid = necronomiconExtraTombValid || attackTargetValid || forceTargetValid || pullTargetValid || magicTargetValid || arcaneTargetValid || chainTargetValid || fireballTargetValid || boomerangTargetValid || armTargetValid || testPhylacteryTargetValid || lichdomTargetValid || phylacteryReplacementValid || dakkothTombSacrificeValid || dakkothPhylacteryTargetValid || necronomiconTombTargetValid || sapTargetValid || decayTargetValid || kykTargetValid || chargeTargetValid;
     const valid = gameState.phase === 'choosing-pyrodash-direction' ? Boolean(pyrodashHeading) : yamatoMoveValid || (selected.kind === 'move' && (danceValid || doubleJumpValid || shizzleStepValid || regularValid)) || forceDirectionValid || magicDirectionValid || kykDirectionValid || arkaneValid || shadowDirectionValid || preparationValid || teleportDestinationValid || shizzleDestinationValid || boxTeleportValid || guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid || targetSquareValid;
-    const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? MOVEMENT_HIGHLIGHT_COLOR : 0;
+    const highlightColor = gameState.phase === 'choosing-pyrodash-direction' ? (pyrodashHeading ? (pyrodashHeading.x && pyrodashHeading.y ? 0x557dff : 0xff4964) : 0x000000) : forceCollisionWarning ? 0xff2638 : guardianPlacementValid || dakkothTombSquareValid || sacrificeTombSquareValid || shadowBarterTombSquareValid ? 0xffd45a : dakkothExtraTomb && dakkothPhylacteryTargetValid ? DAKKOTH_INFUSION_COLOR : targetSquareValid ? 0xffb52e : kykDirectionValid ? 0xffb52e : arkaneValid || shadowDirectionValid ? 0xffb52e : teleportDestinationValid ? 0x70f5ff : boxTeleportValid ? 0x45c8ff : valid ? MOVEMENT_HIGHLIGHT_COLOR : 0;
     const regularMovementPhase = gameState.phase === 'active' || gameState.phase === 'dashing';
     const stepMovementValid = danceValid || doubleJumpValid || shizzleStepValid || yamatoMoveValid;
     if (highlightColor === MOVEMENT_HIGHLIGHT_COLOR && canLocalAct(actor.id)
@@ -15572,6 +15594,7 @@ function updateTargetHighlights(time: number) {
   const canArmTarget = gameState.phase === 'choosing-arm-da-wiz-target' && Boolean(gameState.armDaWiz) && canLocalAct(gameState.armDaWiz!.casterId);
   const testPhylactery = (gameState as GameState & { testPhylactery?: { casterId: PlayerId } | null }).testPhylactery;
   const canTestPhylacteryTarget = gameState.phase === 'choosing-test-phylactery-target' && Boolean(testPhylactery) && canLocalAct(testPhylactery!.casterId);
+  const dakkothExtraTomb = dakkothExtraTombAvailable(gameState);
   const wrecknaObjectTargeting = (() => {
     const extended = gameState as GameState & {
       lichdom?: { casterId: PlayerId } | null;
@@ -15648,7 +15671,7 @@ function updateTargetHighlights(time: number) {
       && selectedAttackCanReach(attacker, selectedAttack, object.position, object);
     const validShield = canArmTarget && shieldPreviewRoutes.has(objectId);
     const testPhylacteryCaster = testPhylactery ? gameState.players[testPhylactery.casterId] : null;
-    const validTestPhylacteryObject = canTestPhylacteryTarget && Boolean(testPhylacteryCaster) && Boolean(object) && !object!.phylacteryType && !isFixedWallObject(object!) && object!.kind !== 'spirit-guardian' && object!.kind !== 'orkk-shield' && wrecknaPerkTargetInRange(gameState, testPhylacteryCaster!, object!.position);
+    const validTestPhylacteryObject = canTestPhylacteryTarget && testPhylacteryCaster && object && testPhylacteryTargetEligible(gameState, testPhylacteryCaster, object);
     const wrecknaObjectCaster = wrecknaObjectTargeting ? gameState.players[wrecknaObjectTargeting.casterId] : null;
     const validWrecknaObject = Boolean(object && wrecknaObjectCaster && canLocalAct(wrecknaObjectCaster.id) && wrecknaPerkTargetInRange(gameState, wrecknaObjectCaster, object.position) && (
       (gameState.phase === 'choosing-lichdom-target' && !object.phylacteryType && !isFixedWallObject(object) && object.kind !== 'spirit-guardian' && object.kind !== 'orkk-shield')
@@ -15685,7 +15708,7 @@ function updateTargetHighlights(time: number) {
     group.traverse((child) => {
       if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.MeshStandardMaterial)) return;
       const rest = child.material.userData.restEmissive as { color: number; intensity: number } | undefined;
-      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0xffb52e : rest?.color ?? 0x000000);
+      child.material.emissive.set(validSpectreOriginObject ? 0x8b5cff : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? (dakkothExtraTomb ? DAKKOTH_INFUSION_COLOR : 0xffb52e) : rest?.color ?? 0x000000);
       child.material.emissiveIntensity = validSpectreOriginObject ? (selectedSpectreOriginObject ? 0.8 : 0.25) : validAttackObject || validShield || validTestPhylacteryObject || validWrecknaObject || validReplacementPhylactery || validKykObject || validMagicObject || validChainObject || validReplicaEffect ? 0.55 : rest?.intensity ?? 0;
     });
   });
@@ -15863,6 +15886,7 @@ function onBoardClick(event: MouseEvent) {
     const dakkoth = (gameState as GameState & { dakkoth?: { casterId: PlayerId } | null }).dakkoth;
     const cellHit = hits.find((hit) => hit.object.userData.cell);
     if (objectHit && dakkoth) dispatch({ type: 'dakkoth-phylactery-target', playerId: dakkoth.casterId, objectId: objectHit });
+    else if (cellHit && dakkoth && dakkothExtraTombAvailable(gameState)) dispatch({ type: 'dakkoth-tomb-square', playerId: dakkoth.casterId, to: cellHit.object.userData.cell });
   } else if ((gameState.phase as string) === 'choosing-wreckna-phylactery-replace') {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const choice = (gameState as GameState & { wrecknaPhylacteryChoice?: { casterId: PlayerId } | null }).wrecknaPhylacteryChoice;

@@ -193,7 +193,8 @@ export abstract class GridfallRoom extends Room {
     const seat = this.seats.get(client.sessionId);
     if (!seat) return;
     const started = performance.now();
-    const type = command?.type === 'wreckna-might-choice' ? 'combat-stack-submit' : command?.type;
+    const type = command?.type === 'wreckna-might-choice' || (command?.type === 'immortality-phylactery-choice' && this.session.game?.phase === 'choosing-combat-stack')
+      ? 'combat-stack-submit' : command?.type;
     const commandEvent = this.diagnosticCommandEvent = this.diagnostics.record('command.submitted', { seat, command: { type: type ?? 'invalid' } });
     this.trusted.record('command.submitted', { commandEvent, seat, command });
     const duration = () => Math.round((performance.now() - started) * 100) / 100;

@@ -37,8 +37,14 @@ function reveal(state: GameState): GameState {
 
 for (const defense of ['calmness', 'devour', 'resurrection', 'immortality'] as const) {
   for (const stack of [true, false]) {
-    const state = reveal(setup(defense, true, stack));
-    assert.ok(state.combatReveal?.deferredAfterCombatState, `${defense}: active protection skips attack boost offers (${stack})`);
+    let state = reveal(setup(defense, true, stack));
+    if (defense === 'immortality') {
+      assert.equal(state.phase, 'choosing-combat-stack');
+      assert.ok(applicableCombatCardInstanceIds(state, 'P1').length, 'Immortality has not prevented Damage until a sacrifice is selected.');
+      state = step(state, { type: 'immortality-phylactery-choice', playerId: 'P2', objectId: 'phylactery' });
+      state = step(state, { type: 'combat-stack-choice', playerId: 'P1', cardInstanceId: null });
+    }
+    assert.ok(state.combatReveal?.deferredAfterCombatState, `${defense}: active protection resolves combat (${stack})`);
     assert.equal(state.combatReveal.combatDamage, 0);
     assert.ok(boosts.filter((id) => stack || id !== 'banner').every((id) => state.players.P1.hand.some((card) => card.instanceId === id)), 'Skipped boosts stay in Hand');
     assert.equal(applicableCombatCardInstanceIds(state, 'P1').length, 0);

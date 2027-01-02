@@ -4,6 +4,7 @@ import { chooseShinobiCommand, shinobiDecisionPending } from './shinobi-bot.ts';
 import { chooseLoganCommand, loganDecisionPending } from './logan-bot.ts';
 import { chooseJohnChristCommand, johnChristDecisionPending } from './john-christ-bot.ts';
 import { chooseFyrebanksCommand, fyrebanksDecisionPending } from './fyrebanks-bot.ts';
+import { chooseWrecknaCommand, wrecknaDecisionPending } from './wreckna-bot.ts';
 import type { GameState, PlayerId } from '../shared/game.ts';
 import type { MerylinObservation } from './merylin-bot-observation.ts';
 export type { NagrandDecision } from './nagrand-bot-core.ts';
@@ -15,6 +16,7 @@ const duelBots = {
   magician: { choose: chooseLoganCommand, pending: loganDecisionPending },
   'john-christ': { choose: chooseJohnChristCommand, pending: johnChristDecisionPending },
   fyrebanks: { choose: chooseFyrebanksCommand, pending: fyrebanksDecisionPending },
+  wreckna: { choose: chooseWrecknaCommand, pending: wrecknaDecisionPending },
 };
 export const DUEL_BOT_CHARACTERS = Object.keys(duelBots) as (keyof typeof duelBots)[];
 

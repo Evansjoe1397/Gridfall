@@ -33,6 +33,31 @@ function final(state: GameState): GameState { return state.combatReveal?.deferre
 
 const blockers = ['block', 'da-blokk', 'spellblock', 'blessed-block', 'tomb-block', 'decisive-block', 'block-with-flames'] as const;
 
+assert.equal(cardDefinition({ instanceId: '', cardId: 'sting' }).effectText, 'Restore 1 MOV before combat. After combat: if an enemy Character is within 2 Squares, Summon and draw 1 Card; otherwise, return Sting to your Hand.');
+for (const stack of [false, true]) {
+  const state = setup('sting', 'defend-1', stack);
+  Object.assign(state.players.P1, { freeMoveUsed: true, movementRemaining: 1, movementSpentThisTurn: 2, deck: [{ instanceId: 'draw', cardId: 'attack-3' }] });
+  const declared = attack(state);
+  assert.equal(declared.players.P1.movementRemaining, 1);
+  const revealed = defend(declared);
+  assert.equal(revealed.players.P1.movementRemaining, 2, 'Sting restores MOV before combat effects finish.');
+  assert.equal(revealed.players.P1.movementSpentThisTurn, 1);
+  const resolved = final(revealed);
+  assert.equal(resolved.players.P1.movementRemaining, 2, 'The combat result keeps the MOV restored once.');
+  assert.equal(resolved.players.P1.merylinSummonActive, true);
+  assert.ok(resolved.players.P1.hand.some(card => card.instanceId === 'draw'));
+
+  const full = setup('sting', 'defend-1', stack);
+  full.players.P1.movementRemaining = full.players.P1.moveRange;
+  assert.equal(defend(attack(full)).players.P1.movementRemaining, full.players.P1.moveRange);
+
+  const blocked = setup('sting', 'spellblock', stack);
+  Object.assign(blocked.players.P1, { freeMoveUsed: true, movementRemaining: 1, movementSpentThisTurn: 2 });
+  const afterBlock = final(defend(attack(blocked)));
+  assert.equal(afterBlock.players.P1.movementRemaining, 1, 'Spellblock cancels Sting’s MOV restoration.');
+  assert.equal(afterBlock.players.P1.merylinSummonActive, false, 'Spellblock cancels Sting’s Summon.');
+}
+
 // November 21 dump, client 1111–1127 / issue 1166: five Pinned Cards
 // outside the Hand cause overflow Damage, not an active -MOV stack.
 for (const stack of [false, true]) for (const existing of [4, 5]) {

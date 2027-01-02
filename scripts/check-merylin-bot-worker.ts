@@ -25,12 +25,13 @@ try {
   const logan = process.argv.includes('--logan');
   const john = process.argv.includes('--john');
   const fyrebanks = process.argv.includes('--fyrebanks');
-  const opponent = fyrebanks ? 'fyrebanks' : john ? 'john-christ' : logan ? 'magician' : shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
+  const wreckna = process.argv.includes('--wreckna');
+  const opponent = wreckna ? 'wreckna' : fyrebanks ? 'fyrebanks' : john ? 'john-christ' : logan ? 'magician' : shinobi ? 'shinobi' : orkk ? 'orkk' : 'merylin';
   const state = createHotseatTestState(true, 'shinobi', 2, opponent);
   state.phase = 'active'; state.activePlayerId = 'P2'; state.objects = []; state.elevations = {};
   state.players.P1.position = { x: 3, y: 3 }; state.players.P1.hp = 2; state.players.P1.hand = [];
   state.players.P2.position = { x: john ? 6 : shinobi || orkk || fyrebanks ? 4 : 5, y: 3 };
-  state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: fyrebanks ? 'dragon-claws' : john ? 'blessed-might' : logan ? 'arcane-bolt' : shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
+  state.players.P2.hand = [{ instanceId: 'worker-blade', cardId: wreckna ? 'hex' : fyrebanks ? 'dragon-claws' : john ? 'blessed-might' : logan ? 'arcane-bolt' : shinobi ? 'cut-them-legs' : orkk ? 'fistbolt' : 'excalibur' }];
   state.players.P2.merylinSummonActive = true; state.players.P2.freeMoveUsed = true;
   const result = await new Promise<any>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Production bot worker timed out')), 10000);
