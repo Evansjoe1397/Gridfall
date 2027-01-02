@@ -3,10 +3,10 @@ export const GAME_MODEL_PATHS = [
   'arena-crate-square', 'arena-lordaeron-pillar', 'arena-wooden-pillar',
   'celestial-archmage', 'crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-imperial', 'fyrebanks-pilot', 'fyrebanks-shoved', 'da-orkh-optimized-skill03',
   'da-orkh-professor', 'da-orkh-runebinder', 'da-orkh-stargazer', 'excalibur',
-  'john-christ', 'john-christ-pontiff', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'tsuru', 'vesper', 'lightbringer',
-  'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'magician-comet', 'merylin-pendragon', 'merylin-starweaver',
+  'john-christ', 'john-christ-justice', 'john-christ-pontiff', 'john-christ-pope', 'john-christ-scepter', 'john-christ-spirit', 'kazka', 'tsuru', 'vesper', 'lightbringer',
+  'lordaeron-cemetery-perimeter', 'lordaeron-cemetery-tomb', 'long-hat-logan-comet', 'merylin-pendragon', 'merylin-starweaver',
   'moonlight', 'nagrand-outer-ring', 'obi-wan-meditation', 'obi-wan-optimized', 'pipe-column', 'pipe-perimeter',
-  'shinobi-keeper', 'shinobi-keeper-meditation', 'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna', 'wreckna-tomb',
+  'shinobi-fremen', 'shinobi-keeper', 'shinobi-keeper-meditation', 'spectre-optimized', 'sting', 'trench-column-1', 'trench-column-2', 'trench-perimeter', 'wreckna', 'wreckna-tomb',
 ].map(name => `models/${name}.glb`);
 
 export const GAME_TEXTURE_PATHS = [
@@ -29,13 +29,14 @@ export function artworkForCharacters(path: string, characters: readonly string[]
 const characterModels: Record<string, string[]> = {
   wreckna: ['wreckna', 'wreckna-tomb'], kazka: ['kazka'], vesper: ['vesper'], tsuru: ['tsuru'], magician: ['celestial-archmage'], orkk: ['da-orkh-optimized-skill03'],
   shinobi: ['obi-wan-optimized', 'obi-wan-meditation'], spectre: ['spectre-optimized'],
-  'john-christ': ['john-christ', 'john-christ-spirit', 'john-christ-scepter'],
+  'john-christ': ['john-christ', 'john-christ-justice', 'john-christ-scepter'],
   merylin: ['merylin-pendragon', 'sting', 'excalibur', 'moonlight', 'lightbringer'],
   // Loaded only when a player picks this look, together with the entry above.
   'merylin-starweaver': ['merylin-starweaver'],
   'orkk-professor': ['da-orkh-professor'], 'orkk-stargazer': ['da-orkh-stargazer'], 'orkk-runebinder': ['da-orkh-runebinder'],
   'fyrebanks-imperial': ['fyrebanks-imperial'], 'john-christ-pontiff': ['john-christ-pontiff'],
-  'shinobi-keeper': ['shinobi-keeper', 'shinobi-keeper-meditation'], 'magician-comet': ['magician-comet'],
+  'john-christ-pope': ['john-christ-pope'], 'shinobi-fremen': ['shinobi-fremen'],
+  'shinobi-keeper': ['shinobi-keeper', 'shinobi-keeper-meditation'], 'magician-comet': ['long-hat-logan-comet'],
   fyrebanks: ['crimson-archmage', 'fyrebanks-block', 'fyrebanks-cast-2', 'fyrebanks-pilot', 'fyrebanks-shoved'],
 };
 const arenaModels: Record<string, string[]> = {

@@ -3,9 +3,11 @@ import fyrebanksClassic from './assets/character-looks/fyrebanks-classic.webp?ur
 import fyrebanksImperial from './assets/character-looks/fyrebanks-imperial.webp?url';
 import johnClassic from './assets/character-looks/john-christ-classic.webp?url';
 import johnPontiff from './assets/character-looks/john-christ-pontiff.webp?url';
+import johnPope from './assets/character-looks/john-christ-pope.webp?url';
 import loganClassic from './assets/character-looks/magician-classic.webp?url';
 import loganComet from './assets/character-looks/magician-comet.webp?url';
 import obiWanClassic from './assets/character-looks/shinobi-classic.webp?url';
+import obiWanFremen from './assets/character-looks/shinobi-fremen.webp?url';
 import obiWanKeeper from './assets/character-looks/shinobi-keeper.webp?url';
 import { CHARACTER_LOOKS, hasCharacterLooks, knownLook, LOOK_CHARACTERS, type CharacterLook, type LookCharacter, type PlayerLooks } from '../shared/character-look.ts';
 
@@ -15,9 +17,11 @@ const details: { [C in LookCharacter]: { name: string; looks: Record<CharacterLo
   } },
   'john-christ': { name: 'John Christ', looks: {
     classic: { label: 'Classic', portrait: johnClassic }, pontiff: { label: 'Radiant Pontiff', portrait: johnPontiff },
+    pope: { label: 'The Pope', portrait: johnPope },
   } },
   shinobi: { name: 'Obi Wan', looks: {
     classic: { label: 'Classic', portrait: obiWanClassic }, keeper: { label: 'Keeper of the Archive', portrait: obiWanKeeper },
+    fremen: { label: 'Fremen', portrait: obiWanFremen },
   } },
   magician: { name: 'Long Hat Logan', looks: {
     classic: { label: 'Classic', portrait: loganClassic }, comet: { label: 'Comet Chaser', portrait: loganComet },

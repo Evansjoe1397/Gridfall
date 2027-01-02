@@ -34,8 +34,8 @@ const classics: Record<LookCharacter, { files: string[]; body: string }> = {
 /** Everything a look adds to the figure, and the bone that carries it. Nothing else may be there. */
 const added: Record<LookCharacter, Record<string, string>> = {
   fyrebanks: { Look_eyes: 'Head', Look_monocle: 'Head' }, 'john-christ': { Look_eyes: 'Head', Look_halo: 'Head' },
-  // Obi Wan has no floating objects; Logan's comets belong to his Mana, not to his model.
-  shinobi: { Look_buckle: 'Spine02' }, magician: { Look_eyes: 'Head', Look_earring: 'Head', 'Look_rings-left': 'LeftHand', 'Look_rings-right': 'RightHand' },
+  // Obi Wan has no floating objects.
+  shinobi: { Look_buckle: 'Spine02' }, magician: {},
 };
 const triangleCount = (model: THREE.Object3D) => {
   let triangles = 0;
@@ -60,6 +60,8 @@ const meshTop = (model: THREE.Object3D) => {
 };
 const summary: string[] = [];
 
+// The Comet Chaser, The Pope and Fremen have rigs and clips of their own: check-logan-comet.ts and check-pope-fremen.ts cover them.
+const ownRig = new Set(['comet', 'pope', 'fremen']);
 await Promise.all(LOOK_CHARACTERS.map(async character => {
   const assets = await Promise.all(classics[character].files.map(load));
   const clips = assets.flatMap(asset => asset.animations);
@@ -67,7 +69,7 @@ await Promise.all(LOOK_CHARACTERS.map(async character => {
   for (const look of CHARACTER_LOOKS[character]) {
     assert.ok(existsSync(file(`src/assets/character-looks/${character}-${look}.webp`)), `${character} ${look} has a selector image`);
     assert.equal(clientSchemas['set-character-look'].safeParse({ character, look }).success, true);
-    if (look === 'classic') continue;
+    if (look === 'classic' || ownRig.has(look)) continue;
     const name = `${character}-${look}`, asset = await load(name);
     // The original files hold the only copy of every clip, so a new one reaches all looks.
     assert.equal(asset.animations.length, 0, `${name} must not carry its own clips`);
@@ -89,9 +91,9 @@ await Promise.all(LOOK_CHARACTERS.map(async character => {
       }
     }
     const triangles = triangleCount(model);
-    assert.ok(triangles < Math.max(115_000, triangleCount(classic) + (character === 'magician' ? 64_000 : 8_000)), `${name}: ${triangles} triangles`);
+    assert.ok(triangles < Math.max(115_000, triangleCount(classic) + 8_000), `${name}: ${triangles} triangles`);
     const size = readFileSync(file(`public/models/${name}.glb`)).byteLength;
-    assert.ok(size < (character === 'magician' ? 5_600_000 : 4_000_000), `${name}: ${size} bytes`);
+    assert.ok(size < 4_000_000, `${name}: ${size} bytes`);
     const props: Record<string, string> = {};
     model.traverse(part => { if (part.name.startsWith('Look_') && !(part instanceof THREE.SkinnedMesh) && part.parent) props[part.name] = part.parent.name.replace(/^mixamorig:?/, ''); });
     assert.deepEqual(props, added[character], `${name}: props and the bones they follow`);
@@ -109,32 +111,6 @@ await Promise.all(LOOK_CHARACTERS.map(async character => {
     summary.push(`${name}: ${Math.round(triangles)} triangles, ${(size / 1_048_576).toFixed(1)} MiB, ${clips.length} shared clips`);
   }
 }));
-// Logan's groomed hair, new head and cowl are further surfaces on his own skeleton, and stay with his head in every clip.
-{
-  const [figure, classic] = [await load('magician-comet'), await load('celestial-archmage')], body = skinnedBones(figure.scene);
-  const hair = figure.scene.getObjectByName('Look_hair'), face = figure.scene.getObjectByName('Look_face'), cowl = figure.scene.getObjectByName('Look_cowl');
-  assert.ok(hair instanceof THREE.SkinnedMesh && face instanceof THREE.SkinnedMesh && cowl instanceof THREE.SkinnedMesh);
-  assert.ok(face.geometry.index!.count / 3 > 12_000, 'The sculpted face keeps its detail.');
-  for (const part of [hair, face, cowl]) assert.deepEqual(part.skeleton.bones.map(bone => bone.uuid).sort(), body.map(bone => bone.uuid).sort());
-  const material = hair.material as THREE.MeshStandardMaterial;
-  assert.ok(material.alphaTest > 0 && !material.transparent && material.map && material.side === THREE.DoubleSide, 'Strands are cut out, so they need no sorting.');
-  for (const part of [hair, face, cowl]) {
-    const weights = part.geometry.getAttribute('skinWeight');
-    for (let i = 0; i < weights.count; i++) assert.ok(Math.abs(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i) - 1) < .001);
-  }
-  const head = body.find(bone => /Head$/.test(bone.name))!, mixer = new THREE.AnimationMixer(figure.scene), point = new THREE.Vector3(), at = new THREE.Vector3();
-  const reach = (part: THREE.SkinnedMesh) => {
-    figure.scene.updateMatrixWorld(true); part.skeleton.update(); head.getWorldPosition(at);
-    let far = 0;
-    for (let i = 0; i < part.geometry.getAttribute('position').count; i += 7) far = Math.max(far, part.getVertexPosition(i, point).applyMatrix4(part.matrixWorld).distanceTo(at));
-    return far;
-  };
-  const rest = [hair, face, cowl].map(reach);
-  for (const clip of classic.animations) {
-    mixer.stopAllAction(); mixer.clipAction(clip).play();
-    for (let step = 0; step < 6; step++) { mixer.setTime(clip.duration * step / 6); [hair, face, cowl].forEach((part, k) => { const stretch = reach(part) / rest[k]; assert.ok(stretch < 1.6, `${clip.name}: ${part.name} stretches ${stretch.toFixed(2)} times`); }); }
-  }
-}
 let oldMonocle = 0;
 (await load('fyrebanks-imperial')).scene.getObjectByName('Golden_Monocle')?.traverse(part => { if (part instanceof THREE.Mesh) oldMonocle++; });
 assert.equal(oldMonocle, 0, 'The first monocle is replaced, not doubled.');
@@ -193,7 +169,7 @@ board.syncManaOrbVisual(logan, { ...stored, manaPoints: 1 }); assert.equal(visib
 board.syncManaOrbVisual(logan, { ...stored, manaPoints: 0 }); assert.equal(visible(), 0);
 assert.equal(new THREE.Raycaster(new THREE.Vector3(0, 1, 5), new THREE.Vector3(0, 0, -1)).intersectObject(logan).length, 0, 'They never catch a click.');
 
-for (const choice of ['imperial', { character: 'fyrebanks', look: 'pontiff' }, { character: 'shinobi', look: 'comet' }, { character: 'magician', look: 'keeper' }, { character: 'orkk', look: 'classic' }, { character: 'john-christ', look: 'x' }]) {
+for (const choice of ['imperial', { character: 'fyrebanks', look: 'pontiff' }, { character: 'shinobi', look: 'comet' }, { character: 'magician', look: 'keeper' }, { character: 'shinobi', look: 'pope' }, { character: 'john-christ', look: 'fremen' }, { character: 'orkk', look: 'classic' }, { character: 'john-christ', look: 'x' }]) {
   assert.equal(clientSchemas['set-character-look'].safeParse(choice).success, false);
 }
 

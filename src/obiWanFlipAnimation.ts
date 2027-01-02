@@ -13,10 +13,14 @@ export function isObiWanFlipMovement(sourceCardId: string | undefined) {
   return sourceCardId === 'double-jump';
 }
 
-export function obiWanFlipSegment(step: 1 | 2) {
-  const startFrame = step === 1 ? 0 : OBI_WAN_FLIP_SPLIT_FRAME;
-  const endFrame = step === 1 ? OBI_WAN_FLIP_SPLIT_FRAME : OBI_WAN_FLIP_END_FRAME;
-  return { startFrame, endFrame, durationMs: (endFrame - startFrame) / OBI_WAN_FLIP_FPS * 1000, holdAfter: step === 1 };
+/** Frames of a flip: when he leaves the ground, where the two steps meet, when he lands, and the last one. `slow` stretches its clock. */
+export type ObiWanFlipTiming = { takeoff: number; split: number; landing: number; end: number; slow: number };
+const CLASSIC_FLIP: ObiWanFlipTiming = { takeoff: OBI_WAN_FLIP_TAKEOFF_FRAME, split: OBI_WAN_FLIP_SPLIT_FRAME, landing: OBI_WAN_FLIP_LANDING_FRAME, end: OBI_WAN_FLIP_END_FRAME, slow: 1 };
+
+export function obiWanFlipSegment(step: 1 | 2, timing = CLASSIC_FLIP) {
+  const startFrame = step === 1 ? 0 : timing.split;
+  const endFrame = step === 1 ? timing.split : timing.end;
+  return { startFrame, endFrame, takeoffFrame: timing.takeoff, landingFrame: timing.landing, durationMs: (endFrame - startFrame) / OBI_WAN_FLIP_FPS * 1000 * timing.slow, holdAfter: step === 1 };
 }
 
 export type ObiWanFlipSegment = ReturnType<typeof obiWanFlipSegment>;
@@ -27,7 +31,7 @@ export function obiWanFlipFrame(progress: number, segment: ObiWanFlipSegment) {
 
 export function obiWanFlipTravelProgress(progress: number, segment: ObiWanFlipSegment) {
   // Tile travel happens only while airborne, not during preparation or recovery.
-  return THREE.MathUtils.smoothstep(obiWanFlipFrame(progress, segment), Math.max(OBI_WAN_FLIP_TAKEOFF_FRAME, segment.startFrame), Math.min(OBI_WAN_FLIP_LANDING_FRAME, segment.endFrame));
+  return THREE.MathUtils.smoothstep(obiWanFlipFrame(progress, segment), Math.max(segment.takeoffFrame, segment.startFrame), Math.min(segment.landingFrame, segment.endFrame));
 }
 
 export function prepareObiWanFlipClip(source: THREE.AnimationClip, idle: THREE.AnimationClip, model: THREE.Object3D) {

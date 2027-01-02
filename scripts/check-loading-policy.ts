@@ -23,7 +23,7 @@ await assert.rejects(waitForOnlineMatchResources(Promise.reject(Error('broken as
 
 const startup = assetsForScene(undefined, STARTUP_CHARACTERS);
 assert.ok(!startup.some(path => /spectre|arena-|perimeter|column|textures\//.test(path)));
-for (const name of ['john-christ-spirit', 'john-christ-scepter', 'obi-wan-meditation', 'sting', 'excalibur', 'moonlight', 'lightbringer']) {
+for (const name of ['john-christ-justice', 'john-christ-scepter', 'obi-wan-meditation', 'sting', 'excalibur', 'moonlight', 'lightbringer']) {
   assert.ok(startup.includes(`models/${name}.glb`), `${name} must not wait for its first spell`);
 }
 assert.ok(artworkForCharacters('./assets/icons/skull.png', []));

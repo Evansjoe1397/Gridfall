@@ -18,9 +18,10 @@ export class ArchmageConjure {
   private elapsed = 0;
   private strength = 0;
 
-  constructor(private readonly model: THREE.Object3D) {
-    this.left = model.getObjectByName('mixamorigLeftHand');
-    this.right = model.getObjectByName('mixamorigRightHand');
+  /** `size` keeps the glow equally large on a figure modelled at another scale. */
+  constructor(private readonly model: THREE.Object3D, hands = { left: 'mixamorigLeftHand', right: 'mixamorigRightHand' }, private readonly size = 1) {
+    this.left = model.getObjectByName(hands.left);
+    this.right = model.getObjectByName(hands.right);
     this.leftTip = model.getObjectByName('mixamorigLeftHandMiddle4');
     this.rightTip = model.getObjectByName('mixamorigRightHandMiddle4');
     this.root.name = 'ArchmageConjureGlow';
@@ -74,7 +75,7 @@ export class ArchmageConjure {
     this.model.worldToLocal(this.leftPosition);
     this.model.worldToLocal(this.rightPosition);
     this.root.position.copy(this.leftPosition).lerp(this.rightPosition, .5);
-    const radius = THREE.MathUtils.clamp(this.leftPosition.distanceTo(this.rightPosition) * .3, .055, .115);
+    const radius = THREE.MathUtils.clamp(this.leftPosition.distanceTo(this.rightPosition) * .3, .055 * this.size, .115 * this.size);
     const pulse = Math.sin(this.elapsed * 4.5);
     this.root.scale.setScalar(radius * (.93 + pulse * .07) * Math.sqrt(this.strength));
     this.glow.scale.setScalar(1.3);

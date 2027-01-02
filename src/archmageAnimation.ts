@@ -21,6 +21,8 @@ export type ArchmagePower = {
   targetKind?: 'player' | 'object';
   targetId?: string;
   resolvedAt?: number;
+  /** The card being cast, for models that have a clip for each. */
+  spell?: string;
 };
 export interface ArchmageMotion {
   fastRun?: boolean;
@@ -124,6 +126,13 @@ export class ArchmageAnimation {
   get powerRaised() {
     return Boolean(this.power && this.power.phase !== 'lowering' && this.actions.Power.time >= ARCHMAGE_RAISE_SECONDS - 1e-6);
   }
+  get casting() { return Boolean(this.power && this.current === 'Power'); }
+  /** The hand is still on its way up, so the spell waits for it. */
+  get raising() {
+    const action = this.actions.Power;
+    return this.casting && !this.powerRaised && canAdvanceClip(action);
+  }
+  get castSeconds() { return ARCHMAGE_RAISE_SECONDS; }
   startDeath(now: number) {
     if (this.deathEndsAt !== undefined) return this.deathEndsAt;
     this.power = undefined;

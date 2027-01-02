@@ -126,7 +126,7 @@ import { attachJohnHealthAnchor } from './johnChristVisuals.ts';
 import { groundJohnBlessingClip } from './johnChristGrounding.ts';
 import { MerylinAnimation, MERYLIN_SWING_IMPACT_SECONDS, MERYLIN_MOONLIGHT_RELEASE_SECONDS, merylinMovementDuration, merylinRouteMotion } from './merylinAnimation.ts';
 import { OBI_WAN_ATTACK_FACING_OFFSET_RADIANS, OBI_WAN_ATTACK_HIT_SECONDS, OBI_WAN_DOUBLE_SWING_CLIP, OBI_WAN_CUT_THEM_LEGS_CLIP, OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS, OBI_WAN_LEG_KICK_CLIP, OBI_WAN_LEG_KICK_DURATION_SECONDS, obiWanAttackClip, obiWanLightsaberFrame, type ObiWanAttackClip } from './obiWanAttackAnimation.ts';
-import { OBI_WAN_DANCE_THROUGH_CLIP, OBI_WAN_DANCE_THROUGH_ENTRY_FRAME, OBI_WAN_DANCE_THROUGH_STEP_FRAMES, OBI_WAN_DANCE_THROUGH_TURN_MS, isObiWanDanceThroughMovement, obiWanDanceThroughInputLocked, obiWanDanceThroughFrame, sampleObiWanDanceThroughPose, shouldHoldObiWanDanceThrough, shouldShowObiWanLightsaberDuringDance } from './obiWanDanceThroughAnimation.ts';
+import { OBI_WAN_DANCE_THROUGH_CLIP, OBI_WAN_DANCE_THROUGH_ENTRY_FRAME, OBI_WAN_DANCE_THROUGH_FPS, OBI_WAN_DANCE_THROUGH_STEP_FRAMES, OBI_WAN_DANCE_THROUGH_TURN_MS, isObiWanDanceThroughMovement, obiWanDanceThroughInputLocked, obiWanDanceThroughFrame, sampleObiWanDanceThroughPose, shouldHoldObiWanDanceThrough, shouldShowObiWanLightsaberDuringDance } from './obiWanDanceThroughAnimation.ts';
 import { OBI_WAN_FLIP_CLIP, OBI_WAN_FLIP_FPS, OBI_WAN_FLIP_TURN_MS, isObiWanFlipMovement, obiWanFlipSegment, obiWanFlipFrame, obiWanFlipTravelProgress, prepareObiWanFlipClip, type ObiWanFlipSegment } from './obiWanFlipAnimation.ts';
 import { IdleAnimationHold, effectIdleHoldActive, type IdleAnimationState } from './idleAnimationHold.ts';
 import { canAdvanceClip } from './animation-playback.ts';
@@ -144,8 +144,12 @@ import { orkkLookFor, type GameStateWithOrkkLooks, type OrkkLook, type OrkkLooks
 import { characterLookSwitch, initializeCharacterLookSwitch, preferredCharacterLook, preferredCharacterLooks } from './characterLookSwitch.ts';
 import { loadCharacterLook } from './characterLookModel.ts';
 import { ManaComets } from './manaComets.ts';
+import { FremenRig, FREMEN_DANCE_FADE, FREMEN_FLIP, FREMEN_GESTURES, FREMEN_MODEL, FREMEN_SCALE, fremenAttack, fremenAttackClip, type FremenAttackClip } from './fremenAnimation.ts';
+import { PopeRig, POPE_MODEL, POPE_SCALE, popeMovementDuration, popeAttack, popePlaybackRate, type JohnClipSlot } from './popeAnimation.ts';
+import { LoganAnimation, LOGAN_COMET_MODEL, LOGAN_SCALE, loganMovementDuration } from './loganAnimation.ts';
 import { characterLookFor, hasCharacterLooks, knownLook, LOOK_CHARACTERS, type CharacterLook, type CharacterLooks, type GameStateWithCharacterLooks, type PlayerLooks } from '../shared/character-look.ts';
 import { johnSpiritMovementDuration, johnSpiritPlaybackRate } from './johnChristLocomotion.ts';
+import { SPIRIT_MODEL, SPIRIT_OF_JUSTICE, SPIRIT_SCALE, SpiritRig, spiritAttack, spiritGait, spiritGlideDuration } from './spiritOfJustice.ts';
 import { JOHN_BLESSED_BEAM_FPS, JOHN_BLESSED_BEAM_HOLD_SECONDS, JOHN_BLESSED_BEAM_RECOVERY_SECONDS, JOHN_BLESSED_BEAM_SPEED, johnAttackPlaybackRate } from './johnChristLocomotion.ts';
 import { JohnBlessedBeam } from './johnBlessedBeam.ts';
 import { CombatVisualPool, withCombatVisualsForWarmup } from './combat-visual-pool.ts';
@@ -553,7 +557,7 @@ let boardPointerPosition: { clientX: number; clientY: number } | null = null;
 let fyreAttackPreview: { instanceId: string; points: number; charges?: number } | undefined;
 let quickAttackEligibilityCache: { state: GameState; targetId: PlayerId; cards: GameState['players'][PlayerId]['hand'] } | null = null;
 type WizardPowerVisualIntent =
-  | { kind: 'cast'; playerId: PlayerId; target: THREE.Vector3; hold: boolean; lowerSeconds?: number; targetKind?: 'player' | 'object'; targetId?: string }
+  | { kind: 'cast'; playerId: PlayerId; target: THREE.Vector3; hold: boolean; lowerSeconds?: number; targetKind?: 'player' | 'object'; targetId?: string; spell?: string }
   | { kind: 'resolve'; playerId: PlayerId }
   | { kind: 'cancel'; playerId: PlayerId };
 let pendingOnlineWizardPowerVisualIntent: WizardPowerVisualIntent | null = null;
@@ -1025,7 +1029,7 @@ let combatAckRequestFor = 0;
 let combatRevealWasVisible = false;
 const combatTraceCards: { playerId: PlayerId; cardId: string; visualId: string }[] = [];
 let combatTraceOwner: typeof combatTraceCards[number] | undefined;
-let pendingCounterspell: { from: THREE.Vector3; to: THREE.Vector3; empowered: boolean } | null = null;
+let pendingCounterspell: { defenderId: PlayerId; from: THREE.Vector3; to: THREE.Vector3; empowered: boolean } | null = null;
 const counterspellVisuals: CounterspellVisual[] = [];
 let heldCounterspell: CounterspellVisual | null = null;
 let pendingFireShield: { card: 'fire-shield' | 'wall-of-fire'; defenderId: PlayerId; replicaId?: string; position: THREE.Vector3; attacker: THREE.Vector3 } | null = null;
@@ -1092,7 +1096,7 @@ let merylinCombatImpactPending = false;
 type AttackImpactWait = { callbacks: Array<() => void>; fallbackAt: number; deadline: number };
 const ATTACK_IMPACT_TIMEOUT_MS = 8000;
 const merylinImpactWaits = new Map<PlayerId, AttackImpactWait>();
-let obiWanCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; clip: ObiWanAttackClip } | null = null;
+let obiWanCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; clip: AnyObiWanAttackClip } | null = null;
 let obiWanCombatImpactPending = false;
 const obiWanAttackImpactWaits = new Map<PlayerId, AttackImpactWait>();
 type OrkkCombatAttack = { attackerId: PlayerId; defenderId: PlayerId; cardId: CardTypeId; shieldEquippedAtStart: boolean };
@@ -1112,6 +1116,8 @@ let kazkaWard: { clip: 'Ward' | 'Parry' | 'Mantle'; playerId: PlayerId; target: 
 let wrecknaCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cast: WrecknaCast; target: THREE.Vector3; empowered: boolean } | null = null;
 let wrecknaCombatImpactPending = false;
 let wrecknaWard: { playerId: PlayerId; target: Cell; cast: WrecknaCast } | null = null;
+/** The defence card of a figure with a clip for each of his cards: The Pope or Fremen. */
+let ownRigWard: { playerId: PlayerId; cardId: string; attacker: Cell } | null = null;
 let loganCombatAttacker: { attackerId: PlayerId; defenderId: PlayerId; cardId: LoganSpell; consume: boolean; bonusHit: boolean; target: THREE.Vector3 } | null = null;
 let loganCombatImpactPending = false;
 const loganAttackVisuals: (KazkaSpellVisual | WrecknaSpellVisual | LoganAttackVisual | GrimoireCleanseVisual | SnowballEffectVisual | PreparationVisual)[] = [];
@@ -1142,6 +1148,7 @@ function resetCombatSummary() {
   wrecknaCombatAttacker = null;
   wrecknaCombatImpactPending = false;
   wrecknaWard = null;
+  ownRigWard = null;
   fyrebanksCombatAttacker = null;
   fyrebanksCombatImpactPending = false;
   kazkaCombatAttacker = null;
@@ -2268,7 +2275,7 @@ function wizardPowerVisualIntentForCommand(state: GameState, command: GameComman
 function wizardPowerVisualIntentForAction(event: WizardActionEvent): WizardPowerVisualIntent {
   if (event.action === 'spell-resolved') return { kind: 'resolve', playerId: event.playerId };
   if (event.action === 'targeting-cancelled') return { kind: 'cancel', playerId: event.playerId };
-  return { kind: 'cast', playerId: event.playerId, target: worldPosition(event.target), hold: event.hold, targetKind: event.targetKind, targetId: event.targetId };
+  return { kind: 'cast', playerId: event.playerId, target: worldPosition(event.target), hold: event.hold, targetKind: event.targetKind, targetId: event.targetId, spell: event.spell };
 }
 
 function obiWanPowerVisualIntentForCommand(state: GameState, command: GameCommand): ObiWanPowerVisualIntent | null {
@@ -4209,6 +4216,11 @@ function renderCombatReveal() {
       // Pre-combat Absorb Flames plays alone, before either side's combat animation.
       const absorbsFirst = gameState.spellProjectiles.some(event => preCombatFire.has(event.id) && !processedSpellProjectiles.has(event.id));
       startDefensePresentation = () => {
+      if (ownRigWard) {
+        const { playerId, cardId, attacker } = ownRigWard;
+        ownRigWard = null;
+        playOwnRigGesture(playerId, cardId, worldPosition(attacker));
+      }
       if (pendingBreezy) {
         const { position, attacker } = pendingBreezy;
         if (!breezyWind) {
@@ -4231,7 +4243,8 @@ function renderCombatReveal() {
         pendingOracle = null;
       }
       if (pendingCounterspell) {
-        const { from, to, empowered } = pendingCounterspell;
+        const { defenderId, from, to, empowered } = pendingCounterspell;
+        playLoganGesture(defenderId, 'counterspell', to);
         heldCounterspell = new CounterspellVisual(scene, from, to, empowered, performance.now());
         counterspellVisuals.push(heldCounterspell);
         pendingCounterspell = null;
@@ -4242,6 +4255,7 @@ function renderCombatReveal() {
         const target = replicaId ? objectGroups.get(replicaId) : dummyGroups.get(defenderId);
         const height = target ? Math.max(2.2, visibleCharacterTop(target) - target.position.y + 0.2) : 2.8;
         manaShieldVisual = { effect: startManaShieldVisual(target?.position ?? position, performance.now(), height), defenderId, replicaId };
+        if (!replicaId) playLoganGesture(defenderId, 'mana-shield');
         pendingManaShield = null;
       }
       if (pendingFireShield) {
@@ -4459,7 +4473,7 @@ function renderCombatReveal() {
       const target = targetFor(obiWanAttack.defenderId);
       if (attacker) attacker.rotation.y = obiWanAttackFacingRotation(attacker, target.x-attacker.position.x, target.z-attacker.position.z, obiWanAttack.clip);
       playObiWanAttack(obiWanAttack.attackerId, obiWanAttack.clip, () => {
-        if (obiWanAttack.clip === OBI_WAN_CUT_THEM_LEGS_CLIP && !blink?.missed && attacker) {
+        if (obiWanCutsLegs(obiWanAttack.clip) && !blink?.missed && attacker) {
           const hitPosition = dummyGroups.get(obiWanAttack.defenderId)?.position ?? target;
           spawnCutThemLegsBlood(scene, attacker.position, hitPosition);
         }
@@ -4560,7 +4574,7 @@ function renderCombatReveal() {
     ? { defenderId: pendingSwing.defenderId, attacker: worldPosition(gameState.players[pendingSwing.attackerId].position) }
     : null;
   pendingCounterspell = pendingSwing && reveal.counterspell
-    ? { from: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position).add(new THREE.Vector3(0, 1.4, 0)),
+    ? { defenderId: pendingSwing.defenderId, from: worldPosition(pendingSwing.defenderPosition ?? gameState.players[pendingSwing.defenderId].position).add(new THREE.Vector3(0, 1.4, 0)),
       to: worldPosition(gameState.players[pendingSwing.attackerId].position).add(new THREE.Vector3(0, 1.6, 0)),
       empowered: reveal.counterspell.empowered }
     : null;
@@ -4595,13 +4609,11 @@ function renderCombatReveal() {
   wrecknaWard = pendingSwing && reveal.defendCardId && portraitDefender?.character === 'wreckna'
     ? { playerId: pendingSwing.defenderId, cast: wrecknaDefence(reveal.defendCardId),
       target: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
+  ownRigWard = pendingSwing && reveal.defendCardId
+    ? { playerId: pendingSwing.defenderId, cardId: reveal.defendCardId, attacker: pendingSwing.attackerPosition ?? gameState.players[pendingSwing.attackerId].position } : null;
   merylinCombatAttacker = pendingSwing && gameState.players[pendingSwing.attackerId].character === 'merylin'
     ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, weapon: merylinWeaponForCard(pendingSwing.cardId) } : null;
-  const obiWanClip = pendingSwing ? obiWanAttackClip(
-    gameState.players[pendingSwing.attackerId].character,
-    gameState.players[pendingSwing.attackerId].lightsaberBuff,
-    pendingSwing.cardId,
-  ) : null;
+  const obiWanClip = pendingSwing ? obiWanAttackFor(pendingSwing.attackerId, pendingSwing.cardId) : null;
   obiWanCombatAttacker = pendingSwing && obiWanClip
     ? { attackerId: pendingSwing.attackerId, defenderId: pendingSwing.defenderId, clip: obiWanClip } : null;
   orkkCombatAttacker = pendingSwing && gameState.players[pendingSwing.attackerId].character === 'orkk'
@@ -6740,7 +6752,10 @@ renderer.setAnimationLoop((time) => {
     const shellAura = group.userData.character === 'john-christ' ? rootAttachment(group, 'StoicShellAura') : undefined;
     if (shellAura?.visible) {
       const pulse = 1 + Math.sin(time * 0.0045) * 0.055;
-      shellAura.scale.set(pulse, pulse * 1.02, pulse);
+      // Spirit Form stands a head above John.
+      const taller = (group.userData.johnSpiritAnimation as JohnAnimationState | undefined)?.ghost ? Number(group.userData.spiritVisualBlend ?? 0) : 0;
+      shellAura.position.y = 1.12 + .6 * taller;
+      shellAura.scale.set(pulse, pulse * (1.02 + .22 * taller), pulse);
       shellAura.rotation.y = time * 0.00045;
     }
     if (group.userData.character === 'magician') updateManaOrbAnimation(group, time);
@@ -7174,6 +7189,9 @@ function spawnDamageVisual(playerId: PlayerId, amount: number, collision: boolea
   sprite.position.copy(origin); sprite.scale.set(1.25, 0.63, 1); sprite.renderOrder = 100; scene.add(sprite);
   damageNumbers.push({ sprite, playerId, lane, startedAt, origin });
   const damagedGroup = dummyGroups.get(playerId);
+  const loganRig = damagedGroup?.userData.wizardAnimation;
+  if (amount > 0 && !fatal && loganRig instanceof LoganAnimation) loganRig.flinch();
+  if (amount > 0 && !fatal) playOwnRigGesture(playerId, 'hit');
   if (pipeSand?.visible && damagedGroup?.visible && amount > 0 && (collision || amount >= 3)) {
     pipeSand.effects.impact(damagedGroup.position, startedAt / 1000);
   }
@@ -7204,6 +7222,7 @@ function refreshCombatImpactUi() {
 }
 
 function spawnHealingVisual(playerId: PlayerId, amount: number) {
+  blessSpirit(playerId);
   const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 128;
   const context = canvas.getContext('2d')!;
   context.font = "900 76px 'Barlow Condensed', Arial"; context.textAlign = 'center'; context.textBaseline = 'middle';
@@ -7216,6 +7235,7 @@ function spawnHealingVisual(playerId: PlayerId, amount: number) {
 }
 
 function spawnEffectMessage(playerId: PlayerId, text: string, tone: 'positive' | 'negative' | 'blessing') {
+  if (tone !== 'negative') blessSpirit(playerId);
   const occupiedSlots = new Set(statEffectBubbles.filter((entry) => entry.playerId === playerId).map((entry) => entry.slot));
   let slot = 0;
   while (occupiedSlots.has(slot)) slot += 1;
@@ -8307,7 +8327,8 @@ function applyActiveSlidePoses(time: number) {
     if (!segment.slide || !group?.visible) continue;
     const entry = animation.path[segment.slide.entryIndex - 1];
     const before = animation.path[segment.slide.entryIndex - 2] ?? animation.from;
-    const restore = applySlidePose(group, gameState.players[playerId].character, entry.x - before.x, entry.z - before.z, progress, segment.slide.collided);
+    // The Spirit keeps his arms out, whatever carries him.
+    const restore = group.userData.spiritVisualTarget && (group.userData.johnSpiritAnimation as JohnAnimationState | undefined)?.ghost ? undefined : applySlidePose(group, gameState.players[playerId].character, entry.x - before.x, entry.z - before.z, progress, segment.slide.collided);
     if (restore) restores.push(restore);
   }
   return restores;
@@ -9463,7 +9484,7 @@ function updateMerylinSwingImpacts(time: number) {
   }
 }
 
-function playObiWanAttack(playerId: PlayerId, clip: ObiWanAttackClip, impact: () => void = () => {}) {
+function playObiWanAttack(playerId: PlayerId, clip: AnyObiWanAttackClip, impact: () => void = () => {}) {
   const waiting = obiWanAttackImpactWaits.get(playerId);
   if (waiting) { waiting.callbacks.push(impact); return; }
   debugRecorder.event('animation.attack-requested', { playerId, character: 'shinobi', clip });
@@ -9474,12 +9495,12 @@ function playObiWanAttack(playerId: PlayerId, clip: ObiWanAttackClip, impact: ()
   if (state) startObiWanAttack(state, clip);
   else if (group) {
     group.userData.pendingObiWanAttack = clip;
-    group.userData.obiWanAttackEndsAt = performance.now() + (clip === OBI_WAN_CUT_THEM_LEGS_CLIP ? OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS : OBI_WAN_LEG_KICK_DURATION_SECONDS) * 1000;
+    group.userData.obiWanAttackEndsAt = performance.now() + (obiWanCutsLegs(clip) ? OBI_WAN_CUT_THEM_LEGS_DURATION_SECONDS : OBI_WAN_LEG_KICK_DURATION_SECONDS) * 1000;
   }
   const startedAt = performance.now();
   obiWanAttackImpactWaits.set(playerId, {
     callbacks: [impact],
-    fallbackAt: startedAt + OBI_WAN_ATTACK_HIT_SECONDS[clip] * 1000,
+    fallbackAt: startedAt + obiWanHitDelay(clip) * 1000,
     deadline: startedAt + ATTACK_IMPACT_TIMEOUT_MS,
   });
 }
@@ -9502,10 +9523,11 @@ function shouldWaitForAttackImpact(wait: Pick<AttackImpactWait, 'fallbackAt' | '
   return !reachedImpact && deathEndsAt === undefined && time < wait.deadline && (canReachImpact || time < wait.fallbackAt);
 }
 
-function startJohnCastAnimation(state: JohnAnimationState, animation: JohnAttackAnimationName = 'Attack') {
+function startJohnCastAnimation(state: JohnAnimationState, animation: JohnAttackAnimationName = 'Attack', cardId?: string) {
   if (state.deathEndsAt !== undefined || !johnAnimationAvailableInForm(animation, state.spirit)) return false;
-  playCharacterClip(state, animation, 0.08).setEffectiveTimeScale(johnAttackPlaybackRate(animation));
-  state.attack = { animation, releaseSeconds: johnAttackReleaseSeconds(animation), releaseReached: false };
+  const own = state.pope?.prepareAttack(state, animation, cardId) ?? state.ghost?.prepareAttack(state, cardId);
+  playCharacterClip(state, animation, 0.08).setEffectiveTimeScale(own ? 1 : johnAttackPlaybackRate(animation));
+  state.attack = { animation, releaseSeconds: own?.release ?? johnAttackReleaseSeconds(animation), releaseReached: false };
   if (state.staff) applyJohnScepterPose(state.staff, animation);
   return true;
 }
@@ -9535,10 +9557,13 @@ function playJohnCast(
   const animation: JohnAttackAnimationName = spirit ? 'Attack' : johnAttackAnimation(cardId);
   let releaseSeconds = presentation?.releaseSeconds
     ?? (spirit ? JOHN_SPIRIT_ATTACK_DAMAGE_SECONDS : johnAttackReleaseSeconds(animation));
+  const own = spirit ? (state ? state.ghost : SPIRIT_OF_JUSTICE) ? spiritAttack(cardId) : undefined
+    : state?.pope ? popeAttack(animation, cardId) : undefined;
+  if (own) releaseSeconds = own.release;
   if (cardId === 'repent' && !spirit) {
     // Match the animation updater's end-of-clip tolerance so it cannot retire
     // the raised-hand pose before releasing the impact and damage counters.
-    releaseSeconds = (state?.actions.Cleanse.getClip().duration ?? 26 / 24) - 1 / 120;
+    if (!own) releaseSeconds = (state?.actions.Cleanse.getClip().duration ?? 26 / 24) - 1 / 120;
     if (group) group.userData.repentDamagePending = performance.now() + 5000;
   }
   if (state) {
@@ -9547,14 +9572,17 @@ function playJohnCast(
     if (group) {
       delete group.userData[spirit ? 'pendingJohnSpiritAttack' : 'pendingJohnCast'];
       delete group.userData[spirit ? 'pendingJohnSpiritAttackReleaseSeconds' : 'pendingJohnCastReleaseSeconds'];
+      delete group.userData[spirit ? 'pendingJohnSpiritAttackCard' : 'pendingJohnCastCard'];
     }
-    if (!startJohnCastAnimation(state, animation)) { impact(); return; }
+    if (!startJohnCastAnimation(state, animation, cardId)) { impact(); return; }
   } else if (group) {
     if (spirit) {
       group.userData.pendingJohnSpiritAttack = true;
+      group.userData.pendingJohnSpiritAttackCard = cardId;
       group.userData.pendingJohnSpiritAttackReleaseSeconds = releaseSeconds;
     } else {
       group.userData.pendingJohnCast = animation;
+      group.userData.pendingJohnCastCard = cardId;
       group.userData.pendingJohnCastReleaseSeconds = releaseSeconds;
     }
   }
@@ -9563,7 +9591,7 @@ function playJohnCast(
     callbacks: [impact],
     target: target.clone(),
     targetId: presentation?.targetId,
-    fallbackReleaseAt: performance.now() + releaseSeconds * 1000 / johnAttackPlaybackRate(animation),
+    fallbackReleaseAt: performance.now() + releaseSeconds * 1000 / (own ? 1 : johnAttackPlaybackRate(animation)),
     projectile: presentation?.projectile ?? (!spirit && johnAttackUsesProjectile(cardId)),
     beam: !spirit && animation === 'BlessedBeam' ? cardId === 'blessed-might' ? 'might' : 'light' : false,
     released: false,
@@ -9576,7 +9604,7 @@ function launchJohnCastProjectile(playerId: PlayerId, wait: JohnCastWait, time: 
   const character = dummyGroups.get(playerId);
   const state = character?.userData.johnNormalAnimation as JohnAnimationState | undefined;
   character?.updateWorldMatrix(true, true);
-  const staffHead = state?.staff?.getObjectByName('JohnChristScepterHeadSocket');
+  const staffHead = state && johnCastPoint(state);
   const hand = state?.model.getObjectByName('RightHand');
   const from = staffHead?.getWorldPosition(new THREE.Vector3())
     ?? hand?.getWorldPosition(new THREE.Vector3())
@@ -9634,6 +9662,7 @@ function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
     if (group) {
       delete group.userData[wait.spirit ? 'pendingJohnSpiritAttack' : 'pendingJohnCast'];
       delete group.userData[wait.spirit ? 'pendingJohnSpiritAttackReleaseSeconds' : 'pendingJohnCastReleaseSeconds'];
+      delete group.userData[wait.spirit ? 'pendingJohnSpiritAttackCard' : 'pendingJohnCastCard'];
     }
     if (wait.beam) {
       const origin = johnBeamOrigin(playerId, wait.target);
@@ -9690,10 +9719,21 @@ function updateJohnCastProjectiles(time: number, frameDeltaMs: number) {
   }
 }
 
+/** Cards without an attack: The Pope and Fremen have a clip for each. Everyone else ignores this. */
+function playOwnRigGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+  playPopeGesture(playerId, cardId, toward);
+  playFremenGesture(playerId, cardId, toward);
+}
+
+/** The head of his scepter, or the hand with which The Pope throws the light. */
+function johnCastPoint(state: JohnAnimationState) {
+  return state.pope?.castPoint ?? state.staff?.getObjectByName('JohnChristScepterHeadSocket');
+}
+
 function johnBeamOrigin(playerId: PlayerId, fallback: THREE.Vector3) {
   const group = dummyGroups.get(playerId);
   const state = group?.userData.johnNormalAnimation as JohnAnimationState | undefined;
-  return state?.staff?.getObjectByName('JohnChristScepterHeadSocket')?.getWorldPosition(new THREE.Vector3())
+  return (state && johnCastPoint(state))?.getWorldPosition(new THREE.Vector3())
     ?? group?.localToWorld(new THREE.Vector3(0, 1.8, -0.5))
     ?? fallback.clone();
 }
@@ -9752,9 +9792,11 @@ function enemyAttackAnimationActive(defenderId: PlayerId, time: number) {
 function startJohnBlessingAnimation(state: JohnAnimationState, presentation: BlessingPresentation, time: number) {
   const action = state.actions.Blessing;
   if (!action || !johnAnimationAvailableInForm('Blessing', state.spirit)) return false;
-  playCharacterClip(state, 'Blessing', 0.08).setEffectiveTimeScale(1);
+  const own = state.pope?.prepareBlessing(state, presentation.cardId);
+  const clip = playCharacterClip(state, 'Blessing', own ? 0.16 : 0.08).setEffectiveTimeScale(1);
+  if (own) clip.time = own.from;
   state.blessing = { presentation };
-  presentation.finishBy = time + action.getClip().duration * 1000 + 900;
+  presentation.finishBy = time + (own ? own.end - own.from : action.getClip().duration) * 1000 + 900;
   if (state.staff) applyJohnScepterPose(state.staff, 'Blessing');
   return true;
 }
@@ -9785,7 +9827,7 @@ function finishBlessingPresentation(presentation: BlessingPresentation, state?: 
   if (state?.blessing?.presentation === presentation) {
     state.blessing = undefined;
     if (state.current === 'Blessing' && state.deathEndsAt === undefined) {
-      playCharacterClip(state, 'Idle', 0.16).setEffectiveTimeScale(1);
+      playCharacterClip(state, 'Idle', state.pope ? 0.3 : 0.16).setEffectiveTimeScale(1);
       if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
     }
   }
@@ -9835,17 +9877,14 @@ function updateLoganPowerWaits(time: number) {
     const group = dummyGroups.get(playerId);
     const state = group?.userData.wizardAnimation as WizardAnimationState | undefined;
     if (!state?.powerRaised) {
-      const action = state?.actions.Power;
-      const raising = state?.current === 'Power' && state.power && action?.isRunning()
-        && state.mixer.timeScale > 0 && action.getEffectiveTimeScale() > 0;
-      if (raising || time < wait.fallbackAt || (!state && group?.userData.characterModelLoadSettled === false && time < wait.deadline)) continue;
+      if (state?.raising || time < wait.fallbackAt || (!state && group?.userData.characterModelLoadSettled === false && time < wait.deadline)) continue;
       debugRecorder.event('animation.cast-fallback', { playerId, character: 'magician', cardId: wait.cardId,
         reason: !state ? 'missing-rig' : 'interrupted', current: state?.current });
     }
     loganPowerWaits.delete(playerId);
     // A different targeting pose may already own the hands.
     if (!state?.power?.targetKind) {
-      const interrupted = state?.power && state.current === 'Power' && !state.powerRaised;
+      const interrupted = state?.casting && !state.powerRaised;
       applyWizardPowerVisualIntent({ kind: interrupted ? 'cancel' : 'resolve', playerId });
     }
     wait.launch();
@@ -9869,12 +9908,13 @@ function playLoganSpell(playerId: PlayerId, cardId: LoganSpell, target: THREE.Ve
 function beginLoganSpell(playerId: PlayerId, cardId: LoganSpell, to: THREE.Vector3, consume: boolean,
   impact: (index: number, last: boolean) => void, bonusHit: boolean) {
   const now = performance.now();
-  applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: to, hold: true,
+  applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: to, hold: true, spell: cardId,
     lowerSeconds: cardId === 'mana-barrage' ? 0.38 : undefined });
   loganPowerWaits.set(playerId, { cardId, fallbackAt: now + ARCHMAGE_RAISE_SECONDS * 1000, deadline: now + ATTACK_IMPACT_TIMEOUT_MS, launch: () => {
     const group = dummyGroups.get(playerId);
     const startedAt = performance.now();
-    const hand = group?.getObjectByName('mixamorigLeftHand');
+    const rig = group?.userData.wizardAnimation as WizardAnimationState | undefined;
+    const hand = (rig as LoganAnimation | undefined)?.castPoint ?? group?.getObjectByName('mixamorigLeftHand');
     group?.updateWorldMatrix(true, true);
     const from = hand?.getWorldPosition(new THREE.Vector3())
       ?? (group?.position ?? worldPosition(gameState.players[playerId].position)).clone().add(new THREE.Vector3(0, 1.35, 0));
@@ -9908,9 +9948,9 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
   }
   const group = dummyGroups.get(playerId);
   if (group?.userData.character === 'magician' && target) {
-    applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: target.clone().add(new THREE.Vector3(0, 1.05, 0)), hold: false });
+    applyWizardPowerVisualIntent({ kind: 'cast', playerId, target: target.clone().add(new THREE.Vector3(0, 1.05, 0)), hold: false, spell: cardId });
     const wizard = group.userData.wizardAnimation as WizardAnimationState | undefined;
-    return wizard ? ARCHMAGE_RAISE_SECONDS * 1000 : 650;
+    return wizard ? wizard.castSeconds * 1000 : 650;
   }
   if (group?.userData.character === 'merylin') {
     playMerylinSwing(playerId, impact, merylinWeaponForCard(cardId), target);
@@ -9940,7 +9980,7 @@ function playBoxAttack(playerId: PlayerId, impact: () => void = () => {}, cardId
     }
     return 0;
   }
-  const obiWanClip = player ? obiWanAttackClip(player.character, player.lightsaberBuff, cardId) : null;
+  const obiWanClip = player ? obiWanAttackFor(player.id, cardId) : null;
   if (obiWanClip) {
     playObiWanAttack(playerId, obiWanClip, impact);
     return Number.POSITIVE_INFINITY;
@@ -10247,9 +10287,10 @@ function playAvailableDeathAnimation(playerId: PlayerId, startedAt: number) {
   if (group.userData.character === 'merylin' && group.userData.merylinAnimation) {
     return (group.userData.merylinAnimation as MerylinAnimation).die(startedAt);
   }
-  if (group.userData.character === 'john-christ' && group.userData.johnSpiritAnimation) {
-    updateSpiritFormVisual(group, true);
-    const state = group.userData.johnSpiritAnimation as JohnAnimationState;
+  const ownFall = group.userData.character === 'john-christ' && popeFallsAsHimself(group, playerId);
+  if (group.userData.character === 'john-christ' && (ownFall || group.userData.johnSpiritAnimation)) {
+    if (!ownFall) updateSpiritFormVisual(group, true);
+    const state = (ownFall ? group.userData.johnNormalAnimation : group.userData.johnSpiritAnimation) as JohnAnimationState;
     if (state.deathEndsAt !== undefined) return state.deathEndsAt;
     state.attack = undefined;
     state.mixer.stopAllAction();
@@ -10596,8 +10637,9 @@ function characterFacingRotation(group: THREE.Group, dx: number, dz: number) {
   return Math.atan2(dx, dz) + (group.userData.facingSide === 'negative-z' ? Math.PI : 0);
 }
 
-function obiWanAttackFacingRotation(group: THREE.Group, dx: number, dz: number, clip: ObiWanAttackClip) {
-  return characterFacingRotation(group, dx, dz) + OBI_WAN_ATTACK_FACING_OFFSET_RADIANS[clip];
+function obiWanAttackFacingRotation(group: THREE.Group, dx: number, dz: number, clip: AnyObiWanAttackClip) {
+  // Fremen's clips already point at his enemy.
+  return characterFacingRotation(group, dx, dz) + (fremenAttack(clip) ? 0 : OBI_WAN_ATTACK_FACING_OFFSET_RADIANS[clip as ObiWanAttackClip]);
 }
 
 function installImportedShield(root: THREE.Group, asset: Awaited<ReturnType<GLTFLoader['loadAsync']>>) {
@@ -10637,12 +10679,22 @@ function createOrkkShieldObject() {
   return root;
 }
 
-type WizardAnimationState = ArchmageAnimation;
+type WizardAnimationState = ArchmageAnimation | LoganAnimation;
 type WizardPowerRuntime = ArchmagePower;
 let longHatLoganAsset: ReturnType<GLTFLoader['loadAsync']> | null = null;
 
 function loadLongHatLoganAsset() {
   return longHatLoganAsset ??= loadGameModel(`${import.meta.env.BASE_URL}models/celestial-archmage.glb?v=20261008-1`);
+}
+
+/** The Comet Chaser, The Pope and Fremen bring their own rigs and clips. Without them the classic model appears. */
+async function loadOwnFigure(path: string) {
+  try {
+    return await loadGameModel(path);
+  } catch (error) {
+    console.warn(`Failed to load ${path}; showing the classic model.`, error);
+    return undefined;
+  }
 }
 
 function disposeTemporaryCharacterBody(body: THREE.Group) {
@@ -10657,16 +10709,17 @@ function attachLongHatLoganModel(...args: Parameters<typeof attachLongHatLoganMo
 async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group, look: CharacterLook) {
   await prepareGameResources(undefined, ['magician']);
   try {
-    const asset = await loadLongHatLoganAsset();
-    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton.
-    const chosen = await loadCharacterLook('magician', look);
+    const comet = look === 'comet' ? await loadOwnFigure(LOGAN_COMET_MODEL) : undefined;
+    const asset = comet ?? await loadLongHatLoganAsset();
     if (body.parent !== root) return;
-    const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
+    const model = cloneSkeleton(asset.scene) as THREE.Group;
     model.name = 'LongHatLoganImportedModel';
-    model.scale.setScalar(ARCHMAGE_SCALE);
+    model.scale.setScalar(comet ? LOGAN_SCALE : ARCHMAGE_SCALE);
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = true;
+      // His fall, leaps and flying cape leave the small bind-pose bounds.
+      if (comet) child.frustumCulled = false;
       // Logan's thin, double-sided skinned surfaces self-shadow as dense bands
       // in Three.js. Keep his cast silhouette without rendering that shadow acne.
       child.receiveShadow = false;
@@ -10676,7 +10729,8 @@ async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group,
     });
     disposeTemporaryCharacterBody(body);
     body.add(model);
-    root.userData.wizardAnimation = new ArchmageAnimation(model, asset.animations, SPELLBLOCK_ASSEMBLY_MS / 1000);
+    root.userData.wizardAnimation = comet ? new LoganAnimation(model, asset.animations)
+      : new ArchmageAnimation(model, asset.animations, SPELLBLOCK_ASSEMBLY_MS / 1000);
     root.userData.deathAnimationAvailable = true;
 
     const playerId = root.userData.playerId as PlayerId | undefined;
@@ -10693,6 +10747,15 @@ async function attachLongHatLoganModelImpl(root: THREE.Group, body: THREE.Group,
   } finally {
     root.userData.characterModelLoadSettled = true;
   }
+}
+
+/** The Comet Chaser has a gesture for each defence and for Preparation; the classic Logan stands still. */
+function playLoganGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+  const group = dummyGroups.get(playerId);
+  const rig = group?.userData.wizardAnimation as WizardAnimationState | undefined;
+  if (!group || !(rig instanceof LoganAnimation) || !rig.perform(cardId) || !toward) return;
+  const dx = toward.x - group.position.x, dz = toward.z - group.position.z;
+  if (Math.abs(dx) + Math.abs(dz) > .0001) group.rotation.y = Math.atan2(dx, dz);
 }
 
 function finishWizardPowerAnimation(group: THREE.Group, state: WizardAnimationState) {
@@ -10750,6 +10813,7 @@ function applyWizardPowerVisualIntent(intent: WizardPowerVisualIntent) {
   state.startPower({
     phase: intent.hold ? 'playing' : 'resolving',
     holdAtEnd: intent.hold,
+    spell: intent.spell,
     lowerSeconds: intent.lowerSeconds,
     targetKind: intent.targetKind,
     targetId: intent.targetId,
@@ -10907,8 +10971,10 @@ function spawnPerkUseLabel(event: PerkUseEvent) {
     const victim = event.targetId ? gameState.players[event.targetId] : undefined;
     playWrecknaSpell(event.playerId, lichPerk, victim && worldPosition(victim.position));
   }
+  if (event.cardId) playOwnRigGesture(event.playerId, event.cardId);
   if (event.cardId === 'preparation') {
     const character = dummyGroups.get(event.playerId);
+    playLoganGesture(event.playerId, 'preparation');
     if (character) loganAttackVisuals.push(new PreparationVisual(scene, character.position,
       performance.now(), event.level ?? 1, character));
   }
@@ -11671,8 +11737,13 @@ type JohnAnimationState = {
   model: THREE.Group;
   spirit: boolean;
   mixer: THREE.AnimationMixer;
-  actions: Record<JohnAnimationName, THREE.AnimationAction>;
-  current: JohnAnimationName;
+  /** The classic rig leaves the last two slots empty. */
+  actions: Record<JohnClipSlot, THREE.AnimationAction>;
+  current: JohnClipSlot;
+  /** The Pope's own rig. His scepter is one of its bones, so `staff` stays empty. */
+  pope?: PopeRig;
+  /** Spirit Form's own rig. The earlier model leaves it empty. */
+  ghost?: SpiritRig;
   body: THREE.Group;
   healthAnchor: THREE.Object3D;
   staff?: THREE.Object3D;
@@ -11747,16 +11818,18 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
   await prepareGameResources(undefined, ['john-christ']);
   root.userData.characterModelLoadSettled = false;
   try {
-    const asset = await (spirit ? (johnSpiritAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ-spirit.glb?v=20260911-1`).catch((error) => { johnSpiritAssetPromise = null; throw error; })) : (johnAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ.glb?v=20260922-7`).catch((error) => { johnAssetPromise = null; throw error; })));
+    const own = spirit ? SPIRIT_OF_JUSTICE ? await loadOwnFigure(SPIRIT_MODEL) : undefined
+      : look === 'pope' ? await loadOwnFigure(POPE_MODEL) : undefined;
+    const asset = own ?? await (spirit ? (johnSpiritAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ-spirit.glb?v=20260911-1`).catch((error) => { johnSpiritAssetPromise = null; throw error; })) : (johnAssetPromise ??= loadGameModel(`${import.meta.env.BASE_URL}models/john-christ.glb?v=20260922-7`).catch((error) => { johnAssetPromise = null; throw error; })));
     // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton. Spirit Form has one model.
-    const chosen = spirit ? undefined : await loadCharacterLook('john-christ', look);
+    const chosen = spirit || own || look === 'pope' ? undefined : await loadCharacterLook('john-christ', look);
     if (body.parent !== root) return;
     const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
     model.name = spirit ? 'JohnChristSpiritModel' : 'JohnChristImportedModel';
     model.rotation.y = Math.PI;
-    model.scale.setScalar(JOHN_MODEL_SCALE);
+    model.scale.setScalar(own ? spirit ? SPIRIT_SCALE : POPE_SCALE : JOHN_MODEL_SCALE);
     let staff: THREE.Object3D | undefined;
-    if (!spirit) {
+    if (!spirit && !own) {
       try {
         const scepterAsset = await loadJohnScepterAsset();
         const hand = model.getObjectByName('RightHand');
@@ -11785,8 +11858,10 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
       }
     }
     const mixer = new THREE.AnimationMixer(model);
-    const actions = {} as Record<JohnAnimationName, THREE.AnimationAction>;
-    for (const name of Object.keys(JOHN_CLIPS) as JohnAnimationName[]) {
+    const pope = own && !spirit ? new PopeRig(model, mixer, own.animations) : undefined;
+    const ghost = own && spirit ? new SpiritRig(model, mixer, own.animations) : undefined;
+    const actions = pope?.actions ?? ghost?.actions ?? {} as Record<JohnClipSlot, THREE.AnimationAction>;
+    if (!own) for (const name of Object.keys(JOHN_CLIPS) as JohnAnimationName[]) {
       // Only the normal rig has these casts. clipAction caches by source
       // clip, so assigning them Unsteady_Walk would turn Walk into LoopOnce.
       if (!johnAnimationAvailableInForm(name, spirit)) continue;
@@ -11818,9 +11893,14 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = true;
       child.receiveShadow = false;
+      // His kneeling and his fall leave the small bind-pose bounds.
+      if (own) child.frustumCulled = false;
       child.material = Array.isArray(child.material) ? child.material.map((m) => m.clone()) : child.material.clone();
     });
-    model.traverse(child => {
+    if (ghost) {
+      model.userData.spiritRig = ghost;
+      ghost.dress();
+    } else model.traverse(child => {
       if (child instanceof THREE.Mesh) {
         for (const material of Array.isArray(child.material) ? child.material : [child.material]) setJohnSpiritTransparency(material, spirit);
       }
@@ -11829,28 +11909,31 @@ async function attachJohnModelImpl(root: THREE.Group, body: THREE.Group, spirit 
     body.add(model);
     actions.Idle.play();
     mixer.update(0);
-    const healthAnchor = attachJohnHealthAnchor(model);
-    const deathClip = spirit ? asset.animations.find(c => c.name === 'Dead') : undefined;
+    const healthAnchor = pope?.healthAnchor ?? ghost?.healthAnchor ?? attachJohnHealthAnchor(model);
+    const deathClip = spirit || own ? asset.animations.find(c => c.name === 'Dead') : undefined;
     if (spirit && !deathClip) throw new Error('Spirit model is missing Dead');
     const death = deathClip ? mixer.clipAction(deathClip).setLoop(THREE.LoopOnce, 1) : undefined;
     if (death) death.clampWhenFinished = true;
-    const state: JohnAnimationState = { mixer, actions, current: 'Idle', body, model, spirit, healthAnchor, death, staff, routeDistance: 0 };
+    const state: JohnAnimationState = { mixer, actions, current: 'Idle', body, model, spirit, healthAnchor, death, staff, pope, ghost, routeDistance: 0 };
     root.userData[spirit ? 'johnSpiritAnimation' : 'johnNormalAnimation'] = state;
     if (!spirit) root.userData.johnAnimation = state;
     if (!spirit && root.userData.pendingJohnCast) {
       const pendingJohnCast = root.userData.pendingJohnCast as JohnAttackAnimationName;
       const pendingJohnCastReleaseSeconds = Number(root.userData.pendingJohnCastReleaseSeconds);
+      const pendingJohnCastCard = root.userData.pendingJohnCastCard as string | undefined;
       delete root.userData.pendingJohnCast;
+      delete root.userData.pendingJohnCastCard;
       delete root.userData.pendingJohnCastReleaseSeconds;
-      startJohnCastAnimation(state, pendingJohnCast);
-      if (state.attack && Number.isFinite(pendingJohnCastReleaseSeconds)) state.attack.releaseSeconds = pendingJohnCastReleaseSeconds;
+      startJohnCastAnimation(state, pendingJohnCast, pendingJohnCastCard);
+      if (!pope && state.attack && Number.isFinite(pendingJohnCastReleaseSeconds)) state.attack.releaseSeconds = pendingJohnCastReleaseSeconds;
     }
     if (spirit && root.userData.pendingJohnSpiritAttack) {
       const releaseSeconds = Number(root.userData.pendingJohnSpiritAttackReleaseSeconds);
       delete root.userData.pendingJohnSpiritAttack;
       delete root.userData.pendingJohnSpiritAttackReleaseSeconds;
-      startJohnCastAnimation(state, 'Attack');
-      if (state.attack && Number.isFinite(releaseSeconds)) state.attack.releaseSeconds = releaseSeconds;
+      startJohnCastAnimation(state, 'Attack', root.userData.pendingJohnSpiritAttackCard as string | undefined);
+      delete root.userData.pendingJohnSpiritAttackCard;
+      if (!ghost && state.attack && Number.isFinite(releaseSeconds)) state.attack.releaseSeconds = releaseSeconds;
     }
     model.visible = !spirit;
     if (playerId) updateSpiritFormVisual(root, Boolean(gameState.players[playerId].spiritForm));
@@ -11867,21 +11950,22 @@ function advanceJohnAttack(state: JohnAnimationState, playerId: PlayerId | undef
   const action = state.actions[attack.animation];
   const wait = playerId ? johnCastWaits.get(playerId) : undefined;
   const ownWait = wait?.spirit === state.spirit ? wait : undefined;
+  const beam = state.pope?.attack ?? { hold: JOHN_BLESSED_BEAM_HOLD_SECONDS, recover: JOHN_BLESSED_BEAM_RECOVERY_SECONDS };
   if (attack.animation === 'BlessedBeam' && !attack.beamRecoveryStarted) {
     if (ownWait) attack.beamWait = ownWait;
     if (state.current === attack.animation && canAdvanceClip(action)) {
-      const toHold = Math.max(0, (JOHN_BLESSED_BEAM_HOLD_SECONDS - action.time) / JOHN_BLESSED_BEAM_SPEED);
+      const toHold = Math.max(0, (beam.hold - action.time) / (state.pope ? 1 : JOHN_BLESSED_BEAM_SPEED));
       state.mixer.update(Math.min(deltaSeconds, toHold));
       attack.releaseReached ||= action.time >= attack.releaseSeconds;
-      if (action.time < JOHN_BLESSED_BEAM_HOLD_SECONDS - 1e-6) return;
+      if (action.time < beam.hold - 1e-6) return;
     }
-    if (state.current === attack.animation && action.isScheduled() && action.enabled && action.time >= JOHN_BLESSED_BEAM_HOLD_SECONDS - 1e-6) {
+    if (state.current === attack.animation && action.isScheduled() && action.enabled && action.time >= beam.hold - 1e-6) {
       // Keep the staff attached to this specific beam through its fade.
       // Only this authored pose is a deliberate pause.
       action.paused = Boolean(ownWait || johnBlessedBeams.some(beam => beam.wait === attack.beamWait));
       if (action.paused) return;
       attack.beamRecoveryStarted = true;
-      action.time = JOHN_BLESSED_BEAM_RECOVERY_SECONDS;
+      action.time = beam.recover;
       state.mixer.update(0);
       return;
     }
@@ -11897,8 +11981,40 @@ function advanceJohnAttack(state: JohnAnimationState, playerId: PlayerId | undef
   if (attack.releaseReached && ownWait?.released === false) return;
   state.attack = undefined;
   if (state.current !== attack.animation) return;
-  playCharacterClip(state, 'Idle', 0.08).setEffectiveTimeScale(1);
+  playCharacterClip(state, 'Idle', state.ghost ? 0.2 : 0.08).setEffectiveTimeScale(1);
   if (state.staff) applyJohnScepterPose(state.staff, 'Idle');
+}
+
+/** Something good has reached John: in Spirit Form his eyes begin to burn. He gathers himself for it unless he is busy. */
+function blessSpirit(playerId: PlayerId) {
+  const group = dummyGroups.get(playerId);
+  const state = group?.userData.johnSpiritAnimation as JohnAnimationState | undefined;
+  if (!group?.userData.spiritVisualTarget || !state?.ghost || state.deathEndsAt !== undefined) return;
+  const free = !state.attack && state.current !== 'Walk' && state.current !== 'Run' && !movementAnimations.has(playerId);
+  if (state.ghost.bless(state, free)) playCharacterClip(state, 'Gesture', 0.14).setEffectiveTimeScale(1);
+}
+
+/** Struck down in his own shape, The Pope dies in it: only he has a fall of his own. Everyone else leaves as a spirit. */
+function popeFallsAsHimself(group: THREE.Group, playerId: PlayerId) {
+  const normal = group.userData.johnNormalAnimation as JohnAnimationState | undefined;
+  return Boolean(normal?.pope && normal.death && !group.userData.spiritVisualTarget && gameState.players[playerId]?.hp <= 0);
+}
+
+/** A defence, a perk or a blow taken. Attacks, Blessings and his steps go first. */
+function playPopeGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+  const group = dummyGroups.get(playerId);
+  const state = group?.userData.johnAnimation as JohnAnimationState | undefined;
+  if (!group || !state || state.attack || state.blessing || state.deathEndsAt !== undefined) return;
+  if (cardId === 'hit' && state.current !== 'Idle' && state.current !== 'Ambient') return;
+  if (state.ghost && cardId === 'hit') {
+    state.ghost.prepareHit(state);
+    playCharacterClip(state, 'Gesture', 0.06).setEffectiveTimeScale(1);
+  }
+  if (!state.pope) return;
+  const from = state.pope.prepareGesture(state, cardId);
+  if (from === undefined) return;
+  playCharacterClip(state, 'Gesture', cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1).time = from;
+  if (toward) group.rotation.y = characterFacingRotation(group, toward.x - group.position.x, toward.z - group.position.z);
 }
 
 function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined, deltaSeconds: number) {
@@ -11908,7 +12024,7 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
     if (playerId) {
       const player = gameState.players[playerId];
       const pending = pendingSpiritVisualAttack(playerId);
-      const desired = spiritVisualDesired(
+      const desired = !popeFallsAsHimself(group, playerId) && spiritVisualDesired(
         player.spiritForm,
         player.hp <= 0,
         pending?.cardInstanceId,
@@ -11925,11 +12041,13 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
     const blend = advanceSpiritBlend(group.userData.spiritVisualBlend ?? 0, active, deltaSeconds);
     group.userData.spiritVisualBlend = blend;
     applySpiritBlend(normal.model, spirit.model, normal.body, blend);
+    spirit.ghost?.update(deltaSeconds, spirit.deathEndsAt === undefined ? undefined : spirit.death!.time);
     // The cast belongs to the rig that started it. A form change during a
     // reveal cannot strand its release marker or recovery on a hidden rig.
     const outgoing = active ? normal : spirit;
     if (outgoing.attack) advanceJohnAttack(outgoing, playerId, deltaSeconds);
     else if (blend > 0 && blend < 1) outgoing.mixer.update(deltaSeconds);
+    else if ((active || spirit.ghost) && (outgoing.current === 'Gesture' || outgoing.current === 'Ambient')) playCharacterClip(outgoing, 'Idle', 0);
   }
   const state = group.userData.johnAnimation as JohnAnimationState | undefined;
   if (!state) return;
@@ -11945,19 +12063,29 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
     state.mixer.update(deltaSeconds);
     const action = state.actions.Blessing;
     const presentation = state.blessing.presentation;
-    if (!action.isRunning() || action.time >= action.getClip().duration - 1 / 120) finishBlessingPresentation(presentation, state);
-    else if (action.time >= JOHN_BLESSING_RELEASE_SECONDS) releaseBlessingPresentation(presentation);
+    const own = state.pope?.blessing;
+    if (!action.isRunning() || action.time >= (own?.end ?? action.getClip().duration) - 1 / 120) finishBlessingPresentation(presentation, state);
+    else if (action.time >= (own?.release ?? JOHN_BLESSING_RELEASE_SECONDS)) releaseBlessingPresentation(presentation);
     return;
   }
   const movement = playerId ? movementAnimations.get(playerId) : undefined;
   const now = performance.now();
   const walking = movement && now >= movement.startedAt && !movement.forced && !movement.teleport && !movement.verticalOnly && !isCharacterSliding(movement, now);
-  const next: JohnAnimationName = walking ? state.spirit ? 'Walk' : johnMovementClip(movement.travelSquares ?? movement.path?.length ?? 1, movement.fastRun) : 'Idle';
+  const squares = movement?.travelSquares ?? movement?.path?.length ?? 1;
+  let next: JohnClipSlot = walking ? state.ghost ? spiritGait(squares) : state.spirit ? 'Walk' : johnMovementClip(squares, movement.fastRun) : 'Idle';
+  if ((state.pope || state.ghost) && !walking) {
+    const performing = (state.current === 'Gesture' || state.current === 'Ambient') && canAdvanceClip(state.actions[state.current])
+      && state.actions[state.current].time < state.actions[state.current].getClip().duration - 1 / 120;
+    if (performing) next = state.current;
+    else if (!playerId || group.userData.holdIdle || movement) state.pope?.rest();
+    else if (state.pope?.prepareAmbient(state, deltaSeconds)) next = 'Ambient';
+  } else state.pope?.rest();
   if (state.current !== next) {
-    playCharacterClip(state, next, 0.1).setEffectiveTimeScale(1);
-    if (!state.spirit && state.staff) applyJohnScepterPose(state.staff, next);
+    playCharacterClip(state, next, state.ghost ? 0.26 : state.pope ? 0.18 : 0.1).setEffectiveTimeScale(1);
+    if (!state.spirit && state.staff && next !== 'Gesture' && next !== 'Ambient') applyJohnScepterPose(state.staff, next);
   }
-  if (walking && next !== 'Idle') {
+  // Nothing under a floating robe has to keep step with the ground.
+  if (walking && !state.ghost && (next === 'Walk' || next === 'Run')) {
     if (state.movementStartedAt !== movement.startedAt) {
       state.movementStartedAt = movement.startedAt;
       let previous = movement.from;
@@ -11968,7 +12096,7 @@ function updateJohnAnimation(group: THREE.Group, playerId: PlayerId | undefined,
       }
     }
     const action = state.actions[next];
-    const rate = state.spirit ? johnSpiritPlaybackRate(state.routeDistance, movement.duration, state.body.scale.x) : johnPlaybackRate(next, state.routeDistance, movement.duration, state.body.scale.x);
+    const rate = state.spirit ? johnSpiritPlaybackRate(state.routeDistance, movement.duration, state.body.scale.x) : (state.pope ? popePlaybackRate : johnPlaybackRate)(next, state.routeDistance, movement.duration, state.body.scale.x);
     // Board travel owns the gait phase. The mixer only needs to sample this
     // pose once while advancing fades and any outgoing action.
     action.paused = true;
@@ -12142,9 +12270,11 @@ function updateStoicShellHealAnimations(time: number) {
 type ObiWanAnimationState = {
   mixer: THREE.AnimationMixer;
   actions: Record<string, THREE.AnimationAction>;
-  current: 'Idle' | 'CasualWalkOneCell' | 'Walking' | 'Running' | 'RunFast' | 'Power' | 'Dead' | ObiWanAttackClip | typeof OBI_WAN_DANCE_THROUGH_CLIP | typeof OBI_WAN_FLIP_CLIP;
+  current: string;
+  /** Fremen's own rig, with the same board state. */
+  fremen?: FremenRig;
   power?: ObiWanPowerRuntime;
-  attack?: { clip: ObiWanAttackClip; impactReached: boolean; finished?: boolean };
+  attack?: { clip: ObiWanAttackClip | FremenAttackClip; impactReached: boolean; finished?: boolean };
   danceThrough?: { holding: boolean; stepStartFrame: number; stepEndFrame: number };
   flip?: CharacterMovementAnimation;
   deathEndsAt?: number;
@@ -12166,6 +12296,39 @@ const OBI_WAN_RUN_TIME_SCALE = 1.1;
 const OBI_WAN_RUN_FRAMES_PER_CELL = 8;
 const OBI_WAN_RUN_FAST_TIME_SCALE = 1.1;
 const OBI_WAN_RUN_FAST_FRAMES_PER_CELL = 6;
+
+type AnyObiWanAttackClip = ObiWanAttackClip | FremenAttackClip;
+/** Fremen has a clip for each attack card; the other looks share the classic three. */
+function obiWanAttackFor(playerId: PlayerId, cardId: string | undefined): AnyObiWanAttackClip | null {
+  const player = gameState.players[playerId];
+  if (!player) return null;
+  if (player.character === 'shinobi' && characterLookFor(gameState, playerId, 'shinobi') === 'fremen') return fremenAttackClip(player.lightsaberBuff, cardId);
+  return obiWanAttackClip(player.character, player.lightsaberBuff, cardId);
+}
+/** Seconds from the start of an attack to its blow. */
+function obiWanHitDelay(clip: AnyObiWanAttackClip) {
+  const own = fremenAttack(clip);
+  return own ? own.hit - own.from : OBI_WAN_ATTACK_HIT_SECONDS[clip as ObiWanAttackClip];
+}
+const obiWanCutsLegs = (clip: AnyObiWanAttackClip) => clip === OBI_WAN_CUT_THEM_LEGS_CLIP || clip === 'Fremen_Cut_Them_Legs';
+
+/** Back to standing: Fremen keeps a lit saber in his hand. */
+function restObiWan(state: ObiWanAnimationState, fade: number) {
+  playCharacterClip(state, state.fremen?.rest ?? 'Idle', state.fremen ? Math.max(.22, fade) : fade);
+}
+
+/** A defence, a perk or a blow taken. Attacks, powers and his steps go first. */
+function playFremenGesture(playerId: PlayerId, cardId: string, toward?: THREE.Vector3) {
+  const group = dummyGroups.get(playerId);
+  const state = group?.userData.obiWanAnimation as ObiWanAnimationState | undefined;
+  const gesture = FREMEN_GESTURES[cardId], rig = state?.fremen;
+  if (!group || !state || !rig || !gesture || state.attack && !state.attack.finished || state.power || state.danceThrough || state.flip || state.deathEndsAt !== undefined) return;
+  if (cardId === 'hit' && state.current !== rig.rest) return;
+  rig.stir();
+  rig.performing = gesture;
+  playCharacterClip(state, gesture.clip, cardId === 'hit' ? 0.06 : 0.12).setEffectiveTimeScale(1);
+  if (toward) group.rotation.y = characterFacingRotation(group, toward.x - group.position.x, toward.z - group.position.z);
+}
 
 function obiWanRunningDuration(travelSquares: number) {
   return Math.max(0, travelSquares) * OBI_WAN_RUN_FRAMES_PER_CELL / OBI_WAN_WALK_FPS / OBI_WAN_RUN_TIME_SCALE * 1000;
@@ -12302,7 +12465,7 @@ function updateObiWanLightsaberAnimation(group: THREE.Group, deltaSeconds: numbe
   // must finish before the blade starts extending.
   const { target, progress } = obiWanLightsaberFrame(
     Boolean(group.userData.obiWanLightsaberTarget),
-    animation ? animation.attack?.clip : fallbackClip,
+    (animation ? animation.attack?.clip : fallbackClip) as ObiWanAttackClip | undefined,
     animation ? Boolean(animation.attack?.finished) : performance.now() >= Number(group.userData.obiWanAttackEndsAt ?? 0),
     group.userData.obiWanLightsaberProgress as number | undefined,
     deltaSeconds,
@@ -12328,6 +12491,9 @@ function updateObiWanLightsaberAnimation(group: THREE.Group, deltaSeconds: numbe
     const light = group.getObjectByName(lightName) as THREE.PointLight | undefined;
     if (light) light.intensity = Number(light.userData.activeIntensity ?? 0) * progress;
   }
+  if (!animation?.fremen) return;
+  animation.fremen.armed = target > 0;
+  animation.fremen.showBlade(animation, progress);
 }
 
 function updateObiWanLightsaberLightPosition(group: THREE.Group) {
@@ -12388,8 +12554,9 @@ function beginObiWanCancellationReturn(playerId: PlayerId, targetCell: Cell, pat
   const state = group.userData.obiWanAnimation as ObiWanAnimationState | undefined;
   if (!state) return;
   state.mixer.stopAllAction();
-  state.actions.Running.reset().play();
-  state.current = 'Running';
+  state.current = state.fremen?.gait(travelSquares) ?? 'Running';
+  state.fremen?.stir();
+  state.actions[state.current].reset().setEffectiveWeight(1).play();
 }
 
 function loadObiWanAsset() {
@@ -12406,17 +12573,20 @@ function attachObiWanModel(...args: Parameters<typeof attachObiWanModelImpl>) {
 async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playerColor: number, look: CharacterLook) {
   await prepareGameResources(undefined, ['shinobi']);
   try {
-    const asset = await loadObiWanAsset();
-    // Every look plays the classic model's clips; a look file holds only a figure on the same skeleton.
-    const chosen = await loadCharacterLook('shinobi', look);
+    const own = look === 'fremen' ? await loadOwnFigure(FREMEN_MODEL) : undefined;
+    const asset = own ?? await loadObiWanAsset();
+    // The other looks play the classic model's clips; their files hold only a figure on the same skeleton.
+    const chosen = look === 'fremen' ? undefined : await loadCharacterLook('shinobi', look);
     if (body.parent !== root) return;
     const model = cloneSkeleton(chosen ?? asset.scene) as THREE.Group;
     model.name = 'ObiWanImportedModel';
     model.position.y = 0;
-    model.scale.setScalar(OBI_WAN_MODEL_SCALE);
+    model.scale.setScalar(own ? FREMEN_SCALE : OBI_WAN_MODEL_SCALE);
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = true;
+      // His jumps, his fall and his flying coat leave the small bind-pose bounds.
+      if (own) child.frustumCulled = false;
       child.receiveShadow = false;
       child.material = Array.isArray(child.material)
         ? child.material.map((material) => material.clone())
@@ -12424,60 +12594,15 @@ async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playe
     });
     disposeTemporaryCharacterBody(body);
     body.add(model);
-    await prepareObiWanMeditation(root, chosen ? look : 'classic');
-    enhanceObiWanLightsaber(model, playerColor);
+    // Fremen kneels and trains with his own clips instead of the meditating figure.
+    if (own) root.userData.obiWanAnimation = fremenAnimationState(model, own.animations, playerColor);
+    else {
+      await prepareObiWanMeditation(root, chosen ? look : 'classic');
+      enhanceObiWanLightsaber(model, playerColor);
+    }
     updateObiWanLightsaberAnimation(root, 0);
-    const idleClip = asset.animations.find((clip) => clip.name === 'Idle');
-    const casualWalkClip = asset.animations.find((clip) => clip.name === 'Casual_Walk');
-    const walkingClip = asset.animations.find((clip) => clip.name === 'Walking');
-    const runningClip = asset.animations.find((clip) => clip.name === 'Running');
-    const runFastClip = asset.animations.find((clip) => clip.name === 'RunFast');
-    const powerClip = asset.animations.find((clip) => clip.name === 'Power');
-    const deadClip = asset.animations.find((clip) => clip.name === 'Dead');
-    const legKickClip = asset.animations.find((clip) => clip.name === OBI_WAN_LEG_KICK_CLIP);
-    const doubleSwingClip = asset.animations.find((clip) => clip.name === OBI_WAN_DOUBLE_SWING_CLIP);
-    const cutThemLegsClip = asset.animations.find((clip) => clip.name === OBI_WAN_CUT_THEM_LEGS_CLIP);
-    const danceThroughClip = asset.animations.find((clip) => clip.name === OBI_WAN_DANCE_THROUGH_CLIP);
-    const flipClip = asset.animations.find((clip) => clip.name === OBI_WAN_FLIP_CLIP);
-    if (!idleClip || !casualWalkClip || !walkingClip || !runningClip || !runFastClip || !powerClip || !deadClip || !legKickClip || !doubleSwingClip || !cutThemLegsClip || !danceThroughClip || !flipClip) throw new Error('Obi-Wan GLB must contain Idle, Casual_Walk, Walking, Running, RunFast, Power, Dead, Leg_Kick, Double_Swing, Cut_Them_Legs, Dance_Through, and Flip clips.');
-    const alignedCasualWalk = alignObiWanLocomotionRoot(casualWalkClip, idleClip);
-    const alignedWalking = alignObiWanLocomotionRoot(walkingClip, idleClip);
-    const alignedRunning = alignObiWanLocomotionRoot(runningClip, idleClip);
-    const alignedRunFast = alignObiWanLocomotionRoot(runFastClip, idleClip);
-    const preparedDoubleSwing = prepareObiWanInPlaceClip(doubleSwingClip, idleClip);
-    const preparedDanceThrough = prepareObiWanInPlaceClip(danceThroughClip, idleClip);
-    const oneCellWalk = THREE.AnimationUtils.subclip(alignedCasualWalk, 'CasualWalkOneCell', 0, 35, OBI_WAN_WALK_FPS);
-    const mixer = new THREE.AnimationMixer(model);
-    const actions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
-    actions.CasualWalkOneCell = mixer.clipAction(oneCellWalk);
-    actions.Walking = mixer.clipAction(alignedWalking);
-    actions.Running = mixer.clipAction(alignedRunning);
-    actions.RunFast = mixer.clipAction(alignedRunFast);
-    actions[OBI_WAN_DOUBLE_SWING_CLIP] = mixer.clipAction(preparedDoubleSwing);
-    actions[OBI_WAN_DANCE_THROUGH_CLIP] = mixer.clipAction(preparedDanceThrough);
-    actions[OBI_WAN_FLIP_CLIP] = mixer.clipAction(prepareObiWanFlipClip(flipClip, idleClip, model));
-    actions.CasualWalkOneCell.timeScale = OBI_WAN_WALK_TIME_SCALE;
-    actions.Walking.timeScale = OBI_WAN_WALKING_TIME_SCALE;
-    actions.Running.timeScale = OBI_WAN_RUN_TIME_SCALE;
-    actions.RunFast.timeScale = OBI_WAN_RUN_FAST_TIME_SCALE;
-    actions.Power.setLoop(THREE.LoopOnce, 1);
-    actions.Power.clampWhenFinished = true;
-    actions.Dead.setLoop(THREE.LoopOnce, 1);
-    actions.Dead.clampWhenFinished = true;
-    actions[OBI_WAN_LEG_KICK_CLIP].setLoop(THREE.LoopOnce, 1);
-    actions[OBI_WAN_LEG_KICK_CLIP].clampWhenFinished = true;
-    actions[OBI_WAN_DOUBLE_SWING_CLIP].setLoop(THREE.LoopOnce, 1);
-    actions[OBI_WAN_DOUBLE_SWING_CLIP].clampWhenFinished = true;
-    actions[OBI_WAN_CUT_THEM_LEGS_CLIP].setLoop(THREE.LoopOnce, 1);
-    actions[OBI_WAN_CUT_THEM_LEGS_CLIP].clampWhenFinished = true;
-    actions[OBI_WAN_DANCE_THROUGH_CLIP].setLoop(THREE.LoopRepeat, Infinity);
-    actions[OBI_WAN_DANCE_THROUGH_CLIP].clampWhenFinished = false;
-    actions[OBI_WAN_FLIP_CLIP].setLoop(THREE.LoopOnce, 1);
-    actions[OBI_WAN_FLIP_CLIP].clampWhenFinished = true;
-    actions.Idle.play();
-    mixer.update(0);
-    root.userData.obiWanAnimation = { mixer, actions, current: 'Idle' } satisfies ObiWanAnimationState;
-    const pendingObiWanAttack = root.userData.pendingObiWanAttack as ObiWanAttackClip | undefined;
+    if (!own) root.userData.obiWanAnimation = classicObiWanAnimationState(model, asset.animations);
+    const pendingObiWanAttack = root.userData.pendingObiWanAttack as AnyObiWanAttackClip | undefined;
     if (pendingObiWanAttack) {
       delete root.userData.pendingObiWanAttack;
       startObiWanAttack(root.userData.obiWanAnimation as ObiWanAnimationState, pendingObiWanAttack);
@@ -12498,8 +12623,70 @@ async function attachObiWanModelImpl(root: THREE.Group, body: THREE.Group, playe
   }
 }
 
+function fremenAnimationState(model: THREE.Group, clips: THREE.AnimationClip[], color: number): ObiWanAnimationState {
+  const mixer = new THREE.AnimationMixer(model);
+  const fremen = new FremenRig(model, mixer, clips, length => makeObiWanBladeMaterial(new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: 5.5, metalness: 0.18, roughness: 0.12 }), length), color);
+  fremen.actions.Idle.play();
+  mixer.update(0);
+  return { mixer, actions: fremen.actions, current: 'Idle', fremen };
+}
+
+function classicObiWanAnimationState(model: THREE.Group, animations: THREE.AnimationClip[]): ObiWanAnimationState {
+  const idleClip = animations.find((clip) => clip.name === 'Idle');
+  const casualWalkClip = animations.find((clip) => clip.name === 'Casual_Walk');
+  const walkingClip = animations.find((clip) => clip.name === 'Walking');
+  const runningClip = animations.find((clip) => clip.name === 'Running');
+  const runFastClip = animations.find((clip) => clip.name === 'RunFast');
+  const powerClip = animations.find((clip) => clip.name === 'Power');
+  const deadClip = animations.find((clip) => clip.name === 'Dead');
+  const legKickClip = animations.find((clip) => clip.name === OBI_WAN_LEG_KICK_CLIP);
+  const doubleSwingClip = animations.find((clip) => clip.name === OBI_WAN_DOUBLE_SWING_CLIP);
+  const cutThemLegsClip = animations.find((clip) => clip.name === OBI_WAN_CUT_THEM_LEGS_CLIP);
+  const danceThroughClip = animations.find((clip) => clip.name === OBI_WAN_DANCE_THROUGH_CLIP);
+  const flipClip = animations.find((clip) => clip.name === OBI_WAN_FLIP_CLIP);
+  if (!idleClip || !casualWalkClip || !walkingClip || !runningClip || !runFastClip || !powerClip || !deadClip || !legKickClip || !doubleSwingClip || !cutThemLegsClip || !danceThroughClip || !flipClip) throw new Error('Obi-Wan GLB must contain Idle, Casual_Walk, Walking, Running, RunFast, Power, Dead, Leg_Kick, Double_Swing, Cut_Them_Legs, Dance_Through, and Flip clips.');
+  const alignedCasualWalk = alignObiWanLocomotionRoot(casualWalkClip, idleClip);
+  const alignedWalking = alignObiWanLocomotionRoot(walkingClip, idleClip);
+  const alignedRunning = alignObiWanLocomotionRoot(runningClip, idleClip);
+  const alignedRunFast = alignObiWanLocomotionRoot(runFastClip, idleClip);
+  const preparedDoubleSwing = prepareObiWanInPlaceClip(doubleSwingClip, idleClip);
+  const preparedDanceThrough = prepareObiWanInPlaceClip(danceThroughClip, idleClip);
+  const oneCellWalk = THREE.AnimationUtils.subclip(alignedCasualWalk, 'CasualWalkOneCell', 0, 35, OBI_WAN_WALK_FPS);
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = Object.fromEntries(animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+  actions.CasualWalkOneCell = mixer.clipAction(oneCellWalk);
+  actions.Walking = mixer.clipAction(alignedWalking);
+  actions.Running = mixer.clipAction(alignedRunning);
+  actions.RunFast = mixer.clipAction(alignedRunFast);
+  actions[OBI_WAN_DOUBLE_SWING_CLIP] = mixer.clipAction(preparedDoubleSwing);
+  actions[OBI_WAN_DANCE_THROUGH_CLIP] = mixer.clipAction(preparedDanceThrough);
+  actions[OBI_WAN_FLIP_CLIP] = mixer.clipAction(prepareObiWanFlipClip(flipClip, idleClip, model));
+  actions.CasualWalkOneCell.timeScale = OBI_WAN_WALK_TIME_SCALE;
+  actions.Walking.timeScale = OBI_WAN_WALKING_TIME_SCALE;
+  actions.Running.timeScale = OBI_WAN_RUN_TIME_SCALE;
+  actions.RunFast.timeScale = OBI_WAN_RUN_FAST_TIME_SCALE;
+  actions.Power.setLoop(THREE.LoopOnce, 1);
+  actions.Power.clampWhenFinished = true;
+  actions.Dead.setLoop(THREE.LoopOnce, 1);
+  actions.Dead.clampWhenFinished = true;
+  actions[OBI_WAN_LEG_KICK_CLIP].setLoop(THREE.LoopOnce, 1);
+  actions[OBI_WAN_LEG_KICK_CLIP].clampWhenFinished = true;
+  actions[OBI_WAN_DOUBLE_SWING_CLIP].setLoop(THREE.LoopOnce, 1);
+  actions[OBI_WAN_DOUBLE_SWING_CLIP].clampWhenFinished = true;
+  actions[OBI_WAN_CUT_THEM_LEGS_CLIP].setLoop(THREE.LoopOnce, 1);
+  actions[OBI_WAN_CUT_THEM_LEGS_CLIP].clampWhenFinished = true;
+  actions[OBI_WAN_DANCE_THROUGH_CLIP].setLoop(THREE.LoopRepeat, Infinity);
+  actions[OBI_WAN_DANCE_THROUGH_CLIP].clampWhenFinished = false;
+  actions[OBI_WAN_FLIP_CLIP].setLoop(THREE.LoopOnce, 1);
+  actions[OBI_WAN_FLIP_CLIP].clampWhenFinished = true;
+  actions.Idle.play();
+  mixer.update(0);
+  return { mixer, actions, current: 'Idle' };
+}
+
 function finishObiWanPowerAnimation(state: ObiWanAnimationState) {
-  playCharacterClip(state, 'Idle', 0.12);
+  restObiWan(state, 0.12);
   state.power = undefined;
 }
 
@@ -12507,21 +12694,32 @@ const OBI_WAN_DANCE_THROUGH_MODEL_Y_OFFSET = -0.08;
 
 function setObiWanDanceThroughGroundOffset(group: THREE.Group, active: boolean) {
   const model = group.getObjectByName('ObiWanImportedModel');
-  if (model) model.position.y = active ? OBI_WAN_DANCE_THROUGH_MODEL_Y_OFFSET : 0;
+  const own = (group.userData.obiWanAnimation as ObiWanAnimationState | undefined)?.fremen;
+  if (model) model.position.y = active && !own ? OBI_WAN_DANCE_THROUGH_MODEL_Y_OFFSET : 0;
+}
+
+/** One moment of the dance. Fremen's fade into it goes on meanwhile; the classic clip always has full weight. */
+function sampleDanceThrough(state: ObiWanAnimationState, frame: number, deltaSeconds: number) {
+  const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
+  if (!state.fremen) { sampleObiWanDanceThroughPose(action, frame); return; }
+  action.paused = true;
+  action.time = Math.min(action.getClip().duration - 1e-6, frame / OBI_WAN_DANCE_THROUGH_FPS);
+  state.mixer.update(deltaSeconds);
 }
 
 function poseObiWanForDanceThrough(group: THREE.Group, state: ObiWanAnimationState) {
   if (state.danceThrough && state.current === OBI_WAN_DANCE_THROUGH_CLIP) return;
   if (state.power) finishObiWanPowerAnimation(state);
   state.attack = undefined;
-  // Reclaim the pose after an interruption and discard any older cross-fades.
-  state.mixer.stopAllAction();
+  // Reclaim the pose after an interruption and discard any older cross-fades. Fremen sinks into his low stance instead.
+  if (state.fremen) playCharacterClip(state, OBI_WAN_DANCE_THROUGH_CLIP, FREMEN_DANCE_FADE.sink);
+  else state.mixer.stopAllAction();
   state.danceThrough ??= {
     holding: true,
     stepStartFrame: OBI_WAN_DANCE_THROUGH_ENTRY_FRAME,
     stepEndFrame: OBI_WAN_DANCE_THROUGH_STEP_FRAMES,
   };
-  sampleObiWanDanceThroughPose(state.actions[OBI_WAN_DANCE_THROUGH_CLIP], state.danceThrough.stepStartFrame);
+  sampleDanceThrough(state, state.danceThrough.stepStartFrame, 0);
   state.current = OBI_WAN_DANCE_THROUGH_CLIP;
   setObiWanDanceThroughGroundOffset(group, true);
   group.userData.obiWanLightsaberVisible = true;
@@ -12531,8 +12729,16 @@ function poseObiWanForDanceThrough(group: THREE.Group, state: ObiWanAnimationSta
 
 function finishObiWanDanceThrough(group: THREE.Group, playerId: PlayerId, state: ObiWanAnimationState) {
   const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
+  if (state.fremen && state.current === OBI_WAN_DANCE_THROUGH_CLIP) {
+    // He rises from a deep crouch once, straight to the way he will stand: with the saber in his hand or on his belt.
+    state.danceThrough = undefined;
+    syncObiWanLightsaberVisual(group, gameState.players[playerId]);
+    state.fremen.armed = Boolean(group.userData.obiWanLightsaberTarget);
+    restObiWan(state, FREMEN_DANCE_FADE.rise);
+    return;
+  }
   if (state.current === OBI_WAN_DANCE_THROUGH_CLIP) {
-    playCharacterClip(state, 'Idle', 0.12);
+    restObiWan(state, 0.12);
   } else {
     action.stop();
   }
@@ -12543,10 +12749,15 @@ function finishObiWanDanceThrough(group: THREE.Group, playerId: PlayerId, state:
   group.userData.obiWanLightsaberTarget = lightsaberVisible ? 1 : 0;
 }
 
-function startObiWanAttack(state: ObiWanAnimationState, clip: ObiWanAttackClip) {
+function startObiWanAttack(state: ObiWanAnimationState, clip: AnyObiWanAttackClip) {
   if (state.deathEndsAt !== undefined) return;
   state.power = undefined;
-  playCharacterClip(state, clip, 0.08).setEffectiveTimeScale(1);
+  state.fremen?.stir();
+  const own = fremenAttack(clip);
+  // Without his own file Fremen is the classic figure, which has other clips.
+  if (own && !state.fremen) clip = own.classic;
+  const action = playCharacterClip(state, clip, state.fremen && own?.fade || 0.08).setEffectiveTimeScale(1);
+  if (own && state.fremen) action.time = own.from;
   state.attack = { clip, impactReached: false };
 }
 
@@ -12563,9 +12774,10 @@ function playObiWanDeathAnimation(playerId: PlayerId, startedAt: number): number
   return state.deathEndsAt;
 }
 
-function startObiWanPowerAnimation(state: ObiWanAnimationState) {
+function startObiWanPowerAnimation(state: ObiWanAnimationState, playerId: PlayerId) {
   if (state.deathEndsAt !== undefined) return;
   state.attack = undefined;
+  state.fremen?.preparePower(state, gameState.forcePull?.casterId === playerId);
   playCharacterClip(state, 'Power', 0.12).setEffectiveTimeScale(1);
   state.power = { phase: 'playing' };
 }
@@ -12593,7 +12805,7 @@ function applyObiWanPowerVisualIntent(intent: ObiWanPowerVisualIntent) {
     return;
   }
   if (intent.kind === 'start') {
-    startObiWanPowerAnimation(state);
+    startObiWanPowerAnimation(state, intent.playerId);
     return;
   }
   if (intent.kind === 'resolve') {
@@ -12606,7 +12818,7 @@ function applyObiWanPowerVisualIntent(intent: ObiWanPowerVisualIntent) {
   const dx = intent.target.x - group.position.x;
   const dz = intent.target.z - group.position.z;
   if (Math.abs(dx) + Math.abs(dz) > 0.0001) group.rotation.y = characterFacingRotation(group, dx, dz);
-  if (!state.power) startObiWanPowerAnimation(state);
+  if (!state.power) startObiWanPowerAnimation(state, intent.playerId);
   state.power!.targetKind = intent.targetKind;
   state.power!.targetId = intent.targetId;
   if (intent.resolves) {
@@ -12638,9 +12850,26 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
     } else {
       const action = state.actions[state.attack.clip];
       state.mixer.update(deltaSeconds);
-      state.attack.impactReached ||= action.time >= OBI_WAN_ATTACK_HIT_SECONDS[state.attack.clip];
-      if (!canAdvanceClip(action)) {
-        playCharacterClip(state, 'Idle', 0.1);
+      const own = state.fremen && fremenAttack(state.attack.clip);
+      state.attack.impactReached ||= action.time >= (own?.hit ?? OBI_WAN_ATTACK_HIT_SECONDS[state.attack.clip as ObiWanAttackClip]);
+      const dances = own?.dance !== undefined && ownsDanceThrough && (gameState.phase === 'dance-through' || movement?.danceThrough);
+      if (dances && action.time >= own.dance!) {
+        state.attack.finished = true;
+        if (!obiWanDanceThroughPresentationBlocked(playerId, group)) {
+          poseObiWanForDanceThrough(group, state);
+          return;
+        }
+        state.attack.finished = false;
+        // He stays low until everything the blow set off is over, then dances on from the same stance.
+        // If he was standing up already, he finishes that and sinks again later.
+        if (action.time < own.dance! + 0.1) {
+          action.paused = true;
+          return;
+        }
+      }
+      const ownEnd = own && (state.attack.impactReached && moving && !dances ? 0 : state.fremen!.armed && own.armedEnd || undefined);
+      if (!canAdvanceClip(action) || ownEnd !== undefined && action.time >= ownEnd) {
+        restObiWan(state, 0.1);
         state.attack.finished = true;
       }
       return;
@@ -12676,7 +12905,7 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
     }
     // Keep frame 65 frozen during the fade; never advance into the cut tail.
     state.actions[OBI_WAN_FLIP_CLIP].paused = true;
-    playCharacterClip(state, 'Idle', 0.12);
+    restObiWan(state, 0.12);
     state.flip = undefined;
     state.mixer.update(deltaSeconds);
     return;
@@ -12690,11 +12919,13 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
   if (movement?.danceThrough) {
     poseObiWanForDanceThrough(group, state);
     const dance = state.danceThrough!;
-    if (time < movement.startedAt) return;
+    if (time < movement.startedAt) {
+      if (state.fremen) state.mixer.update(deltaSeconds);
+      return;
+    }
     dance.holding = false;
-    const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
     const progress = movement.completed ? 1 : (time - movement.startedAt) / movement.duration;
-    sampleObiWanDanceThroughPose(action, obiWanDanceThroughFrame(progress, dance.stepStartFrame, dance.stepEndFrame));
+    sampleDanceThrough(state, obiWanDanceThroughFrame(progress, dance.stepStartFrame, dance.stepEndFrame), deltaSeconds);
     if (movement.completed) {
       const stepEndFrame = dance.stepEndFrame;
       const endsLoop = stepEndFrame >= OBI_WAN_DANCE_THROUGH_STEP_FRAMES * 2;
@@ -12713,7 +12944,7 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
       const action = state.actions[OBI_WAN_DANCE_THROUGH_CLIP];
       action.paused = true;
       state.danceThrough.holding = true;
-      state.mixer.update(0);
+      state.mixer.update(state.fremen ? deltaSeconds : 0);
     } else {
       finishObiWanDanceThrough(group, playerId, state);
       state.mixer.update(deltaSeconds);
@@ -12734,6 +12965,18 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
         if (Math.abs(dx) + Math.abs(dz) > 0.0001) group.rotation.y = characterFacingRotation(group, dx, dz);
       }
     }
+    if (state.fremen) {
+      const action = state.actions.Power, { hold, done } = state.fremen.power;
+      if (state.power.phase !== 'resolving') {
+        state.mixer.update(Math.min(deltaSeconds, Math.max(0, hold - action.time)));
+        if (action.time >= hold - 1e-6) { action.paused = true; state.power.phase = 'holding'; }
+        return;
+      }
+      if (action.time < action.getClip().duration - 1 / 60) action.paused = false;
+      state.mixer.update(deltaSeconds);
+      if (action.time >= done && obiWanPowerEffectFinished(state.power)) finishObiWanPowerAnimation(state);
+      return;
+    }
     state.mixer.update(deltaSeconds);
     const reachedFinalFrame = state.actions.Power.time >= state.actions.Power.getClip().duration - 1 / 60;
     if (reachedFinalFrame || !canAdvanceClip(state.actions.Power)) {
@@ -12747,6 +12990,10 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
   }
   const travelSquares = movement?.travelSquares ?? movement?.path?.length ?? 1;
   const locomoting = moving && movement && !movement.verticalOnly && !movement.forced;
+  if (state.fremen) {
+    updateFremenStance(group, state, state.fremen, locomoting && !isCharacterSliding(movement) ? movement : undefined, time, deltaSeconds, busy);
+    return;
+  }
   const next: ObiWanAnimationState['current'] = !locomoting
     ? 'Idle'
       : movement.fastRun ? 'RunFast'
@@ -12757,6 +13004,36 @@ function updateObiWanAnimation(group: THREE.Group, playerId: PlayerId, moving: b
           : 'Running';
   if (state.current !== next) {
     playCharacterClip(state, next, 0.12);
+  }
+  state.mixer.update(deltaSeconds);
+}
+
+/** Standing, walking, and the gestures in between. Attacks, powers, dance and flips were handled before. */
+function updateFremenStance(group: THREE.Group, state: ObiWanAnimationState, rig: FremenRig, movement: CharacterMovementAnimation | undefined, time: number, deltaSeconds: number, busy: boolean) {
+  let next = rig.rest;
+  if (movement) {
+    rig.stir();
+    next = rig.gait(movement.travelSquares ?? movement.path?.length ?? 1, movement.fastRun);
+  } else if (rig.performing && state.current === rig.performing.clip) {
+    const action = state.actions[state.current];
+    const end = rig.armed && rig.performing.armedEnd || action.getClip().duration - 1 / 120;
+    if (canAdvanceClip(action) && action.time < end) next = state.current;
+    else rig.stir();
+  } else if (busy) rig.stir();
+  else {
+    const ambient = rig.nextAmbient(deltaSeconds);
+    if (ambient) { rig.performing = { clip: ambient }; next = ambient; }
+  }
+  if (state.current !== next) playCharacterClip(state, next, 0.2);
+  if (movement) {
+    let previous = movement.from, distance = 0;
+    for (const point of [...(movement.path ?? []), movement.to]) {
+      distance += Math.hypot(point.x - previous.x, point.z - previous.z);
+      previous = point;
+    }
+    const action = state.actions[next];
+    action.paused = true;
+    action.time = rig.gaitTime(next, distance * THREE.MathUtils.clamp((time - movement.startedAt) / movement.duration, 0, 1), group.getObjectByName('ObiWanBody')?.scale.x);
   }
   state.mixer.update(deltaSeconds);
 }
@@ -13799,7 +14076,8 @@ function syncBoard() {
         const portalTeleport = Boolean(recordedPathMatches && recordedMovement?.sourceCardId && portalStyleTeleportCards.has(recordedMovement.sourceCardId));
         const danceThrough = character === 'shinobi' && Boolean(recordedPathMatches) && isObiWanDanceThroughMovement(recordedMovement?.sourceCardId);
         const flip = character === 'shinobi' && !forced && Boolean(recordedPathMatches) && isObiWanFlipMovement(recordedMovement?.sourceCardId)
-          ? obiWanFlipSegment(recordedMovement?.doubleJumpStep ?? (gameState.doubleJump?.stepsRemaining === 1 ? 1 : 2))
+          ? obiWanFlipSegment(recordedMovement?.doubleJumpStep ?? (gameState.doubleJump?.stepsRemaining === 1 ? 1 : 2),
+            (group.userData.obiWanAnimation as ObiWanAnimationState | undefined)?.fremen ? FREMEN_FLIP : undefined)
           : undefined;
         const shizzle = character === 'magician' && !forced && Boolean(recordedPathMatches) && recordedMovement?.sourceCardId === 'shizzle';
         const pyrodash = Boolean(recordedPathMatches && recordedMovement?.sourceCardId === 'pyrodash');
@@ -13824,7 +14102,7 @@ function syncBoard() {
           : !forced && character === 'kazka'
             ? kazkaMovementDuration(travelSquares, fastRun)
           : !forced && character === 'magician'
-            ? archmageMovementDuration(travelSquares, fastRun)
+            ? (characterLook === 'comet' ? loganMovementDuration : archmageMovementDuration)(travelSquares, fastRun)
           : !forced && character === 'fyrebanks'
             ? fyrebanksMovementDuration(travelSquares, !fastRun && travelSquares <= 2
               ? merylinRouteMotion([from, ...(visualPath.length ? visualPath : [target])], 1).travelledDistance
@@ -13834,7 +14112,7 @@ function syncBoard() {
               : !forced && character === 'spectre'
                 ? spectreMovementDuration(travelSquares, fastRun)
               : !forced && character === 'john-christ'
-                ? gameState.players[id].spiritForm ? johnSpiritMovementDuration(travelSquares) : johnMovementDuration(travelSquares, fastRun)
+                ? gameState.players[id].spiritForm ? (SPIRIT_OF_JUSTICE ? spiritGlideDuration : johnSpiritMovementDuration)(travelSquares) : (characterLook === 'pope' ? popeMovementDuration : johnMovementDuration)(travelSquares, fastRun)
               : 320 + travelSquares * 150;
         const fixedDuration = fyrebanksDash ? fullRouteLocomotionDuration : pocketLensRecoil ? POCKET_LENS_SLIDE_MS : undefined;
         const glide = slideTimeline(slides, travelSquares, fullRouteLocomotionDuration, flip?.durationMs, fixedDuration);
@@ -13877,6 +14155,8 @@ function syncBoard() {
             if (recordedMovement?.sourceCardId === 'preparation') {
               loganAttackVisuals.push(new PreparationVisual(scene, from, movementStartedAt, 1, undefined, target));
             }
+            if (recordedMovement?.sourceCardId === 'blink') playLoganGesture(id, 'blink');
+            if (recordedMovement?.sourceCardId === 'resurrection') playPopeGesture(id, 'resurrection');
             portalTeleports.get(id)?.visual.dispose();
             portalTeleports.set(id, { movement: movementAnimations.get(id)!, visual: new PortalTeleport(group, from, target.clone(), scene), character: group });
           }
@@ -14053,6 +14333,9 @@ function syncBoard() {
       if (arcaneBarrierWaiting(event)) return;
       processedObjectPushAnimations.add(event.id);
       spawnArcaneBarrier(scene, worldPosition(event.arcaneBarrier.defenderPosition), worldPosition(event.from), worldPosition(event.to), event.collided);
+      const { x, y } = event.arcaneBarrier.defenderPosition;
+      const warder = Object.values(gameState.players).find(player => player.character === 'magician' && player.position.x === x && player.position.y === y);
+      if (warder) playLoganGesture(warder.id, 'arcane-barrier', worldPosition(event.from));
       return;
     }
     if (event.id.includes('-arcane-barrier-') && waitingBarriers.some(barrier => barrier.arcaneBarrier?.targetObjectId === event.objectId)) return;
@@ -14067,7 +14350,7 @@ function syncBoard() {
       if (event.triggerAnimationId && (destructionRouteProgress.get(event.triggerAnimationId) ?? 0) < (event.triggerRouteProgress ?? 1)) return;
       processedObjectPushAnimations.add(event.id);
       const attackPlayer = event.attackAnimationPlayerId ? gameState.players[event.attackAnimationPlayerId] : undefined;
-      const obiWanClip = attackPlayer ? obiWanAttackClip(attackPlayer.character, attackPlayer.lightsaberBuff, event.attackCardId) : null;
+      const obiWanClip = attackPlayer ? obiWanAttackFor(attackPlayer.id, event.attackCardId) : null;
       if (event.attackAnimationPlayerId && obiWanClip) {
         const target = worldPosition(event.from);
         const attacker = dummyGroups.get(event.attackAnimationPlayerId);
@@ -14189,7 +14472,7 @@ function syncBoard() {
         const dx = logicalFrom.x - attacker.position.x;
         const dz = logicalFrom.z - attacker.position.z;
         const attackPlayer = gameState.players[event.attackAnimationPlayerId];
-        const obiWanClip = attackPlayer ? obiWanAttackClip(attackPlayer.character, attackPlayer.lightsaberBuff, event.attackCardId) : null;
+        const obiWanClip = attackPlayer ? obiWanAttackFor(attackPlayer.id, event.attackCardId) : null;
         if (Math.abs(dx) + Math.abs(dz) > 0.0001) attacker.rotation.y = obiWanClip
           ? obiWanAttackFacingRotation(attacker, dx, dz, obiWanClip)
           : characterFacingRotation(attacker, dx, dz);
@@ -14246,7 +14529,7 @@ function syncBoard() {
       const dx = logicalFrom.x - boxAttacker.position.x;
       const dz = logicalFrom.z - boxAttacker.position.z;
       const attackPlayer = gameState.players[event.attackAnimationPlayerId];
-      const obiWanClip = attackPlayer ? obiWanAttackClip(attackPlayer.character, attackPlayer.lightsaberBuff, event.attackCardId) : null;
+      const obiWanClip = attackPlayer ? obiWanAttackFor(attackPlayer.id, event.attackCardId) : null;
       if (Math.abs(dx) + Math.abs(dz) > 0.0001) boxAttacker.rotation.y = obiWanClip
         ? obiWanAttackFacingRotation(boxAttacker, dx, dz, obiWanClip)
         : characterFacingRotation(boxAttacker, dx, dz);
@@ -14555,7 +14838,7 @@ function updateSpiritFormVisual(group: THREE.Group, active: boolean) {
   if (playerId) {
     const player = gameState.players[playerId];
     const pending = pendingSpiritVisualAttack(playerId);
-    active = spiritVisualDesired(
+    active = !popeFallsAsHimself(group, playerId) && spiritVisualDesired(
       active,
       player.hp <= 0,
       pending?.cardInstanceId,
@@ -15578,6 +15861,7 @@ function onBoardClick(event: MouseEvent) {
   } else if ((gameState.phase as string) === 'choosing-dakkoth-phylactery-target') {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
     const dakkoth = (gameState as GameState & { dakkoth?: { casterId: PlayerId } | null }).dakkoth;
+    const cellHit = hits.find((hit) => hit.object.userData.cell);
     if (objectHit && dakkoth) dispatch({ type: 'dakkoth-phylactery-target', playerId: dakkoth.casterId, objectId: objectHit });
   } else if ((gameState.phase as string) === 'choosing-wreckna-phylactery-replace') {
     const objectHit = hits.find((hit) => hit.object.userData.objectId)?.object.userData.objectId as string | undefined;
@@ -16235,11 +16519,27 @@ function setupCharacterPreview() {
         const elapsed = Math.max(0, time - characterPreviewJohnCycleStartedAt);
         const previewSpirit = Math.floor(elapsed / CHARACTER_PREVIEW_FORM_INTERVAL_MS) % 2 === 1;
         if (Boolean(characterPreviewModel.userData.spiritVisualTarget) !== previewSpirit) updateSpiritFormVisual(characterPreviewModel, previewSpirit);
+        updateSpiritPreview(johnSpirit, previewSpirit ? elapsed % CHARACTER_PREVIEW_FORM_INTERVAL_MS : 0, Math.floor(elapsed / CHARACTER_PREVIEW_FORM_INTERVAL_MS / 2));
       }
       if (characterPreviewModel.userData.johnAnimation) updateJohnAnimation(characterPreviewModel, undefined, delta);
     }
+    // Spirit Form is taller than the archive's frame and holds its arms out: step back from it.
+    const ghostly = (characterPreviewModel?.userData.johnSpiritAnimation as JohnAnimationState | undefined)?.ghost ? Number(characterPreviewModel!.userData.spiritVisualBlend ?? 0) : 0;
+    const fieldOfView = 34 + 9 * ghostly;
+    if (characterPreviewCamera.fov !== fieldOfView) { characterPreviewCamera.fov = fieldOfView; characterPreviewCamera.updateProjectionMatrix(); }
     characterPreviewComposer?.render();
   });
+}
+
+const spiritPreviewCards = ['enforce', 'judgement', 'cleanse', 'repent'];
+let spiritPreviewStep = 0;
+/** In his Spirit half of the archive's cycle he strikes once and is blessed once. */
+function updateSpiritPreview(state: JohnAnimationState, milliseconds: number, cycle: number) {
+  const step = milliseconds < 2000 ? 0 : milliseconds < 5600 ? 1 : 2;
+  if (!state.ghost || step === spiritPreviewStep) return;
+  spiritPreviewStep = step;
+  if (step === 1) startJohnCastAnimation(state, 'Attack', spiritPreviewCards[cycle % spiritPreviewCards.length]);
+  else if (step === 2 && state.ghost.bless(state, true)) playCharacterClip(state, 'Gesture', 0.14).setEffectiveTimeScale(1);
 }
 
 const kazkaPreviewClips = ['Qombucha', 'Escalation', 'Mockingjay', 'Ward', 'Narrate'] as const;

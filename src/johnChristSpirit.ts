@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { registerFadeVariant } from './material-warmup.ts';
+import type { SpiritRig } from './spiritOfJustice.ts';
 
 export function resolveSpiritVisualTarget(current: boolean, desired: boolean, now: number, notBefore: number): boolean {
   return now < notBefore ? current : desired;
@@ -26,6 +27,9 @@ export function applySpiritBlend(normal: THREE.Object3D, spirit: THREE.Object3D,
   spirit.visible = value > 0;
   body.scale.setScalar(1);
   for (const [model, opacity] of [[normal, 1 - t], [spirit, 0.7 * t]] as const) {
+    // The Spirit of Justice has a cloth of its own.
+    const ghost = model.userData.spiritRig as SpiritRig | undefined;
+    if (ghost) { ghost.show(t); continue; }
     model.traverse(node => {
       if (!(node instanceof THREE.Mesh)) return;
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) {

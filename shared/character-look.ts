@@ -1,10 +1,13 @@
 import type { PlayerId } from './game.ts';
 
-/** Characters whose selectable models share one skeleton and one set of clips. This is presentation only: rules never read it. */
+/**
+ * The selectable models of each character. This is presentation only: rules never read it.
+ * Most looks share the classic skeleton and its clips; `comet`, `pope` and `fremen` bring a rig and clips of their own.
+ */
 export const CHARACTER_LOOKS = {
   fyrebanks: ['classic', 'imperial'],
-  'john-christ': ['classic', 'pontiff'],
-  shinobi: ['classic', 'keeper'],
+  'john-christ': ['classic', 'pontiff', 'pope'],
+  shinobi: ['classic', 'keeper', 'fremen'],
   magician: ['classic', 'comet'],
 } as const;
 export type LookCharacter = keyof typeof CHARACTER_LOOKS;

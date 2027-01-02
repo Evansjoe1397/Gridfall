@@ -4,8 +4,10 @@ import { runInNewContext } from 'node:vm';
 import * as THREE from 'three';
 import ts from 'typescript';
 import * as john from '../src/johnChristLocomotion.ts';
+import * as justice from '../src/spiritOfJustice.ts';
 import { JohnBlessedBeam } from '../src/johnBlessedBeam.ts';
 import { ARCHMAGE_RAISE_SECONDS, ArchmageAnimation } from '../src/archmageAnimation.ts';
+import { LoganAnimation } from '../src/loganAnimation.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { installHeadlessTextures } from './headless-gltf-textures.ts';
 import * as fyre from '../src/fyrebanksAnimation.ts';
@@ -35,7 +37,7 @@ function setup() {
   const hits: unknown[][] = [];
   const clock = { now: 0 };
   const context: any = {
-    THREE, ...john, ...fyre, ARCHMAGE_RAISE_SECONDS, ATTACK_IMPACT_TIMEOUT_MS: 8000,
+    THREE, ...john, ...justice, ...fyre, ARCHMAGE_RAISE_SECONDS, ATTACK_IMPACT_TIMEOUT_MS: 8000,
     performance: { now: () => clock.now }, scene: new THREE.Scene(),
     gameState: { phase: 'active', objectPushAnimations: [], players: { P1: { character: 'john-christ', hp: 10 } } },
     characterFacingRotation: () => 0, debugRecorder: { event: (name: string) => events.push(name) },
@@ -181,20 +183,24 @@ check('Damage delivered after the end of a Pyrodash', () => {
 });
 const loader = new GLTFLoader();
 installHeadlessTextures(loader);
-const glb = readFileSync(new URL('../public/models/celestial-archmage.glb', import.meta.url));
-const logan = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
+const figures = await Promise.all((['celestial-archmage', 'long-hat-logan-comet'] as const).map(async name => {
+  const glb = readFileSync(new URL(`../public/models/${name}.glb`, import.meta.url));
+  const { scene, animations } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
+  return { name, scene, rig: () => name === 'celestial-archmage' ? new ArchmageAnimation(scene, animations, .4) : new LoganAnimation(scene, animations) };
+}));
 const intentHandlers = ast.statements.filter(fn => ts.isFunctionDeclaration(fn) &&
   ['applyWizardPowerVisualIntent', 'finishWizardPowerAnimation', 'releaseWizardPowerTarget'].includes(fn.name!.text));
-for (const interruption of ['stop', 'paused', 'disabled', 'zero-scale']) check('Interrupted Power ' + interruption, () => {
+for (const logan of figures) for (const interruption of ['stop', 'paused', 'disabled', 'zero-scale']) check(`Interrupted Power ${interruption}: ${logan.name}`, () => {
   const { context: c, group, clock } = setup();
   runInNewContext(ts.transpile(intentHandlers.map(fn => fn.getText(ast)).join('\n'), { target: ts.ScriptTarget.ES2022 }), c);
   c.gameState.players.P1.character = 'magician';
   group.userData.playerId = 'P1';
-  const rig = group.userData.wizardAnimation = new ArchmageAnimation(logan.scene, logan.animations, .4);
+  const rig = group.userData.wizardAnimation = logan.rig();
   let hits = 0;
   c.playLoganSpell('P1', 'arcane-bolt', target, false, () => hits++);
   rig.update(.05);
-  const power = rig.actions.Power;
+  const power = rig.actions[rig.current];
+  assert.ok(rig.casting);
   if (interruption === 'stop') power.stop();
   if (interruption === 'paused') power.paused = true;
   if (interruption === 'disabled') power.enabled = false;

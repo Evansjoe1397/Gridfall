@@ -15,7 +15,7 @@ const shinobi = assetsForScene(undefined, ['shinobi']);
 assert.deepEqual(shinobi, ['models/obi-wan-optimized.glb', 'models/obi-wan-meditation.glb']);
 const match = assetsForScene('trench', ['john-christ', 'orkk', 'orkk']);
 assert.equal(match.length, new Set(match).size);
-assert.ok(match.includes('models/john-christ-spirit.glb'), 'Transformations are prepared before a match');
+assert.ok(match.includes('models/john-christ-justice.glb'), 'Transformations are prepared before a match');
 assert.ok(match.includes('textures/trench/F5.png'));
 assert.ok(!match.some(path => /lordaeron|nagrand|merylin|moonlight/.test(path)), 'Match loading excludes unrelated resources');
 for (const arena of ['nagrand', 'trench', 'lordaeron', 'pipe']) {

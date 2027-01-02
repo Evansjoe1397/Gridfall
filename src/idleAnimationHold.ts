@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
 export type IdleAnimationState = { mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string };
-const idleNames = ['Idle', 'Idle_Wielding', 'IdleWithShield', 'IdleNoShield'];
-const ambientIdle: Record<string, string> = { Conjure: 'Idle', Alert: 'Idle', Alert_Wielding: 'Idle_Wielding', Boom_Dance: 'Idle', You_Groove: 'Idle' };
+const idleNames = ['Idle', 'Idle_Saber', 'Idle_Wielding', 'IdleWithShield', 'IdleNoShield'];
+const ambientIdle: Record<string, string> = { Conjure: 'Idle', Brim: 'Idle', Alert: 'Idle', Alert_Wielding: 'Idle_Wielding', Boom_Dance: 'Idle', You_Groove: 'Idle',
+  Ambient: 'Idle', Idle_Hood: 'Idle', Idle_Kata: 'Idle' };
 
 export function effectIdleHoldActive(phase: string, postCombatSequence: boolean, effectsPending: boolean, specialMovementPending: boolean) {
   return phase === 'double-jump' || phase === 'dance-through' || specialMovementPending || (postCombatSequence && effectsPending);

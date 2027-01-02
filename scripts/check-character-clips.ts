@@ -20,6 +20,7 @@ import * as johnClips from '../src/johnChristLocomotion.ts';
 import * as spirit from '../src/johnChristSpirit.ts';
 import { groundJohnBlessingClip } from '../src/johnChristGrounding.ts';
 import * as attacks from '../src/obiWanAttackAnimation.ts';
+import { fremenAttack } from '../src/fremenAnimation.ts';
 
 const loader = new GLTFLoader();
 installHeadlessTextures(loader);
@@ -35,7 +36,7 @@ const functions = ast.statements.filter(ts.isFunctionDeclaration);
 const names = new Set([
   'updateSpectreAnimation', 'playSpectreAnimation', 'finishingBlowVisualsActive',
   'playCharacterClip', 'playOrkkAnimation', 'playOrkkOneShot', 'updateOrkkAnimation', 'syncCharacterIdleHold',
-  'startObiWanAttack', 'updateObiWanAnimation', 'finishObiWanPowerAnimation', 'startObiWanPowerAnimation',
+  'startObiWanAttack', 'restObiWan', 'popeFallsAsHimself', 'updateObiWanAnimation', 'finishObiWanPowerAnimation', 'startObiWanPowerAnimation',
   'obiWanPowerEffectFinished', 'applyWizardPowerVisualIntent', 'updateWizardAnimation', 'wizardPowerEffectFinished',
   'startJohnCastAnimation', 'updateJohnAnimation', 'advanceJohnAttack', 'johnAttackAnimationActive',
   'updateFyrebanksDash', 'fyrebanksDashPoseActive', 'rootAttachment',
@@ -60,7 +61,9 @@ const code = [
   ...ast.statements.filter(stmt => ts.isVariableStatement(stmt) && stmt.declarationList.declarations.some(decl =>
     ['ORKK_CHARACTER_ATTACK_IMPACT_FRAME', 'ORKK_CHARACTER_ATTACK_FPS'].includes(decl.name.getText(ast)))).map(stmt => stmt.getText(ast)),
   `function tick(time, deltaSeconds) { dummyGroups.forEach(${dispatch.getText(ast)}) }`,
+  // Figures with a rig of their own are in check-pope-fremen.ts.
   `function bindJohn(asset, model, spirit) {
+    const own = undefined;
     ${johnSetup.slice(initIndex('mixer'), initIndex('playerId')).map(stmt => stmt.getText(ast)).join('\n')}
     actions.Idle.play();
     return { actions, mixer, model, spirit, current: 'Idle' };
@@ -81,7 +84,7 @@ function board(character: string) {
   const pending = new Set<string>();
   const recorded: string[] = [];
   const env = {
-    THREE, ...johnClips, ...spirit, ...attacks, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, tsuruFigure, canAdvanceClip,
+    THREE, ...johnClips, ...spirit, ...attacks, fremenAttack, groundJohnBlessingClip, IdleAnimationHold, wrecknaFigure, kazkaFigure, tsuruFigure, canAdvanceClip,
     dummyGroups: new Map([['P1', group]]), gameState: state, performance: { now: () => clock.now },
     debugRecorder: { event(kind: string) { recorded.push(kind); } }, movementAnimations: moves, johnCastWaits: waits, johnBlessedBeams: beams, characterIdleHolds: new WeakMap(),
     matchEndPresentation: death, ensureMatchEndPresentation() {}, renderMatchResults() { death.reveals++; }, pendingDeathAnimationIds: pending,
